@@ -20,6 +20,7 @@ import type { OperatorStore } from './store'
 import type { OperatorContext } from './context'
 import type { PlaybookStore } from './playbook-store'
 import { normalizePlaybook, type Playbook } from './playbook'
+import type { TierScorer } from './tierscore'
 
 // ── What the router needs from outside ──────────────────────────────────────
 
@@ -45,6 +46,11 @@ export interface OperatorDeps {
   /** Host names to hide before a cloud call, in addition to the addresses and domain names found in the text. */
   knownHosts?: () => Promise<string[]>
   matcher?: PlaybookMatcher
+  /**
+   * Optional: ask the local model which tier a question belongs on, by log-probability (tierscore.ts). It returns null when
+   * the model is offline or unsure. It only advises the start tier; it never escalates, and a scored Opus still needs approval.
+   */
+  scoreTier?: TierScorer
   /**
    * The handbook and live readings for a question (lib/ai/operator/context.ts): house rules, the best playbooks and the
    * read-only readings it is about. Without it the question goes alone, as in phase 1.
@@ -274,6 +280,19 @@ export async function askOperator(input: AskInput, deps: OperatorDeps | null = d
   const atOrAbove = (t: Tier): Tier | null => order.find(o => rank(o) >= rank(t)) ?? order[order.length - 1] ?? null
 
   let start: Tier = force ?? settings.classStart[cls.problemClass]
+  let scoredTier: Tier | undefined
+  // The local model's own log-probability scoring picks the start tier when it is available and sure. A playbook hit keeps
+  // its known start. Offline, slow, unsure or failing: nothing changes, and the class rules above decide as before.
+  if (!force && deps.scoreTier && cls.by !== 'playbook' && usable('local')) {
+    try {
+      const sc = await deps.scoreTier(question)
+      if (sc && isTier(sc.tier) && sc.confidence >= settings.scoreMinConfidence) {
+        scoredTier = sc.tier
+        start = sc.tier
+        notes.push(`The local model scored this question for ${tierName(sc.tier)} (${Math.round(sc.confidence * 100)}% sure), so it started there.`)
+      }
+    } catch { /* a scorer that fails is no score */ }
+  }
   if (!force) {
     const prior = await deps.store.fingerprintsSince(fp, new Date(now.getTime() - settings.repeatWindowMin * 60_000))
     if (prior.length) {
