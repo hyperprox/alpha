@@ -37,6 +37,8 @@ export interface OperatorSettings {
   repeatWindowMin: number
   /** Dollars per million tokens, replacing the built-in estimate for a tier. */
   priceOverrides: Partial<Record<Tier, Price>>
+  /** How sure the local model's tier scoring must be (0.4 to 1) before it picks the start tier; below it the class rules decide. */
+  scoreMinConfidence: number
 }
 
 export const DEFAULT_MODELS: Record<Tier, string> = {
@@ -63,6 +65,7 @@ export function defaultSettings(): OperatorSettings {
     maxChain: 4,
     repeatWindowMin: 120,
     priceOverrides: {},
+    scoreMinConfidence: 0.6,
   }
 }
 
@@ -100,6 +103,7 @@ export function normalizeSettings(input: unknown): OperatorSettings {
     maxChain: Math.round(num(i.maxChain, d.maxChain, 1, 4)),
     repeatWindowMin: Math.round(num(i.repeatWindowMin, d.repeatWindowMin, 1, 10_080)),
     priceOverrides,
+    scoreMinConfidence: num(i.scoreMinConfidence, d.scoreMinConfidence, 0.4, 1),
   }
 }
 

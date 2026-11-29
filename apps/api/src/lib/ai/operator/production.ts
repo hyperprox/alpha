@@ -8,6 +8,7 @@ import { OperatorService } from './service'
 import { setOperatorDeps, type TierCall } from './router'
 import { PrismaPlaybookStore, type PlaybookStore } from './playbook-store'
 import { buildContext, playbookMatcher } from './context'
+import { scoreTierOptions, withCooldown } from './tierscore'
 import { readLive, type LiveReading } from './live'
 import type { AskSource } from '../ask'
 
@@ -62,6 +63,11 @@ export function operatorService(prisma?: unknown, wiring: OperatorWiring = {}): 
     knownHosts: wiring.knownHosts,
     playbooks: book,
     matcher: playbookMatcher(book),
+    // Log-probability tier scoring on the local model. Offline or unsure: null, and the router's own rules decide.
+    scoreTier: withCooldown(async q => {
+      const baseUrl = (await store.getSettings()).localBaseUrl
+      return scoreTierOptions(q, { baseUrl, apiKey: (await getCredential(...LOCAL_KEY)) || undefined })
+    }),
     context: (q, who) => buildContext(q, { store: book, live: live ? x => live(x, who.role) : undefined }),
   })
   // The chat-connector seam: askOperator() with no deps argument uses these.

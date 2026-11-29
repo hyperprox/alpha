@@ -1217,6 +1217,11 @@ version it answers questions and drafts; it does not change anything on your clu
 - **Where a question starts.** A request to build something (a script, a service) starts on Sonnet. Anything else,
   such as a fault, starts on the local model. Start a question with "ask Sonnet:" (or Haiku, Opus, local) to pick the
   tier yourself.
+- **Scoring.** If the local model is a llama.cpp server (`llama-server`) and it is up, it first scores the four tiers
+  for the question in one short call (no text is generated, just the odds of A to D). When its top choice is at least
+  60% sure (adjustable), the question starts on that tier instead of the rule above. A question that matches a playbook
+  keeps the playbook's start. If the local model is offline, not a llama.cpp server or unsure, the rule above applies
+  unchanged, and a failed score never moves a question up. A score of Opus still asks you first.
 - **When it moves up.** Every answer says how sure the model is. A low-confidence answer goes to the next tier that
   is switched on and set up, and a tier that is off is never called. So does the same problem coming back within two
   hours, and a fix that you report did not work. One question tries at most four tiers. A model that cannot be reached (wrong key, offline, server error) never moves the question up: you get a plain error and nothing is sent to another model. Every answer is labelled
