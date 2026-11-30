@@ -218,6 +218,12 @@ function recommendModels(hw: { totalRamGB: number; maxVramGB: number } | null): 
  * be cleared there; deleting rows from the old credential table, as this once did, reported ok and left
  * the URL in place. An empty string clears a setting, the same way PUT /api/ai/provider/:id does.
  */
+/** Whole name and tag, so an installed llama3.2:1b does not make llama3.2:3b look installed. */
+export function sameModelTag(a: string, b: string): boolean {
+  const c = (m: string) => (m.includes(':') ? m : `${m}:latest`).toLowerCase()
+  return c(a) === c(b)
+}
+
 export async function clearOllamaConnection(set: typeof setCredential = setCredential): Promise<void> {
   await set('ai', 'ollama', 'url', '', false)
   await set('ai', 'ollama', 'model', '', false)
@@ -334,7 +340,7 @@ export const ollamaRoutes: FastifyPluginAsync = async (fastify) => {
     const catalog = [...MODEL_CATALOG.map(m => ({
       ...m,
       recommended:  recommended.includes(m.id),
-      installed:    installed.some(i => i === m.id || i.startsWith(m.id.split(':')[0])),
+      installed:    installed.some(i => sameModelTag(i, m.id)),
       fits_gpu:     hw ? hw.maxVramGB >= m.vramGB : false,
       fits_cpu:     hw ? hw.totalRamGB >= m.ramGB : true,
     })), ...extraModels]

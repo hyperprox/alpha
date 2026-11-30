@@ -15,7 +15,7 @@ const STATUS_TONE: Record<string, 'good' | 'warn' | 'crit' | 'muted' | 'accent'>
   done: 'good', failed: 'crit', cancelled: 'muted', running: 'accent', paused: 'warn', planned: 'muted', 'awaiting-confirm': 'warn',
 }
 
-export function RebootsCard({ status, error, busy, jobActive, tag, onRebootNow, onMakeSafe }: {
+export function RebootsCard({ status, error, busy, jobActive, tag, onRebootNow, onRebootGuest, onMakeSafe }: {
   status: UpdatesRebootStatus | null
   error: string | null
   busy: boolean
@@ -23,11 +23,14 @@ export function RebootsCard({ status, error, busy, jobActive, tag, onRebootNow, 
   jobActive: boolean
   tag?: React.ReactNode
   onRebootNow: (all: boolean) => void
+  /** Reboot one guest that asks for it (confirmed here first). */
+  onRebootGuest?: (vmid: number) => void
   onMakeSafe: () => void
 }) {
   const [asking, setAsking] = useState(false)
   const [all, setAll] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
+  const [guestAsk, setGuestAsk] = useState<{ vmid: number; name: string; node: string } | null>(null)
 
   if (error) return <Panel title="Automatic reboots" tag={tag}><Notice tone="warn">{error}</Notice></Panel>
   if (!status) return <Panel title="Automatic reboots" tag={tag}><Empty>Reading…</Empty></Panel>
@@ -100,6 +103,10 @@ export function RebootsCard({ status, error, busy, jobActive, tag, onRebootNow, 
                 <span className="font-semibold" style={{ color: 'var(--text-bright)' }}>{g.vmid} {g.name}</span> on {g.node} asks for a reboot.{' '}
                 {status.waiting.guestsAt ? <span style={{ color: 'var(--accent)' }}>Waiting for its automatic reboot at {whenText(status.waiting.guestsAt, tz)}.</span>
                   : <span style={{ color: 'var(--text-muted)' }}>Automatic reboots are off for guests.</span>}
+                {onRebootGuest && (
+                  <>{' '}<Btn small kind="ghost" disabled={busy || jobActive || !!live} onClick={() => setGuestAsk(g)} aria-label={`Reboot ${g.name}`}
+                    title={jobActive ? 'Another Updates job is running.' : undefined}>Reboot this guest…</Btn></>
+                )}
               </li>
             ))}
           </ul>
@@ -162,6 +169,20 @@ export function RebootsCard({ status, error, busy, jobActive, tag, onRebootNow, 
           </div>
         )}
       </div>
+
+      {guestAsk && (
+        <ConfirmDialog title={`Reboot ${guestAsk.name}?`} onClose={() => setGuestAsk(null)}>
+          <ul className="list-disc space-y-1.5 pl-5 text-sm" style={{ color: 'var(--text-soft)' }}>
+            <li>{guestAsk.name} ({guestAsk.vmid}) on {guestAsk.node} is restarted now. What runs inside it is away for a moment.</li>
+            <li>Nothing else is rebooted, and no node is touched.</li>
+            <li>The job shows its progress here and is recorded in the history below.</li>
+          </ul>
+          <div className="flex justify-end gap-2">
+            <Btn kind="danger" onClick={() => { const v = guestAsk.vmid; setGuestAsk(null); onRebootGuest?.(v) }}>Reboot {guestAsk.name}</Btn>
+            <Btn onClick={() => setGuestAsk(null)}>Cancel</Btn>
+          </div>
+        </ConfirmDialog>
+      )}
 
       {asking && (
         <ConfirmDialog title="Reboot now, one machine at a time?" onClose={() => setAsking(false)}>

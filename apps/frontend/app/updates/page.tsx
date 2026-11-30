@@ -368,6 +368,13 @@ export default function UpdatesPage() {
     if (!r.ok || !r.body?.job) { if (!adoptConflict(r)) setNotice({ tone: 'crit', text: apiError(r, 'the rolling reboot') }); return }
     setLogs([]); setActive(r.body.job); loadReboots()
   }
+  const rebootGuest = async (vmid: number) => {
+    setBusy(true); setNotice(null)
+    const r = await apiJson<{ job: UpdatesJob }>('/api/updates/reboots/now', 'POST', { guest: vmid }, IN_PAGE)
+    setBusy(false)
+    if (!r.ok || !r.body?.job) { if (!adoptConflict(r)) setNotice({ tone: 'crit', text: apiError(r, 'the guest reboot') }); return }
+    setLogs([]); setActive(r.body.job); loadReboots()
+  }
   const makeSafe = async () => {
     setBusy(true); setNotice(null)
     const r = await apiJson<{ cleared: string[]; left: string[] }>('/api/updates/reboots/make-safe', 'POST')
@@ -652,7 +659,7 @@ export default function UpdatesPage() {
       {parts.selfUpdate && <SelfUpdatePanel />}
 
       <RebootsCard status={reboots} error={rebootsErr} busy={busy} jobActive={jobActive} tag={tag}
-                   onRebootNow={all => void rebootNow(all)} onMakeSafe={() => void makeSafe()} />
+                   onRebootNow={all => void rebootNow(all)} onRebootGuest={v => void rebootGuest(v)} onMakeSafe={() => void makeSafe()} />
 
       <Panel title="Pick individual packages" tag={tag} edge={edge} right={
         <span className="flex flex-wrap items-center gap-2 text-xs" style={{ color: 'var(--text-muted)' }}>

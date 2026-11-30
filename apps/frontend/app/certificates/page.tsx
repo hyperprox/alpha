@@ -163,6 +163,7 @@ export default function CertificatesPage() {
   // The HUD counts: what HyperProx issues itself, what is close to expiry, and what is failing right now.
   const inventory = ov?.inventory ?? []
   const expiring = inventory.filter(e => e.daysLeft !== null && e.daysLeft <= 14).length
+  const problemCount = inventory.filter(e => e.verdict !== 'ok').length
   const failing = inventory.filter(e => e.verdict === 'critical' || e.verdict === 'error').length
     + (ov?.managed.filter(m => m.status === 'failed').length ?? 0)
   const chips: StatChip[] = ov ? [
@@ -228,36 +229,38 @@ export default function CertificatesPage() {
           : <GlowBars items={expiry} max={100} hiAt={90} label="Share of each certificate lifetime already used" />}
       </Panel>
 
-      <Panel title="Managed by HyperProx">
+      <Panel title="Managed by HyperProx" id="managed">
         {!ov ? <p className={styles.empty}>{ovErr ? 'Unavailable.' : 'Reading...'}</p>
           : <ManagedList items={ov.managed} busy={busy} onIssue={onIssue} onDeploy={m => managedAction(m, 'deploy')} />}
       </Panel>
 
-      <Panel title="Endpoints" sub="what each one serves right now">
-        {!ov ? <p className={styles.empty}>{ovErr ? 'Unavailable.' : 'Reading...'}</p>
-          : probeDots.length === 0 ? <p className={styles.empty}>{endpointsEmpty(ov)}</p>
-          : <StatusDots items={probeDots} label="Endpoint certificate checks" />}
-      </Panel>
+      {hk && hk.length === 0 && !hkErr && !hkNote ? (
+        <p className={styles.empty} role="status">Housekeeping: nothing to tidy. No expired, unattached proxy certificates were found.</p>
+      ) : (
+        <Panel title="Housekeeping">
+          {hkErr ? <Notice tone="warn">{hkErr}</Notice>
+            : hkNote ? <p className={styles.empty}>{hkNote}</p>
+            : !hk ? <p className={styles.empty}>Reading...</p>
+            : <HousekeepingList items={hk} busy={busy} onApply={setApplying} />}
+        </Panel>
+      )}
 
-      <Panel title="Housekeeping">
-        {hkErr ? <Notice tone="warn">{hkErr}</Notice>
-          : hkNote ? <p className={styles.empty}>{hkNote}</p>
-          : !hk ? <p className={styles.empty}>Reading...</p>
-          : <HousekeepingList items={hk} busy={busy} onApply={setApplying} />}
-      </Panel>
-
-      <Panel title="Events">
-        <EventsList events={events} labels={labels} label={evLabel} onLabel={setEvLabel} error={evErr} feed={feed} />
-      </Panel>
-
-      <Details summary="Inventory" sub="every certificate, with filters">
+      <Details summary="Inventory" sub="every certificate, with filters" open={problemCount > 0}>
         {!ov ? <p className={styles.empty}>{ovErr ? 'Inventory unavailable.' : 'Reading certificates...'}</p>
-          : <Inventory entries={ov.inventory} />}
+          : <Inventory entries={ov.inventory} onRecheck={checkNow} rechecking={refreshing} />}
       </Details>
 
-      <Details summary="Endpoint table" sub="issuer, expiry, trust, and a check button per endpoint">
+      <Details summary="Endpoints" sub="what each one serves right now: issuer, expiry, trust, and a check button per endpoint">
         {!ov ? <p className={styles.empty}>{ovErr ? 'Unavailable.' : 'Reading...'}</p>
-          : <Probes probes={ov.probes} checking={checking} onCheck={checkOne} />}
+          : <>
+              {probeDots.length === 0 ? <p className={styles.empty}>{endpointsEmpty(ov)}</p>
+                : <div className="mb-3"><StatusDots items={probeDots} label="Endpoint certificate checks" /></div>}
+              <Probes probes={ov.probes} checking={checking} onCheck={checkOne} />
+            </>}
+      </Details>
+
+      <Details summary="Events" sub="what HyperProx issued, renewed or deployed">
+        <EventsList events={events} labels={labels} label={evLabel} onLabel={setEvLabel} error={evErr} feed={feed} />
       </Details>
 
       {firstIssue && (
