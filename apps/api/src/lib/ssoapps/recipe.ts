@@ -14,11 +14,10 @@ import { DETECT } from '../catalogue-detect'
 export type SsoAppId = 'lldap' | 'authelia' | 'authentik'
 
 /** Pinned releases. An upgrade is a changed tag in the install folder's compose file, then `docker compose pull && docker compose up -d`. */
-export const LLDAP_VERSION = 'v0.6.1'
-export const AUTHELIA_VERSION = '4.39.4'
-export const AUTHENTIK_VERSION = '2025.8.4'
-export const AUTHENTIK_POSTGRES = 'docker.io/library/postgres:16.9-alpine'
-export const AUTHENTIK_REDIS = 'docker.io/library/redis:7.4.4-alpine'
+export const LLDAP_VERSION = 'v0.6.3'
+export const AUTHELIA_VERSION = '4.39.28'
+export const AUTHENTIK_VERSION = '2026.8.7'
+export const AUTHENTIK_POSTGRES = 'docker.io/library/postgres:16.16-alpine'
 
 export const LLDAP_PORT = 17170
 export const LLDAP_LDAP_PORT = 3890
@@ -298,9 +297,8 @@ export const AUTHENTIK_OPTIONS: RecipeOption[] = [
     hint: 'The first account is named akadmin and uses this email. Its password is generated and kept in the vault.' },
 ]
 
-/** Authentik's official compose layout (server, worker, PostgreSQL, Redis), pinned. Secrets are read from the private .env. */
+/** Authentik's official compose layout (server, worker, PostgreSQL), pinned. Secrets are read from the private .env. */
 export const AUTHENTIK_COMPOSE = `x-authentik-env: &authentik-env
-  AUTHENTIK_REDIS__HOST: redis
   AUTHENTIK_POSTGRESQL__HOST: postgresql
   AUTHENTIK_POSTGRESQL__USER: authentik
   AUTHENTIK_POSTGRESQL__NAME: authentik
@@ -325,19 +323,6 @@ services:
       POSTGRES_PASSWORD: \${PG_PASS}
       POSTGRES_USER: authentik
       POSTGRES_DB: authentik
-  redis:
-    image: ${AUTHENTIK_REDIS}
-    container_name: authentik-redis
-    command: --save 60 1 --loglevel warning
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli ping | grep PONG"]
-      start_period: 20s
-      interval: 30s
-      retries: 5
-      timeout: 3s
-    volumes:
-      - ./redis:/data
   server:
     image: ghcr.io/goauthentik/server:${AUTHENTIK_VERSION}
     container_name: authentik-server
@@ -349,14 +334,12 @@ services:
       AUTHENTIK_BOOTSTRAP_TOKEN: \${AUTHENTIK_BOOTSTRAP_TOKEN}
       AUTHENTIK_BOOTSTRAP_EMAIL: \${AUTHENTIK_BOOTSTRAP_EMAIL}
     volumes:
-      - ./media:/media
+      - ./data:/data
       - ./custom-templates:/templates
     ports:
       - "${AUTHENTIK_PORT}:9000"
     depends_on:
       postgresql:
-        condition: service_healthy
-      redis:
         condition: service_healthy
   worker:
     image: ghcr.io/goauthentik/server:${AUTHENTIK_VERSION}
@@ -367,13 +350,11 @@ services:
     environment:
       <<: *authentik-env
     volumes:
-      - ./media:/media
+      - ./data:/data
       - ./certs:/certs
       - ./custom-templates:/templates
     depends_on:
       postgresql:
-        condition: service_healthy
-      redis:
         condition: service_healthy
 `
 
@@ -391,7 +372,7 @@ export const AUTHENTIK_RECIPE: CatalogueRecipe = {
   expectStatus: [200, 204],
   needsDocker: true,
   publishable: true,
-  // Heavy: a server, a worker, PostgreSQL and Redis. Below 2 GB it is killed for memory; 4 GB is comfortable.
+  // Heavy: a server, a worker and PostgreSQL. Below 2 GB it is killed for memory; 4 GB is comfortable.
   defaults: { cores: 2, memoryMb: 4096, diskGb: 10, swapMb: 1024 },
   minimum: { cores: 2, memoryMb: 2048, diskGb: 10 },
   firstRun: {
@@ -404,8 +385,8 @@ export const AUTHENTIK_RECIPE: CatalogueRecipe = {
   wizard: false,
   firstLogin: 'Sign in as akadmin. The password is generated, kept in the vault and shown once after the install. The first start sets up its database, which takes a few minutes.',
   notes: [
-    'Needs at least 2 cores, 2 GB of RAM and 10 GB of disk; 4 GB of RAM is recommended. It runs four containers (server, worker, PostgreSQL, Redis). A node without that much free RAM is refused.',
-    `Pinned: Authentik ${AUTHENTIK_VERSION} with ${AUTHENTIK_POSTGRES.split('/').pop()} and ${AUTHENTIK_REDIS.split('/').pop()}, in /opt/app/docker-compose.yml. Its data is in /opt/app/database, media and redis.`,
+    'Needs at least 2 cores, 2 GB of RAM and 10 GB of disk; 4 GB of RAM is recommended. It runs four containers (server, worker, PostgreSQL). A node without that much free RAM is refused.',
+    `Pinned: Authentik ${AUTHENTIK_VERSION} with ${AUTHENTIK_POSTGRES.split('/').pop()}, in /opt/app/docker-compose.yml. Its data is in /opt/app/database and data.`,
     'The secret key, the database password, the akadmin password and an API token are generated and kept in the vault, and written only to a private .env in the install folder (root only). The token is HyperProx\'s own: the Authentik plug-in is connected with it. It stays in the .env because Authentik reads it at every start.',
     'The first start is slow (database migrations): HyperProx waits up to ten minutes for it to answer.',
     'Once it is up, the Authentik plug-in (Plug-ins, Authentik) is connected for you; "Use as HyperProx\'s sign-in" on the finished install opens that page.',

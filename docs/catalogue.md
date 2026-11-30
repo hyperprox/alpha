@@ -85,7 +85,7 @@ sign-in works and connects the app's plug-in for you (one that already follows a
 | --- | --- | --- |
 | **LLDAP** | 1 core, 256 MB RAM, 2 GB disk | A small LDAP directory (SQLite) with a web page for users and groups. LDAP on port 3890, the page on 17170. |
 | **Authelia** | 1 core, 256 MB RAM, 2 GB disk | A sign-in portal with two-factor, plus an OpenID Connect provider. File users, SQLite, mail written to a file. Configuration is in `/opt/authelia/config`. |
-| **Authentik** | 2 cores, 2 GB RAM (4 GB recommended), 10 GB disk | A full identity provider (server, worker, PostgreSQL, Redis). The first start takes a few minutes. |
+| **Authentik** | 2 cores, 2 GB RAM (4 GB recommended), 10 GB disk | A full identity provider (server, worker, PostgreSQL). The first start takes a few minutes. |
 
 The wizard shows the requirements before you pick a node, warns when a size is below the minimum, and refuses a node that does not have
 the free RAM you asked for, as it does for every recipe. Authelia **needs a domain and HTTPS in front of it**: the wizard asks for the
