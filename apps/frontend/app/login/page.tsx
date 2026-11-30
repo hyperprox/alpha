@@ -56,8 +56,8 @@ function authError(r: { status: number; code?: string; error?: string }, fallbac
     // The vault being down is not a wrong password or code: the API's own sentence says so.
     case 'vault_unreachable': return r.error ?? "The vault is not running, so HyperProx can't check your sign-in. It usually comes back by itself in a minute."
     case 'invalid_input':      return r.error ?? 'Check what you entered and try again.'
-    case 'api_down':           return r.error ?? "HyperProx's server is restarting or stopped. This page will reconnect by itself."
-    case 'keyholder_unavailable': return 'The keyholder service is not running, so HyperProx cannot unlock. Whoever runs this install needs to start it; this page tries again by itself.'
+    case 'api_down':           return r.error ?? "HyperProx's server is restarting or stopped. Try again in a moment."
+    case 'keyholder_unavailable': return 'The keyholder service is not running, so HyperProx cannot unlock. Try again in a moment. If it stays like this, tell whoever runs this install: the service has to be started on the HyperProx machine.'
   }
   if (r.status === 0) return 'Could not reach HyperProx. Check your connection, then try again.'
   if (r.status === 502 || r.status === 503 || r.status === 504) return 'The vault is unreachable. HyperProx cannot sign anyone in until it is back.'
@@ -229,7 +229,7 @@ function Bootstrap({ next, onSignInRequired }: { next: string | null; onSignInRe
           <Field id="setup-key" label="Setup key" type="password" autoComplete="off" spellCheck={false} value={setupKey} onChange={e => setSetupKey(e.target.value)} />
           <div className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
             {setupKey ? 'Filled in from the setup wizard.' : <>The part of the setup link after k=.
-              <details className="mt-1"><summary className="cursor-pointer">Show how to find it on the host</summary><code className="font-mono">grep SETUP_SECRET /opt/hyperprox/.env</code></details></>}
+              <details className="mt-1"><summary className="cursor-pointer">Lost the setup link?</summary>On the HyperProx machine, <code className="font-mono">hyperprox setup-link</code> prints it again.</details></>}
           </div>
         </div>
         <Field id="email" label="Email" type="email" autoFocus autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} />
