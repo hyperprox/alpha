@@ -10,8 +10,8 @@
 //
 //  Roles: a viewer sees names, connection types, signal and online time; MAC
 //  addresses, client addresses and the WAN address are for operators and up
-//  (the API leaves them out below that). Reboot is admin only: the master
-//  password, the phrase and the router's name typed.
+//  (the API leaves them out below that). Reboot is admin only: a
+//  confirmation, the phrase and the router's name typed.
 //
 //  Adding a router asks for the address, the admin user and its password and
 //  nothing else: HyperProx finds the router, pins an https certificate on
@@ -19,7 +19,7 @@
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { IN_PAGE } from '@/lib/confirm-bus'
+import { IN_PAGE, askConfirm } from '@/lib/confirm-bus'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { BusyNote, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
@@ -174,7 +174,7 @@ function RouterView({ n: n0, onRenamed, onOpen }: { n: Router; onRenamed?: () =>
             </Panel>
             <Panel title={r.health.level === 'good' ? 'Health' : 'Needs attention'} sub={r.health.reasons.length ? `${r.health.reasons.length}` : undefined}>
               <HealthList r={r} />
-              {r.update.available && <p className="mt-3 text-sm" style={{ color: 'var(--text-soft)' }}>Install firmware from the router itself (Administration → Firmware Upgrade). HyperProx does not update router firmware.</p>}
+              {r.update.available && <p className="mt-3 text-sm" style={{ color: 'var(--text-soft)' }}>Install firmware from the router itself (Administration → Firmware Upgrade). HyperProx does not update router firmware.{operator && n.url && <> <a href={n.url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)' }}>Open the router</a></>}</p>}
             </Panel>
           </Cols>
 
@@ -199,7 +199,7 @@ function RouterView({ n: n0, onRenamed, onOpen }: { n: Router; onRenamed?: () =>
           )}
 
           <div onClickCapture={() => void openDetails()}>
-            <DetailsSection count={detail?.tables?.length ?? 4}>
+            <DetailsSection count={detail?.tables?.length}>
               {!detail && <BusyNote>Reading…</BusyNote>}
               {detail && !detail.ok && <Notice kind="error">{detail.error}</Notice>}
               {detail?.ok && (detail.tables ?? []).map((t: any) => (
@@ -297,7 +297,7 @@ function RouterForm({ n, onSaved, onCancel }: { n: Router | null; onSaved: () =>
   }
 
   const remove = async () => {
-    if (!n || !window.confirm(`Remove ${n.name} from HyperProx? Its login is deleted from the vault. The router itself is not touched.`)) return
+    if (!n || !(await askConfirm({ summary: `Remove ${n.name} from HyperProx? Its login is deleted from the vault. The router itself is not touched.` }))) return
     const r = await apiJson(`${API}/instances/${n.id}`, 'DELETE', undefined, IN_PAGE)
     if (!r.ok) { setErr(r.error ?? 'Could not remove'); return }
     onSaved()

@@ -173,7 +173,7 @@ export function SensorGauges({ r }: { r: Reading }) {
 
 // ── firmware and network ─────────────────────────────────────────────────────
 
-export function FirmwareCard({ r, readAt }: { r: Reading; readAt: string }) {
+export function FirmwareCard({ r, readAt, url }: { r: Reading; readAt: string; url?: string }) {
   const u = r.update
   return (
     <Panel title="Firmware" sub={r.generation === 'storage-v2' ? 'storage & snapshots' : r.generation === 'legacy' ? 'legacy storage' : undefined}>
@@ -187,7 +187,7 @@ export function FirmwareCard({ r, readAt }: { r: Reading; readAt: string }) {
         <dt>Last checked</dt><dd>{u.checkedAt ? `${u.checkedAt} (by the NAS)` : '—'}</dd>
         <dt>Read</dt><dd>{readAt}</dd>
       </dl>
-      {u.available && <p className="mt-3 text-sm" style={{ color: 'var(--text-soft)' }}>Install it from the NAS itself (Control Panel → Firmware Update). HyperProx does not update NAS firmware.</p>}
+      {u.available && <p className="mt-3 text-sm" style={{ color: 'var(--text-soft)' }}>Install it from the NAS itself (Control Panel → Firmware Update). HyperProx does not update NAS firmware.{url && <> <a href={url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)' }}>Open the NAS</a></>}</p>}
     </Panel>
   )
 }

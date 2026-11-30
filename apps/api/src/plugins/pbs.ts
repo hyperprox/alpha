@@ -4,7 +4,7 @@
 //  Each backup server as something to look at: datastores with their use,
 //  deduplication and GC, every backup group's newest snapshot (stale ones in
 //  red), the prune, GC, verify and sync jobs, and the failed tasks of the last
-//  day; with "verify now" behind the master password (GC keeps its own schedule). The tokens,
+//  day; with "verify now" behind a confirmation (GC keeps its own schedule). The tokens,
 //  their pins and both actions live in lib/pbs; this file is the gallery card
 //  and its health, read through lib/pbs's own transport (coreTransport), so the
 //  plug-in never holds a token and the generic broker never sends one.
