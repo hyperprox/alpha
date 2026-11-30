@@ -162,7 +162,7 @@ export interface CatalogueRecipe {
    * the K3s page connected) replaces the check and the wiring. The package cache's (lib/aptcache/setup.ts) replaces the
    * generic check with its own self-check, on a cache disk of its own.
    */
-  setup?:      'pbs' | 'ghost' | 'haproxy' | 'fwdproxy' | 'k3s' | 'aptcache' | 'immich' | 'openwebui' | 'homeassistant' | 'ssoapp'
+  setup?:      'pbs' | 'ghost' | 'haproxy' | 'fwdproxy' | 'k3s' | 'aptcache' | 'immich' | 'openwebui' | 'homeassistant' | 'ssoapp' | 'jellyfin'
   /**
    * Words people search for that the name does not hold ("google photos" for Immich). The Catalogue page's search reads
    * these with the name and the summary.
@@ -766,23 +766,34 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
     id: 'jellyfin',
     detect: DETECT['jellyfin'],
     name: 'Jellyfin',
-    summary: 'A media server for your own films and shows.',
+    summary: 'A media server for your own films and shows. Pick your media folders and it ends with working libraries.',
     category: 'media',
     port: 8096,
     healthPath: '/health',
     expectStatus: [200],
     needsDocker: true,
     wantsGpu: true,
+    publishable: true,
     defaults: { cores: 4, memoryMb: 2048, diskGb: 20, swapMb: 512 },
     minimum: { cores: 2, memoryMb: 1024, diskGb: 10 },
-    firstRun: { kind: 'setup-url', path: '/' },
-    wizard: true,
+    // HyperProx finishes Jellyfin's first-run setup itself, with a generated administrator kept in the vault.
+    firstRun: { kind: 'env-admin', user: 'admin', userEnv: 'JF_ADMIN_USER', passwordEnv: 'JF_ADMIN_PASSWORD' },
+    firstLogin: 'Sign in at http://<its address>:8096 as admin with the generated password (in the vault). The libraries for the folders you picked are already there and scanning.',
+    notes: [
+      'Pick your media folders in the Media folders step: each is mounted into the container (read-only if you choose) and becomes one library of its type.',
+      'Without a media folder there are no libraries yet: add them in Jellyfin under Dashboard, Libraries.',
+    ],
+    wizard: false,
+    setup: 'jellyfin',
+    // /media holds every chosen folder (/media/movies, /media/tv ...). group_add 2000 is the container group HyperProx
+    // maps to the folders' own group on the node, so Jellyfin reads them without any user being remapped.
     install: { kind: 'compose', dir: '/opt/app', compose: `services:
   jellyfin:
     image: jellyfin/jellyfin:latest
     restart: unless-stopped
     ports: ["8096:8096"]
-    volumes: ["./config:/config", "./media:/media"]` },
+    group_add: ["2000", "2001", "2002", "2003"]
+    volumes: ["./config:/config", "./cache:/cache", "/media:/media"]` },
   },
   {
     id: 'vaultwarden',

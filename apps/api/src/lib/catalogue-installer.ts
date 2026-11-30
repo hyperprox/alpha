@@ -63,6 +63,10 @@ import { APTCACHE_SETUP_STEPS, runAptCacheSetup } from './aptcache/setup'
 import { IMMICH_SETUP_STEPS, immichScriptEnv, accelOf } from './immich/recipe'
 import { immichPreview, immichPrepare } from './immich/preview'
 import { runImmichSetup } from './immich/setup'
+import { JELLYFIN_SETUP_STEPS, runJellyfinSetup } from './jellyfin/setup'
+import { appLibraries, takesMediaFolders, type AppLibrary, type MediaFolder } from './media-folders/logic'
+import { planFor as planMedia, type MediaPlan } from './media-folders/service'
+import { applyScript as mediaApplyScript, groupScript as mediaGroupScript } from './media-folders/scripts'
 import { OPENWEBUI_SETUP_STEPS } from './openwebui/recipe'
 import { openwebuiPreview } from './openwebui/preview'
 import { runOpenWebuiSetup } from './openwebui/setup'
@@ -138,6 +142,9 @@ export interface InstallJob {
   tcFollowUp?: { recipeId: string; label: string; url: string; options?: Record<string, string> }
   /** What was set on a K3s container over the node login (keyctl), in words. */
   k3sPrepared?: string
+  /** What the Media folders step mounted, in words, and the libraries the app is given from it. */
+  mediaPrepared?: string
+  mediaLibraries?: AppLibrary[]
   startedAt: number
   finishedAt?: number
   /** True once Proxmox accepted a create this job asked for: there is a container this job made. */
@@ -527,6 +534,7 @@ const STEPS = (recipe: CatalogueRecipe, first: string, publish?: PublishPlan, ba
     // HAProxy's own setup takes the place of the generic wiring.
     ...(recipe.setup === 'haproxy' ? HAPROXY_SETUP_STEPS.map(x => ({ id: x.id, label: x.label, status: 'pending' as Phase }))
       : recipe.setup === 'immich' ? IMMICH_SETUP_STEPS.map(x => ({ id: x.id, label: x.label, status: 'pending' as Phase }))
+      : recipe.setup === 'jellyfin' ? JELLYFIN_SETUP_STEPS.map(x => ({ id: x.id, label: x.label, status: 'pending' as Phase }))
       : recipe.setup === 'openwebui' ? OPENWEBUI_SETUP_STEPS.map(x => ({ id: x.id, label: x.label, status: 'pending' as Phase }))
       : recipe.setup === 'ssoapp' ? SSO_SETUP_STEPS.map(x => ({ id: x.id, label: x.label, status: 'pending' as Phase }))
       : [{ id: 'wire',      label: 'Configure the integration', status: 'pending' as Phase }]),
@@ -605,7 +613,7 @@ async function runJob(
     const s1 = step(job, 'container')
     const { distro, ip: fixedIp } = await container()
     s1.status = 'done'
-    s1.detail = `CT ${job.vmid} on ${job.node}`
+    s1.detail = `CT ${job.vmid} on ${job.node}${job.mediaPrepared ? `: ${job.mediaPrepared}` : ''}`
 
     // 2. An address, so the health check and the integration have somewhere to point.
     const s2 = step(job, 'network')
@@ -850,7 +858,7 @@ async function runJob(
     }
 
     // Immich and Open WebUI: the administrator, HyperProx's own key, the plug-in and the checks, over the container's own address.
-    const appSetup = recipe.setup === 'immich' || recipe.setup === 'openwebui' || recipe.setup === 'ssoapp'
+    const appSetup = recipe.setup === 'immich' || recipe.setup === 'openwebui' || recipe.setup === 'ssoapp' || recipe.setup === 'jellyfin'
     if (appSetup) {
       const arr = deps.arr?.()
       if (!job.ip || !admin || !job.vaultItem || !arr) throw new Error(`${recipe.name} needs its address, its generated login and the vault to be set up.`)
@@ -859,6 +867,9 @@ async function runJob(
       const ip = job.ip.split('/')[0]
       if (recipe.setup === 'ssoapp' && isSsoApp(recipe.id)) {
         const out = await runSsoAppSetup({ app: recipe.id, ip, admin: { user: admin.user, password: admin.password }, token: extra.find(x => x.vaultKey === 'bootstrap_token')?.value }, id => step(job, id), sd)
+        void out
+      } else if (recipe.setup === 'jellyfin') {
+        const out = await runJellyfinSetup({ ip, admin: { user: admin.user, password: admin.password }, libraries: job.mediaLibraries ?? [], vault }, id => step(job, id), sd)
         void out
       } else if (recipe.setup === 'immich') {
         const out = await runImmichSetup({ ip, admin: { email: admin.user, name: options.IMMICH_ADMIN_NAME || 'Administrator', password: admin.password }, ffmpeg: (options.IMMICH_FFMPEG as any) || 'disabled', vault }, id => step(job, id), sd)
@@ -1062,11 +1073,15 @@ export interface InstallPlan {
   balance?: InstallBalance
   /** Open WebUI with no Ollama to use: the finished page offers to install one next. */
   offerOllama?: boolean
+  /** The media folders chosen in the wizard's Media folders step, checked: mounted into the container and given to the app. */
+  mediaFolders?: MediaFolder[]
   unprivileged: true
 }
 
-export type WizardInput = Omit<InstallPlan, 'template' | 'downloadTemplate' | 'unprivileged' | 'publish' | 'options' | 'arrPublish' | 'balance'> & {
+export type WizardInput = Omit<InstallPlan, 'template' | 'downloadTemplate' | 'unprivileged' | 'publish' | 'options' | 'arrPublish' | 'balance' | 'mediaFolders'> & {
   options?: Record<string, unknown>
+  /** The Media folders step: [{ path, kind, readOnly }]. Checked into `mediaFolders` by the preview. */
+  mediaFolders?: unknown
   /** An Arr Stack's VPN login. Never kept in the plan: the preview puts it in the vault. */
   arrVpn?: Record<string, unknown>
   /** An Arr Stack's public names: one zone, one proxy, a name per app. Checked into `arrPublish` by the preview. */
@@ -1719,6 +1734,19 @@ export async function previewInstall(
     const pc = await pbsPreview(input, recipe, deps)
     r.errors.push(...pc.errors); r.warnings.push(...pc.warnings); r.checks.push(...pc.checks)
   }
+  // The Media folders step: every folder checked on every node, its group read from the node, the mounts worked out.
+  let mediaFolders: MediaFolder[] | undefined
+  if (!r.errors.length && input.mediaFolders !== undefined && input.mediaFolders !== null && !(Array.isArray(input.mediaFolders) && !input.mediaFolders.length)) {
+    if (!deps.nodeRun) r.errors.push('HyperProx cannot reach the node to check the media folders.')
+    else {
+      const mp = await planMedia(recipe.id, input.mediaFolders, input.node, { nodeRun: deps.nodeRun, nodes: async () => view.nodes.map(n => n.node) }, mediaTaken(recipe))
+      r.errors.push(...mp.errors); r.warnings.push(...mp.warnings)
+      if (!mp.errors.length) {
+        mediaFolders = mp.mounts.map(m => m.folder)
+        r.checks.push(`Media folders: ${mp.mounts.map(m => `${m.folder.path} at ${m.target}${m.folder.readOnly ? ' (read-only)' : ''}`).join(', ')}.`)
+      }
+    }
+  }
   if (r.errors.length) return r
   // A virtual machine is made from the vendor's image, not a container template.
   const isVm = recipe.install.kind === 'vm'
@@ -1746,6 +1774,7 @@ export async function previewInstall(
       ...(arr?.publish?.length ? { arrPublish: arr.publish } : {}),
       template: t.template, ...(t.download ? { downloadTemplate: true } : {}), unprivileged: true,
       ...(offerOllama ? { offerOllama: true } : {}),
+      ...(mediaFolders?.length ? { mediaFolders } : {}),
     },
   }
   await store.put({ id: preview.id, kind: 'preview', owner, data: preview, expiresAt: new Date(preview.expiresAt) })
@@ -1874,6 +1903,12 @@ export async function applyPreview(id: string, owner: string, over: Partial<Wiza
         // keyctl, the hardware devices and the photo library, which an API token cannot set; then it starts again.
         const prep = await immichPrepare(plan, { ...deps, arr: deps.arr, client: deps.client }, async () => { job.arrHostMount = { node: plan.node, vmid: plan.vmid }; await persistJob(job).catch(e => persistFailed(job, e)) })
         job.tcPrepared = prep.detail; job.tcGroups = prep.groups
+        await persistJob(job).catch(e => persistFailed(job, e))
+        await waitRunning(deps, plan.node, plan.vmid)
+      }
+      if (plan.mediaFolders?.length) {
+        const m = await mediaApply(plan, recipe, deps)
+        job.mediaPrepared = m.detail; job.mediaLibraries = m.libraries
         await persistJob(job).catch(e => persistFailed(job, e))
         await waitRunning(deps, plan.node, plan.vmid)
       }
@@ -2464,4 +2499,31 @@ export function addressProbeCommand(ip: string): string {
   return `if ping -c 2 -W 1 ${ip} >/dev/null 2>&1; then echo up; ` +
     `else ip neigh flush to ${ip} >/dev/null 2>&1; ping -c 1 -W 1 ${ip} >/dev/null 2>&1; ` +
     `if ip neigh show ${ip} 2>/dev/null | grep -q lladdr && ! ip neigh show ${ip} | grep -Eq 'FAILED|INCOMPLETE|STALE'; then echo up; else echo down; fi; fi`
+}
+
+
+// ---------------------------------------------------------------------------
+//  The Media folders step
+// ---------------------------------------------------------------------------
+
+/** mp slots a recipe's own library mount already uses (the Arr Stack and the transcoders put theirs at mp0). */
+const mediaTaken = (recipe: CatalogueRecipe): number[] => (recipe.stack === 'arr' || isTranscode(recipe) || recipe.setup === 'immich' ? [0] : [])
+
+/**
+ * After the container exists, before the app is installed: the folders are mounted (read-only where chosen, shared only
+ * where the path exists on every node), the container's group map is written, and the container starts again. The plan
+ * is made again from the node as it is now, so a folder that has gone since the preview refuses the apply.
+ */
+async function mediaApply(plan: InstallPlan, recipe: CatalogueRecipe, deps: WizardDeps): Promise<{ detail: string; libraries: AppLibrary[] }> {
+  if (!deps.nodeRun) throw new Error('HyperProx cannot reach the node to mount the media folders.')
+  const nodes = async () => (await deps.client.getClusterResources('node').catch(() => [])).map((n: any) => String(n.node)).filter(Boolean)
+  const mp: MediaPlan = await planMedia(recipe.id, plan.mediaFolders, plan.node, { nodeRun: deps.nodeRun, nodes }, mediaTaken(recipe))
+  if (mp.errors.length) throw new Error(`The media folders changed since the preview: ${mp.errors.join(' ')}`)
+  const run = await deps.nodeRun(plan.node, mediaApplyScript({ vmid: plan.vmid, mounts: mp.mounts, maps: mp.maps }), 180_000)
+  if (run.code !== 0 || !/@@media ok/.test(run.output)) throw new Error(`The media folders could not be mounted: ${run.output.trim().split('\n').slice(-1)[0] || 'the node gave no reason'}.`)
+  if (mp.maps.length) {
+    const grp = mediaGroupScript(mp.maps)
+    await deps.nodeRun(plan.node, `pct exec ${plan.vmid} -- bash -s <<'HPX_EOF'\n${grp}HPX_EOF\n`, 60_000).catch(() => null)
+  }
+  return { detail: `${mp.mounts.length} media folder${mp.mounts.length === 1 ? '' : 's'} mounted${mp.mounts.some(m => m.shared) ? '' : ' (this container cannot be migrated)'}`, libraries: appLibraries(recipe.id, mp.mounts) }
 }

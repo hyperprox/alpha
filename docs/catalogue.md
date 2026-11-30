@@ -239,7 +239,7 @@ Nextcloud is your own cloud for files, calendars, contacts and more. HyperProx i
 
 **A media server for your own films and shows, free and open source.**
 
-Jellyfin streams your own media to phones, TVs and browsers with no account and no subscription. HyperProx installs it in Docker and you finish the setup in its own first-run page.
+Jellyfin streams your own media to phones, TVs and browsers with no account and no subscription. HyperProx installs it in Docker, mounts the media folders you pick, finishes its first-run setup with an administrator kept in the vault, creates one library per folder by type and starts the first scan.
 
 - **Links:** [Website](https://jellyfin.org) · [Docs](https://jellyfin.org/docs/) · [Source](https://github.com/jellyfin/jellyfin)
 - **Licence:** [GPL-2.0-only](https://github.com/jellyfin/jellyfin/blob/master/LICENSE)
@@ -252,10 +252,14 @@ Jellyfin streams your own media to phones, TVs and browsers with no account and 
 - Makes an unprivileged container (4 cores, 2 GB RAM, 20 GB disk, 512 MB swap) on the node you choose, numbered for you. It starts on boot.
 - Installs Docker in it and runs the app from /opt/app/docker-compose.yml.
 - Waits for the app to answer on port 8096 before it says the install is done.
-- The first sign-in is the app’s own setup page, where you create the account; HyperProx stores no login.
-- Gives no public name; to publish it, add a proxy host on the Proxy page yourself.
+- Generates the admin password (or token), shows it once and keeps it in the vault.
+- Optionally makes a public name: a DNS record, a proxy host and a certificate, with the same helpers as the Websites wizard.
 - Uses a graphics card on the node when there is one.
-- Runs the official image from /opt/app with config and media folders beside it.
+- Runs the official image from /opt/app, with your media folders mounted under /media (read-only where you choose).
+- Gives Jellyfin access to those folders by a group map, never by changing any user, and marks the mount shared only when the folder exists on every node.
+- Finishes its first-run setup with a generated administrator (the password is in the vault), then creates one library per folder: Movies, TV, Music, Photos or Other, and starts the first scan.
+- Makes an API key for HyperProx and connects the Jellyfin plug-in with it.
+- Optionally adds a public name, DNS record, proxy host and certificate.
 
 ### Vaultwarden
 

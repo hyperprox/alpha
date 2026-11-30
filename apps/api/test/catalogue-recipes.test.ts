@@ -39,7 +39,7 @@ test("matchRecipe normalises, suggests, and never matches prototype keys", () =>
 test("every wizard recipe has a health path, an expected status and a first-run kind", () => {
   const w = wizardRecipes()
   assert.deepEqual(w.map(r => r.id).sort(),
-    ["gitea", "homepage", "jellyfin", "nextcloud", "static-site", "uptime-kuma"])
+    ["gitea", "homepage", "nextcloud", "static-site", "uptime-kuma"])
   for (const r of w) {
     assert.ok(r.healthPath.startsWith("/"), r.id)
     assert.ok(r.expectStatus.length > 0, r.id)
