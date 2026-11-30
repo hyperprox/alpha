@@ -28,6 +28,7 @@ import { k3sPlugin }      from './k3s'
 import { aptCachePlugin } from './apt-cache'
 import { immichPlugin }   from './immich'
 import { openWebuiPlugin } from './openwebui'
+import { ollamaPlugin }   from './ollama'
 
 export const PLUGINS: Plugin[] = [
   arrstackPlugin,
@@ -52,6 +53,7 @@ export const PLUGINS: Plugin[] = [
   aptCachePlugin,
   immichPlugin,
   openWebuiPlugin,
+  ollamaPlugin,
 ]
 
 export function findPlugin(id: string): Plugin | undefined {

@@ -27,6 +27,7 @@ import { K3sPage } from '@/components/plugins/k3s/K3sPage'
 import { AptCachePage } from '@/components/plugins/aptcache/AptCachePage'
 import { ImmichPage } from '@/components/plugins/immich/ImmichPage'
 import { OpenWebuiPage } from '@/components/plugins/openwebui/OpenWebuiPage'
+import { OllamaPage } from "@/components/plugins/ollama/OllamaPage"
 import { HudHeader, styles as vs, type StatChip } from '@/components/visual/kit'
 import { DetailsSection, PLUGIN_ICON, PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import { PlexClearOut } from '@/components/plugins/plex/ClearOut'
@@ -570,6 +571,7 @@ function PluginBody(props: { params: Promise<{ id: string }> }) {
   if (params.id === 'apt-cacher-ng') return <AptCachePage />
   if (params.id === 'immich') return <ImmichPage />
   if (params.id === 'openwebui') return <OpenWebuiPage />
+  if (params.id === "ollama") return <OllamaPage />
   return params.id === 'home-assistant' ? <HomeAssistantPage /> : <PluginDetailPage params={params} />
 }
 

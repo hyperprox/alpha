@@ -22,7 +22,7 @@ const guest = (type: string, vmid: string) => `${type === 'qemu' || type === 'vm
 const PLUGIN: Record<string, string> = {
   'home-assistant': 'Home Assistant', qnap: 'QNAP NAS', pihole: 'Pi-hole', adguard: 'AdGuard Home', asus: 'ASUS router',
   pbs: 'Proxmox Backup Server', nextcloud: 'Nextcloud', k3s: 'K3s cluster', homepage: 'Homepage', '3proxy': '3proxy',
-  'apt-cacher-ng': 'package cache', plex: 'Plex', immich: 'Immich', openwebui: 'Open WebUI',
+  'apt-cacher-ng': 'package cache', plex: 'Plex', immich: 'Immich', openwebui: 'Open WebUI', ollama: 'Ollama',
 }
 const pluginName = (id: string) => PLUGIN[id] ?? id
 
@@ -78,6 +78,21 @@ function immichSentence(b: any): string {
   if (b?.action === 'clear-failed') return `Clear Immich's failed jobs${q}? Only the failed entries are removed; no photo or video is changed.`
   if (b?.action === 'restart-queue') return `Restart the Immich job queue${q}? It is paused and resumed; no photo or video is changed.`
   return `Resume the Immich job queue${q}? Its waiting jobs start again.`
+}
+
+const OLLAMA_MODEL = /^[A-Za-z0-9][A-Za-z0-9._\/:-]{0,127}$/
+/** What an Ollama action will do, in the page's words. The model is named only when it is a plain model name. */
+function ollamaSentence(b: any): string {
+  const m = typeof b?.model === 'string' && OLLAMA_MODEL.test(b.model) ? b.model : null
+  switch (b?.action) {
+    case 'pull': return `Pull ${m ?? 'this model'} into Ollama? The download takes disk space and network bandwidth; nothing already installed is changed.`
+    case 'cancel-pull': return `Stop pulling ${m ?? 'this model'}? What was downloaded is kept, so pulling it again resumes.`
+    case 'delete': return `Delete ${m ?? 'this model'} from Ollama? Its files are removed and the disk space is freed. Pulling it again downloads it afresh.`
+    case 'unload': return `Unload ${m ?? 'this model'} from memory? It stays installed and loads again on its next use, a little slower the first time.`
+    case 'benchmark': return `Run a short speed test on ${m ?? 'this model'}? It loads the model if it is not loaded, which can push another model out of memory, and writes about 100 words.`
+    case 'restart-service': return 'Restart the Ollama service in its container? Anything it is answering stops and loaded models are unloaded; installed models stay.'
+    default: return 'Make this change to Ollama?'
+  }
 }
 
 function routerSettingsSentence(b: any): string {
@@ -220,6 +235,7 @@ const RULES: Rule[] = [
   ['PUT', /^\/api\/plugins\/apt-cacher-ng\/use$/, (_m, _p, b) => b?.mode === 'off'
     ? 'Stop Updates using the package cache?' : 'Save how Updates uses the package cache for the guests it looks after?'],
   ['POST', /^\/api\/plugins\/immich\/actions$/, (_m, _p, b) => immichSentence(b)],
+  ['POST', /^\/api\/plugins\/ollama\/actions$/, (_m, _p, b) => ollamaSentence(b)],
   ['POST', /^\/api\/plugins\/openwebui\/actions$/, (_m, _p, b) => b?.action === 'close-signup'
     ? 'Turn off open sign-up in Open WebUI? People can then only be added by an administrator.'
     : 'Point Open WebUI at the Ollama HyperProx knows, checked first? Open WebUI\'s connection settings change; no chat or account does.'],
