@@ -41,6 +41,7 @@ export function detailOf(o: AutheliaOverview): PluginDetail {
       { label: 'Configuration', value: o.config.valid ? 'valid' : 'not valid', tone: o.config.valid ? 'good' : 'bad' },
       { label: 'HyperProx sign-in', value: o.signIn.connected ? 'connected' : 'not connected', tone: o.signIn.connected ? 'good' : 'warn' },
     ],
+    tables: [],
   }
 }
 
@@ -59,7 +60,7 @@ export const autheliaPlugin: Plugin = {
       { key: 'host', label: 'Machine Authelia runs in (address)', type: 'text', required: false, hint: 'Optional. The address of the container or VM Authelia runs in, if the address above is a reverse proxy, such as 10.0.0.20.' },
       { key: 'runtime', label: 'How it runs', type: 'text', required: false, hint: 'docker (the default) or systemd.' },
       { key: 'service', label: 'Container or service name', type: 'text', required: false, hint: 'authelia by default.' },
-      { key: 'config_dir', label: 'Configuration folder', type: 'text', required: false, hint: '/opt/authelia/config by default: the folder with configuration.yml and users_database.yml in that machine.' },
+      { key: 'config_path', label: 'Configuration folder', type: 'text', required: false, hint: '/opt/authelia/config by default: the folder with configuration.yml and users_database.yml in that machine.' },
       { key: 'container_config_dir', label: 'Configuration folder inside the container', type: 'text', required: false, hint: '/config by default. Only for Docker.' },
     ],
   },

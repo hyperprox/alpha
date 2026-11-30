@@ -18,11 +18,11 @@ export const PLUGIN_ID = 'lldap'
 const BASE_DN = /^(dc|o|ou|c)=[^,=]+(,(dc|o|ou|c)=[^,=]+)*$/i
 
 export async function lldapIo(s: Record<string, string>, fetchImpl: typeof fetch = fetch): Promise<LldapIo | null> {
-  if (!s.url || !s.admin_user || !s.admin_password) return null
+  if (!s.url || !s.username || !s.password) return null
   const base = baseUrl(s.url, 'LLDAP')
-  const hide = [s.admin_password]
+  const hide = [s.password]
   const plain = jsonClient(base, hide, {}, fetchImpl)
-  const login = await plain('/auth/simple/login', { method: 'POST', body: { username: s.admin_user, password: s.admin_password } })
+  const login = await plain('/auth/simple/login', { method: 'POST', body: { username: s.username, password: s.password } })
     .catch((e: any) => { throw new SsoPluginRefusal('login_failed', `LLDAP did not accept the administrator login (${String(e?.message ?? e).slice(0, 100)}). Check the plug-in's settings.`, 409) })
   const token = typeof login?.token === 'string' ? login.token : ''
   if (!token) throw new SsoPluginRefusal('login_failed', 'LLDAP did not give a login token. Check the plug-in\'s settings.', 409)
@@ -59,7 +59,7 @@ export function ldapTarget(s: Record<string, string>, body: Record<string, unkno
 export function productionLldap(): LldapService {
   const deps: LldapDeps = {
     io: async () => lldapIo(await settingsOf(PLUGIN_ID)),
-    admin: async () => { const s = await settingsOf(PLUGIN_ID); return { user: s.admin_user ?? '', weakPassword: isWeakPassword(s.admin_password ?? '') } },
+    admin: async () => { const s = await settingsOf(PLUGIN_ID); return { user: s.username ?? '', weakPassword: isWeakPassword(s.password ?? '') } },
     signInConnected: async () => {
       const [{ config }, s] = await Promise.all([loadSso(), settingsOf(PLUGIN_ID)])
       if (!config.ldap.enabled || !config.ldap.url || !s.url) return false
@@ -80,7 +80,7 @@ export function installLldapConnector(service: () => LldapService = lldapService
     app: PLUGIN_ID,
     async connect({ body, actor }) {
       const s = await settings()
-      if (!s.url || !s.admin_user || !s.admin_password) throw new SsoConnectorRefusal('not_connected', 'LLDAP is not connected yet. Add its address and administrator login in the plug-in\'s settings first.')
+      if (!s.url || !s.username || !s.password) throw new SsoConnectorRefusal('not_connected', 'LLDAP is not connected yet. Add its address and administrator login in the plug-in\'s settings first.')
       const base = (s.base_dn ?? '').trim()
       if (!BASE_DN.test(base)) throw new SsoConnectorRefusal('need_base_dn', 'Add LLDAP\'s base DN (for example dc=example,dc=com) in the plug-in\'s settings first.')
       const target = ldapTarget(s, body)
@@ -89,7 +89,7 @@ export function installLldapConnector(service: () => LldapService = lldapService
       const bindPass = typeof body.bindPassword === 'string' ? body.bindPassword : ''
       let who: string, pass: string
       if (bindUser && bindPass) { who = bindUser; pass = bindPass }
-      else if (body.useAdmin === true) { who = s.admin_user; pass = s.admin_password }
+      else if (body.useAdmin === true) { who = s.username; pass = s.password }
       else throw new SsoConnectorRefusal('need_bind', 'Choose the account HyperProx searches LLDAP with: a read-only account (a person in the group lldap_strict_readonly) with its password, or tick "use the administrator login". A read-only account is safer.')
       if (!/^[A-Za-z0-9._@-]{1,64}$/.test(who)) throw new SsoConnectorRefusal('bad_input', 'That account name has characters LLDAP does not use.')
       const svc = service()

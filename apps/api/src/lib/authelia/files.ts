@@ -8,6 +8,8 @@
 //  finding the intended change in it before anything is written.
 // =============================================================================
 
+// js-yaml ships no types here; only load() is used.
+// @ts-ignore
 import yaml from 'js-yaml'
 
 export interface AutheliaUser { username: string; displayName: string; email: string; groups: string[]; disabled: boolean }

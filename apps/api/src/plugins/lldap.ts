@@ -37,6 +37,7 @@ export function detailOf(o: LldapOverview): PluginDetail {
       { label: 'Need attention', value: String(o.problems.length), tone: o.problems.length ? 'warn' : 'good' },
       { label: 'HyperProx sign-in', value: o.signIn.connected ? 'connected' : 'not connected', tone: o.signIn.connected ? 'good' : 'warn' },
     ],
+    tables: [],
   }
 }
 
@@ -52,8 +53,8 @@ export const lldapPlugin: Plugin = {
     auth: { kind: 'none' },
     settings: [
       { key: 'url', label: 'LLDAP address', type: 'url', required: true, webAddress: true, hint: 'The address you open LLDAP at, such as http://lldap.example.lan:17170.' },
-      { key: 'admin_user', label: 'Administrator user name', type: 'text', required: true, hint: 'An LLDAP administrator, usually admin.' },
-      { key: 'admin_password', label: 'Administrator password', type: 'secret', required: true, hint: 'Kept in the vault. HyperProx uses it only to sign in to LLDAP and never shows it.' },
+      { key: 'username', label: 'Administrator user name', type: 'text', required: true, hint: 'An LLDAP administrator, usually admin.' },
+      { key: 'password', label: 'Administrator password', type: 'secret', required: true, hint: 'Kept in the vault. HyperProx uses it only to sign in to LLDAP and never shows it.' },
       { key: 'ldap_url', label: 'LDAP address (for HyperProx sign-in)', type: 'text', required: false, hint: 'Optional. Such as ldaps://lldap.example.lan:6360. Left blank, HyperProx guesses from the address above.' },
       { key: 'base_dn', label: 'Base DN (for HyperProx sign-in)', type: 'text', required: false, hint: 'Optional until you connect sign-in. Such as dc=example,dc=com.' },
     ],
