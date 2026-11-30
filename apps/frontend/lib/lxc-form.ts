@@ -138,3 +138,15 @@ export function withoutProposal<F extends { vmid: string; net0: string }>(f: F, 
     ...(!touched.net && f.net0 === proposedNet0(prev) ? { net0: 'name=eth0,bridge=vmbr0,ip=dhcp' } : {}),
   }
 }
+
+/** A key line: a known key type, then the base64 body (a comment may follow). */
+const PUBKEY = /^(ssh-(ed25519|rsa|dss)|ecdsa-sha2-nistp(256|384|521)|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) [A-Za-z0-9+/=]{20,}( .*)?$/
+
+/** Null when a container will be reachable: it has a root password, or a valid SSH key. Otherwise what to fix. */
+export function rootLoginProblem(password: string, keys: string): string | null {
+  const lines = keys.split('\n').map(l => l.trim()).filter(Boolean)
+  const bad = lines.find(l => !PUBKEY.test(l))
+  if (bad) return 'That is not an SSH public key. Paste the contents of your id_ed25519.pub file (it starts with ssh-ed25519 or ssh-rsa), one key per line.'
+  if (!password && lines.length === 0) return 'Set a root password or paste an SSH key. Without one, nobody can sign in to this container.'
+  return null
+}
