@@ -315,23 +315,28 @@ and its `-exporter`. `pveum user token list root@pam` lists them.
 
 ## Updating HyperProx
 
-**From the app.** Updates → **HyperProx** shows the version you run (also in Settings and at the foot of the
-sidebar), and whether a newer one is out. A small **Update available** chip appears in the top bar when there
-is. HyperProx checks every 6 hours, and when you press **Check now**.
+**From the app.** The **HyperProx** card at the top of Updates is about the HyperProx application itself: the
+version you run (also in Settings and at the foot of the sidebar), the newest version on your channel, and what
+changed between the two. It is separate from the container HyperProx runs in: that container's operating-system
+packages are updated with the other guests further down the page. A small **Update available** chip appears in the
+top bar when there is a newer version. HyperProx checks every 6 hours, and when you press **Check now**.
 
-- **Channel.** *Stable* (the default) offers GitHub Releases newer than your version that contain the commit you
-  run (never an older one, whatever its tag says). Pre-releases are included while **Include pre-releases** is
-  on, which it is by default because every HyperProx release is an `-alpha` for now. *Alpha* follows every
-  commit on `main` (or on the branch the install came from, `HYPERPROX_UPDATE_BRANCH`), and only ever offers a
-  commit newer than yours. Before you install you see the version, its date, **what's new** (the plain-English
+- **Channel.** *Stable* (the default for a full release) offers the newest full GitHub Release that is newer than your
+  version and contains the commit you run (never an older one, whatever its tag says). *Beta* (the default while your
+  version is a pre-release such as `0.9.0-beta`) offers the same, with pre-releases included. *Developer: track main*
+  follows every commit on `main` (or on the branch the install came from, `HYPERPROX_UPDATE_BRANCH`) and only ever
+  offers a commit newer than yours; it installs unreleased, unsigned code and is for people who build HyperProx.
+  Stable and beta install **tagged releases**, never whatever `main` is. Before you install you see the version, its
+  date, **what's new** (the plain-English
   [CHANGELOG.md](../CHANGELOG.md) entries of the version on offer that you do not have yet, with "Before you update"
   first; "No notes for this update yet" and the number of changes when there are none), and flags for breaking
   changes, database migrations, and a keyholder change (which locks HyperProx once, so you sign in again). The
   notes are read from the offered version itself, and commit messages are never shown. After an update, the page
   shows what's new in the version you are running once, until you dismiss it. The top-bar chip's tooltip names
   the new entries too.
-- **Install.** Admins only, confirmed on the page; an API token can never do it. **Preview**
-  lists what will happen and anything that stops it. The update runs in a process of its own, so it carries on
+- **Install.** **Update HyperProx**: admins only, confirmed on the page; an API token can never do it. It lists
+  what will happen and anything that stops it, including an Updates run, a plug-in job or a file copy still going
+  (restarting would cut it short). The update runs in a process of its own, so it carries on
   while HyperProx restarts, and the page picks the progress up again when it comes back:
   1. check the disk space; refuse if the install has local changes, another update or a `deploy.sh` is running,
      or HyperProx is locked;
@@ -350,14 +355,21 @@ is. HyperProx checks every 6 hours, and when you press **Check now**.
   restored from the backup as well, and the page says so (anything written in between is lost). If that restore
   fails, the API is left stopped on purpose and the page gives the exact commands to recover by hand. Every update is audited at the
   start and at the end, and the end result goes to your notification channels.
+- **Roll back to previous version.** The same card has a button for going back. `deploy.sh` keeps the last few
+  builds, so a rollback rebuilds nothing: it backs up the database, checks out the commit of the build that was
+  live before, and switches to that build with one restart and the same health gate, putting the current build
+  back by itself if the older one does not come up. It never restores or changes the database, so it is refused
+  when the version you run added a database migration the older one does not have (migrations only go forward);
+  in that case update forward instead. It has the same guards, confirmation, audit and notification as an update,
+  and an update that was rolled back is not installed again automatically.
 - **Settings** (Updates → HyperProx → Settings): channel, how often to check, a notification when an update is
   out (off by default), **Require signed releases** (off by default; always on when trusted keys are configured),
-  **Include pre-releases**, and **Automatic install** (off by default; stable releases only, inside the
-  maintenance window you set, only with trusted keys configured, never from the mirror, and never retried for a
-  version that did not succeed).
+  and **Automatic install** (off by default; releases of the channel you follow, stable or beta, never `main`,
+  inside the maintenance window you set (03:00 to 05:00 by default), only with trusted keys configured, never from
+  the mirror, and never retried for a version that did not succeed).
 - **Where updates come from** is set in `.env`, not in the app: `HYPERPROX_UPDATE_REPO` (default
   `https://github.com/hyperprox/alpha.git`; `install.sh` writes the repository it installed from),
-  `HYPERPROX_UPDATE_BRANCH` (the branch the alpha channel follows; `install.sh` writes the branch it installed,
+  `HYPERPROX_UPDATE_BRANCH` (the branch the developer "track main" channel follows; `install.sh` writes the branch it installed,
   else `main`), `HYPERPROX_UPDATE_MIRROR` (a GitLab mirror, tried when GitHub does
   not answer or its hourly limit for requests without a token is used up), and `HYPERPROX_UPDATE_TRUSTED_KEYS`
   (an SSH `allowed_signers` file or a GPG key file, for signed releases). The self-update needs an install made

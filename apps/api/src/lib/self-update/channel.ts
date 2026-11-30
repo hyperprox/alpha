@@ -42,16 +42,24 @@ export type ChannelSource = 'chosen' | 'default'
 
 /**
  * The channel in effect. A chosen one is kept. Otherwise: alpha (main) for an untagged git install, which is
- * where it came from, and stable for a release. Automatic install stays on stable (it only installs releases).
+ * where it came from, beta for a pre-release (0.9.0-beta) and stable for a full release. Automatic install never follows main.
  */
 export function effectiveChannel(o: { chosen: Channel | null; installed: InstallShape | null; autoInstall: boolean }): { channel: Channel; source: ChannelSource; why: string } {
   if (o.chosen) return { channel: o.chosen, source: 'chosen', why: `You chose the ${o.chosen} channel.` }
-  if (o.autoInstall) return { channel: 'stable', source: 'default', why: 'Automatic install only installs stable releases.' }
   const i = o.installed
-  if (i && i.git && !isTaggedDescribe(i.describe)) {
-    return { channel: 'alpha', source: 'default', why: `This install is not a release (${installedLabel(i).display}), so it follows main, where it came from. Choose stable to wait for the next release instead.` }
+  const preVersion = !!i && /^v?\d+\.\d+\.\d+-/.test(i.version)
+  // A release with a pre-release part ("0.9.0-beta") follows pre-releases: stable would never offer it its successor.
+  if (o.autoInstall || (i && i.git && isTaggedDescribe(i.describe))) {
+    return preVersion
+      ? { channel: 'beta', source: 'default', why: 'This install is a pre-release, so it follows pre-releases (beta). Choose stable to wait for the first full release.' }
+      : { channel: 'stable', source: 'default', why: o.autoInstall ? 'Automatic install only installs published releases.' : 'This install is a release, so it follows released versions.' }
   }
-  return { channel: 'stable', source: 'default', why: 'This install is a release, so it follows released versions.' }
+  if (i && i.git) {
+    return { channel: 'alpha', source: 'default', why: `This install is not a release (${installedLabel(i).display}), so it follows main, where it came from. Choose stable or beta to wait for the next release instead.` }
+  }
+  return preVersion
+    ? { channel: 'beta', source: 'default', why: 'This install is a pre-release, so it follows pre-releases (beta).' }
+    : { channel: 'stable', source: 'default', why: 'This install is a release, so it follows released versions.' }
 }
 
 /** How a release compares with the installed version: never an offer when it is older. */

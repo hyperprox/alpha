@@ -49,7 +49,7 @@ export function ScheduleCard({ lines, tag, showSelf, checkLabel, canCheck, check
 }) {
   const [editing, setEditing] = useState(false)
   const self = useSelfLine(showSelf)
-  const all: ScheduleLine[] = [...lines, ...(showSelf ? [{ key: 'self', label: 'HyperProx itself', value: self ?? '…' }] : [])]
+  const all: ScheduleLine[] = [...lines, ...(showSelf ? [{ key: 'self', label: 'HyperProx app (its own updates)', value: self ?? '…' }] : [])]
   return (
     <Panel title="Schedule" tag={tag}>
       <dl className="grid gap-2 text-sm">
@@ -87,7 +87,7 @@ export function ScheduleCard({ lines, tag, showSelf, checkLabel, canCheck, check
             </div>
           )}
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            When the daily check runs comes from the policy file. HyperProx&apos;s own update schedule is under Advanced.
+            When the daily check runs comes from the policy file. HyperProx&apos;s own update settings are in the HyperProx card at the top of this page.
           </p>
           <div className="flex justify-end"><Btn onClick={() => setEditing(false)}>Done</Btn></div>
         </ConfirmDialog>

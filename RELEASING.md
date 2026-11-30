@@ -5,8 +5,11 @@ offered depends on its channel:
 
 | Channel | What it follows | Who it is for |
 |---|---|---|
-| **stable** (default) | GitHub Releases: the newest release whose version is newer than the installed one. With no releases, the newest `vX.Y.Z` tag. | Everyone |
-| **alpha** | The newest commit on `main` | People who want every change as it lands |
+| **stable** (default for a full release) | GitHub Releases: the newest full (non-pre-release) release newer than the installed version. With no releases, the newest `vX.Y.Z` tag. | Everyone |
+| **beta** (default while the installed version is a pre-release, such as `0.9.0-beta`) | The same, pre-releases included | People running a beta |
+| **developer: track main** (id `alpha`) | The newest commit on `main` | People who build HyperProx; never installed automatically |
+
+Stable and beta install tagged releases only, never whatever `main` is.
 
 So a release is three things: a version bump on `main`, an annotated tag `vX.Y.Z` on that commit, and a GitHub
 Release made from the tag. `scripts/release.sh` does all three.
@@ -47,8 +50,8 @@ Two kinds of line are flagged on every install's Updates page before anyone inst
   `BREAKING CHANGE` in their body;
 - a line starting with **`MIGRATION:`** or `UPGRADE NOTE:`.
 
-Mark a release as a pre-release on GitHub (the script does it for versions like `0.3.0-alpha`): installs with
-"include pre-releases" turned off skip it.
+Mark a release as a pre-release on GitHub (the script does it for versions like `0.9.0-beta`): installs on the
+stable channel skip it; installs on the beta channel are offered it.
 
 Write them for the person updating: what changes for them and anything they have to do.
 

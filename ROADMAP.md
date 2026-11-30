@@ -409,9 +409,14 @@ session.** Today consoles, templates, Ceph maintenance and backups still send yo
    - Offered automatically when an SSH pane cannot connect.
    - Send Ctrl-Alt-Del, paste as typed keystrokes, scale to pane, fullscreen.
 8. **Ceph operations**: the unbuilt part of "Ceph: measurement, not just status" above.
-9. **Versioned releases**: checksum-verified builds instead of installing whatever `main` is. ~~Self-update~~
-   is done: Updates → HyperProx checks for a newer version and installs it from the app (see "Updating
-   HyperProx" in the README). The design is in [docs/superpowers/specs/2026-10-06-installer-design.md](docs/superpowers/specs/2026-10-06-installer-design.md).
+9. **Versioned releases**: ~~installing whatever `main` is~~ done 2026-12-01: stable and beta install tagged
+   releases (the tag's commit is read again at the remote and must be exactly the one confirmed), the developer
+   "track main" channel is separate, and Updates → HyperProx can roll back to the previous build. Still to do:
+   a checksum file (SHA-256 of the source archive and of each build) published with every release and checked
+   before installing, and signed tags by default (signed-tag checking already exists for installs that configure
+   trusted keys; see "Signed releases" in [RELEASING.md](RELEASING.md)). ~~Self-update~~ is done: see
+   "Updating HyperProx" in [docs/install.md](docs/install.md). The design is in
+   [docs/superpowers/specs/2026-10-06-installer-design.md](docs/superpowers/specs/2026-10-06-installer-design.md).
 10. **Retake the screenshots**: the live demo at demo.hyperprox.dev is built; the dashboard pictures in the README still show the layout from before the 2026-11-12 condense.
 11. **More integrations**:
     - DNS providers beyond GoDaddy and Cloudflare: Namecheap, Route 53, Porkbun, with a provider chosen per

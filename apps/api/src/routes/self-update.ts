@@ -14,6 +14,7 @@
 
 import { sendFailure } from '../lib/failure'
 import path from 'path'
+import { PrismaClient } from '@prisma/client'
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify'
 import { hasRole } from '../lib/roles'
 import { requireConfirm } from '../lib/confirm'
@@ -72,6 +73,8 @@ export function upstreamsFor(cfg: SelfUpdateConfig, dir: string, sh: Shell, cach
   }
 }
 
+let jobsDb: PrismaClient | null = null
+
 export function productionService(log?: (m: string) => void): SelfUpdateService {
   const sh = new RealShell()
   const dir = INSTALL_DIR
@@ -87,6 +90,16 @@ export function productionService(log?: (m: string) => void): SelfUpdateService 
     launch: launchUpdater(sh, { distDir: path.join(__dirname, '..', 'lib', 'self-update'), dataDir, lockFile, nodeBin: process.execPath, allowInsecure: cfg.allowInsecure }),
     // A directory of its own (0700), so pruning old backups never looks anywhere else.
     lockFile, backupDir: process.env.HYPERPROX_UPDATE_BACKUP_DIR || '/root/hyperprox-backups',
+    runningJobs: async () => {
+      // The same rows deploy.sh reads before it restarts anything (the in-app updater skips that check, so it is made here).
+      const db = jobsDb ??= new PrismaClient()
+      const [u, p, c] = await Promise.all([
+        db.updateJob.findMany({ where: { status: { notIn: ['done', 'failed', 'cancelled'] } }, select: { status: true } }),
+        db.pluginJob.findMany({ where: { state: { notIn: ['done', 'failed', 'cancelled'] } }, select: { state: true } }),
+        db.fileCopyJob.findMany({ where: { state: { notIn: ['done', 'failed', 'cancelled'] } }, select: { state: true } }),
+      ])
+      return [...u.map(x => `update job ${x.status}`), ...p.map(x => `plug-in job ${x.state}`), ...c.map(x => `file copy ${x.state}`)]
+    },
     runningSha: APP_VERSION.sha, log,
   })
 }
@@ -162,6 +175,22 @@ export function buildSelfUpdateRoutes(deps: SelfUpdateRouteDeps = {}): FastifyPl
       } catch (e: any) {
         if (e instanceof RefusedError) return reply.status(409).send({ ok: false, code: 'refused', error: e.message, refusals: e.refusals })
         return sendFailure(req, reply, e, 'The update could not be started.', { status: 503 })
+      }
+    })
+
+    // Back to the previous version: the build deploy.sh kept. Preview is read-only; the rollback is a person's confirmed act.
+    fastify.get('/rollback/preview', { preHandler: admin }, async () => svc.rollbackPreview())
+
+    fastify.post<{ Body: { release?: unknown } }>('/rollback', { preHandler: admin }, async (req, reply) => {
+      if (!(await personConfirmed(req, reply))) return reply
+      const release = req.body?.release
+      if (typeof release !== 'string' || !/^\d{8}-\d{6}-[0-9a-f]{7,40}$/.test(release)) return reply.status(400).send({ ok: false, error: 'release must be the folder name of the kept build to go back to' })
+      try {
+        const job = await svc.rollback(req.session!.email, release)
+        return reply.status(202).send({ job })
+      } catch (e: any) {
+        if (e instanceof RefusedError) return reply.status(409).send({ ok: false, code: 'refused', error: e.message, refusals: e.refusals })
+        return sendFailure(req, reply, e, 'The rollback could not be started.', { status: 503 })
       }
     })
 

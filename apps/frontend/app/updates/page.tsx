@@ -588,6 +588,10 @@ export default function UpdatesPage() {
     <Page remote={remote}>
       <ClusterHeader c={cluster} />
 
+      {/* The HyperProx application itself (its version, its releases, roll back): not on a remote's page, and not the container's packages (those are the guests below). */}
+      {parts.selfUpdate && <SelfUpdatePanel />}
+
+
       <UpdatesHero eyebrow="Updates" tag={tag} status={shown} numbers={numbers} reading={(!inv || holding) && !live} partial={!!live} progress={liveProgress} onSkip={key => void skipMachine(key)}
         nextRun={nextRunText(policy, remote)}
         heldBanner={inv ? heldBanner(inv.nodes) : null} rebootBanner={inv ? rebootBanner(inv.nodes, reboots, remote) : null}
@@ -655,8 +659,6 @@ export default function UpdatesPage() {
       <PolicyStrip policy={policy} error={errs.policy ?? null} busy={busy} activeJob={jobActive}
                    onRun={start} scope={scope} onScope={setScope} />
 
-      {/* HyperProx's own version and update: not on a remote's page (it updates this install, nothing on a remote). */}
-      {parts.selfUpdate && <SelfUpdatePanel />}
 
       <RebootsCard status={reboots} error={rebootsErr} busy={busy} jobActive={jobActive} tag={tag}
                    onRebootNow={all => void rebootNow(all)} onRebootGuest={v => void rebootGuest(v)} onMakeSafe={() => void makeSafe()} />

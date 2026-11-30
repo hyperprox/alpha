@@ -4,7 +4,7 @@
 //  data/self-update/settings.json. Everything off or conservative by default:
 //  the stable channel, a check every 6 hours, no notification, signatures not
 //  required, and no automatic install. Automatic install, when someone turns it
-//  on, only ever installs a stable release, and only inside its window.
+//  on, only ever installs a published release of the channel (stable, or beta), and only inside its window.
 //
 //  Where updates come from is not a setting a page can change: it is the
 //  install's .env (HYPERPROX_UPDATE_REPO, HYPERPROX_UPDATE_MIRROR), so a signed-in
@@ -21,14 +21,14 @@ export interface SelfUpdateSettings {
   checkEveryHours: number
   notify:          boolean
   requireSigned:   boolean
-  /** Stable: also offer releases GitHub marks as pre-releases. On while every HyperProx version is an -alpha. */
+  /** Stable: also offer releases GitHub marks as pre-releases (what the beta channel always does). Off by default. */
   includePrereleases: boolean
   autoInstall:     boolean
   window:          MaintenanceWindow
 }
 
 export const DEFAULT_SETTINGS: SelfUpdateSettings = {
-  channel: 'stable', checkEveryHours: 6, notify: false, requireSigned: false, includePrereleases: true, autoInstall: false,
+  channel: 'stable', checkEveryHours: 6, notify: false, requireSigned: false, includePrereleases: false, autoInstall: false,
   window: { days: [0, 1, 2, 3, 4, 5, 6], start: '03:00', end: '05:00' },
 }
 
@@ -44,7 +44,7 @@ export function mergeSettings(base: SelfUpdateSettings, patch: unknown): SelfUpd
   for (const k of Object.keys(p)) if (!known.has(k)) throw new SettingsError(`"${k}" is not a self-update setting.`)
   const out: SelfUpdateSettings = { ...base, window: { ...base.window, days: [...base.window.days] } }
   if (p.channel !== undefined) {
-    if (p.channel !== 'stable' && p.channel !== 'alpha') throw new SettingsError('The channel is "stable" or "alpha".')
+    if (p.channel !== 'stable' && p.channel !== 'beta' && p.channel !== 'alpha') throw new SettingsError('The channel is "stable", "beta" or "alpha" (track main).')
     out.channel = p.channel
   }
   if (p.checkEveryHours !== undefined) {
@@ -71,7 +71,7 @@ export function mergeSettings(base: SelfUpdateSettings, patch: unknown): SelfUpd
     }
     if (out.window.start === out.window.end) throw new SettingsError('The window must not start and end at the same time.')
   }
-  if (out.autoInstall && out.channel !== 'stable') throw new SettingsError('Automatic install only installs stable releases. Switch to the stable channel first.')
+  if (out.autoInstall && out.channel === 'alpha') throw new SettingsError('Automatic install only installs published releases, never main. Switch to the stable or beta channel first.')
   return out
 }
 
@@ -93,7 +93,7 @@ export class SettingsStore {
   chosenChannel(): Channel | null {
     try {
       const c = JSON.parse(fs.readFileSync(this.file, 'utf8'))?.channel
-      return c === 'stable' || c === 'alpha' ? c : null
+      return c === 'stable' || c === 'beta' || c === 'alpha' ? c : null
     } catch { return null }
   }
   /** Save, leaving the channel out when it was not chosen, so the default keeps following the install. */

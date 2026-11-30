@@ -666,7 +666,7 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
     const id = LOCAL_PLUGIN_ID.exec(p)?.[1]
     return !(id && localPluginSkipsReconfirm(id))
   }
-  if (m === 'POST' && p === '/api/self-update/install') return true
+  if (m === 'POST' && (p === '/api/self-update/install' || p === '/api/self-update/rollback')) return true
   if (m === 'PUT' && p === '/api/self-update/settings') return true
   return false
 }

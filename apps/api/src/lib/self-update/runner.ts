@@ -161,8 +161,8 @@ export async function runUpdate(job: UpdateJob, d: RunnerDeps): Promise<UpdateSt
 
     // --- 3 fetch, verify, stage, check out -----------------------------------------------------
     current = 'fetch'; setStep('fetch', 'running')
-    const tag = job.target.channel === 'stable' ? tagName(job.target.ref) : null
-    if (job.target.channel === 'stable' && !tag) throw new StepFailure('fetch', `"${job.target.ref}" is not a release tag.`)
+    const tag = job.target.channel !== 'alpha' ? tagName(job.target.ref) : null
+    if (job.target.channel !== 'alpha' && !tag) throw new StepFailure('fetch', `"${job.target.ref}" is not a release tag.`)
     const branch = job.target.channel === 'alpha' ? job.target.ref : 'main'
     if (!/^[A-Za-z0-9._\/-]{1,100}$/.test(branch) || branch.includes('..')) throw new StepFailure('fetch', `"${branch}" is not a branch name.`)
     const refspecs = [`+refs/heads/${branch}:${REF_NS}/heads/${branch}`]
@@ -199,7 +199,7 @@ export async function runUpdate(job: UpdateJob, d: RunnerDeps): Promise<UpdateSt
         say(`  ${tag}: signature verified against the trusted keys`)
       }
     } else {
-      if (job.requireSigned) throw new StepFailure('fetch', 'The alpha channel follows unsigned commits on main, and this install requires signed releases. Switch to the stable channel or turn the setting off.')
+      if (job.requireSigned) throw new StepFailure('fetch', 'The developer "track main" channel follows unsigned commits on main, and this install requires signed releases. Switch to the stable or beta channel or turn the setting off.')
       const tip = await revParse(`${REF_NS}/heads/${branch}`)
       if (!tip) throw new StepFailure('fetch', `${branch} was not found at ${fetchedFrom}.`)
       const anc = await git('fetch', ['merge-base', '--is-ancestor', job.target.sha, tip], { quiet: true, ok: [0, 1, 128] })

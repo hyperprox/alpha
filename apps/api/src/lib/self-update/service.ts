@@ -53,6 +53,8 @@ export interface SelfUpdateDeps {
   launch:     (job: UpdateJob, jobFile: string) => Promise<void>
   lockFile:   string
   backupDir:  string
+  /** Updates, plug-in and file-copy jobs still running (their database rows), e.g. ["update job running"]. Null: could not be read. */
+  runningJobs?: () => Promise<string[] | null>
   /** The commit the running API was built from (lib/version.ts). */
   runningSha: string
   now?:       () => Date
@@ -241,6 +243,15 @@ export class SelfUpdateService {
 
   // --- guards ---------------------------------------------------------------------------------------------
 
+  /** A refusal when an Updates run, a plug-in job or a file copy is still going: restarting HyperProx would cut it short. */
+  private async jobsRefusal(): Promise<Refusal | null> {
+    if (!this.d.runningJobs) return null
+    let jobs: string[] | null = null
+    try { jobs = await this.d.runningJobs() } catch { jobs = null }
+    if (jobs === null) return { code: 'jobs_unreadable', text: 'Could not tell whether an Updates run, plug-in job or file copy is still going, so HyperProx is not restarted now. Try again in a moment.' }
+    return jobs.length ? { code: 'job_running', text: `A job is still running (${[...new Set(jobs)].join(', ')}). Restarting HyperProx would cut it short; try again when it has finished.` } : null
+  }
+
   async refusals(available: AvailableUpdate | null, settings = this.settings()): Promise<{ refusals: Refusal[]; inst: Installed; untracked: string[] }> {
     const out: Refusal[] = []
     const inst = await this.installed()
@@ -251,6 +262,7 @@ export class SelfUpdateService {
     else if (await this.lockBusy()) out.push({ code: 'deploy_running', text: 'A deploy (deploy.sh) is running right now. Try again when it has finished.' })
     // Long plug-in work (lib/long-jobs.ts) must not be cut short by the restart; deploy.sh refuses it too.
     const busy = busyJobs()
+    const jr = await this.jobsRefusal(); if (jr) out.push(jr)
     if (busy.length) out.push({ code: 'plugin_job_running', text: `A long plug-in job is running (${busyWords(busy)}). Update HyperProx when it has finished. If it can no longer be reached, use "Stop watching this job" on its plug-in page (admin, confirmed on the page).` })
     if (!inst.git) out.push({ code: 'not_git', text: 'This install is not a git checkout, so it cannot update itself. Reinstall with install.sh.' })
     else {
@@ -265,7 +277,7 @@ export class SelfUpdateService {
     if (inst.git && this.d.runningSha && inst.sha && !inst.sha.startsWith(this.d.runningSha)) {
       out.push({ code: 'not_deployed', text: `The checkout (${inst.sha.slice(0, 7)}) is not what is running (${this.d.runningSha}). Finish that deploy first (deploy.sh).` })
     }
-    if (settings.requireSigned && settings.channel === 'alpha') out.push({ code: 'unsigned_channel', text: 'Signed releases are required, and the alpha channel follows unsigned commits. Switch to stable, or turn the requirement off.' })
+    if (settings.requireSigned && settings.channel === 'alpha') out.push({ code: 'unsigned_channel', text: 'Signed releases are required, and the developer "track main" channel follows unsigned commits. Switch to stable or beta, or turn the requirement off.' })
     if (settings.requireSigned && !this.d.config.trustedKeys) out.push({ code: 'no_trusted_keys', text: 'Signed releases are required, but no trusted keys are configured (HYPERPROX_UPDATE_TRUSTED_KEYS).' })
     if (!upstreamAllowed(this.d.config.repoUrl, this.d.config.allowInsecure)) out.push({ code: 'bad_upstream', text: `The configured upstream ${this.d.config.repoUrl} is not an https URL.` })
     if (!available) out.push({ code: 'no_update', text: 'There is no update to install.' })
@@ -287,7 +299,7 @@ export class SelfUpdateService {
       if (available.flags.keyholder) warnings.push('This version changes the keyholder, so HyperProx locks once when it restarts: someone has to sign in again.')
       // Counted, never quoted: the flags can come from commit messages, which the page does not show.
       if (available.flags.breaking.length) warnings.push(`This update is marked as having ${available.flags.breaking.length} breaking change${available.flags.breaking.length === 1 ? '' : 's'}. Read "Before you update" in what's new first.`)
-      if (available.channel === 'stable' && available.signature) {
+      if (available.channel !== 'alpha' && available.signature) {
         const sig = available.signature
         if (!sig.signed) warnings.push(settings.requireSigned ? 'This release is not signed; it will be refused.' : 'This release is not a signed tag.')
         else if (!this.d.config.trustedKeys) warnings.push('This release is signed, but no trusted keys are configured here to check it with.')
@@ -320,7 +332,7 @@ export class SelfUpdateService {
     const settings = await this.effectiveSettings()
     const { refusals, inst } = await this.refusals(available, settings)
     if (available && sha !== available.sha) refusals.push({ code: 'stale_target', text: 'The update on offer has changed since this page loaded. Check again.' })
-    if (how === 'auto' && (available?.channel !== 'stable' || settings.channel !== 'stable')) refusals.push({ code: 'auto_stable_only', text: 'Automatic install only installs stable releases.' })
+    if (how === 'auto' && (available?.channel === 'alpha' || settings.channel === 'alpha' || available?.channel !== settings.channel)) refusals.push({ code: 'auto_stable_only', text: 'Automatic install only installs published releases of the channel you follow, never main.' })
     if (how === 'auto') {
       const blocked = this.autoInstallBlocked(settings)
       if (blocked) refusals.push({ code: 'auto_unsigned', text: blocked })
@@ -366,6 +378,123 @@ export class SelfUpdateService {
     return st
   }
 
+  // --- roll back to the previous version --------------------------------------------------------------
+
+  /**
+   * The builds deploy.sh kept (releases/), newest first, with the commit each one was built from (its folder name
+   * ends in it), the version that commit declares, and which one is live and which was live before it.
+   */
+  async keptReleases(): Promise<KeptRelease[]> {
+    const dir = path.join(this.d.dir, 'releases')
+    let names: string[] = []
+    try { names = fs.readdirSync(dir) } catch { return [] }
+    const link = (() => { try { return path.basename(fs.readlinkSync(path.join(dir, 'current'))) } catch { return '' } })()
+    const prev = (() => { try { return fs.readFileSync(path.join(dir, 'previous'), 'utf8').trim() } catch { return '' } })()
+    const git = async (args: string[]) => { const r = await this.d.sh.run('git', args, { cwd: this.d.dir }); return r.code === 0 ? r.stdout.trim() : '' }
+    const out: KeptRelease[] = []
+    for (const id of names.filter(n => /^\d{8}-\d{6}-[0-9a-f]{7,40}$/.test(n)).sort().reverse()) {
+      const whole = fs.existsSync(path.join(dir, id, 'frontend')) && fs.existsSync(path.join(dir, id, 'api-dist'))
+      const sha = await git(['rev-parse', '--verify', '--quiet', `${id.slice(16)}^{commit}`])
+      let version: string | null = null
+      let describe = ''
+      if (/^[0-9a-f]{40}$/.test(sha)) {
+        try { version = JSON.parse(await git(['show', `${sha}:package.json`]))?.version ?? null } catch { version = null }
+        describe = await git(['describe', '--tags', '--always', sha])
+      }
+      const m = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)-/.exec(id)!
+      out.push({ id, sha: /^[0-9a-f]{40}$/.test(sha) ? sha : null, version, describe: describe || null, builtAt: `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}`, whole, live: id === link, previous: id === prev })
+    }
+    return out
+  }
+
+  /** What a rollback would do, and anything that refuses it. Read-only. */
+  async rollbackPreview() {
+    const inst = await this.installed()
+    const settings = await this.effectiveSettings()
+    const kept = await this.keptReleases()
+    const live = kept.find(r => r.live) ?? null
+    // Only an older build is a rollback: after one, releases/previous names the newer build (that is an update).
+    const target = kept.find(r => r.previous && !r.live && (!live || r.id < live.id)) ?? null
+    const refusals: Refusal[] = []
+    const warnings: string[] = []
+    if (!this.d.isUnlocked()) refusals.push({ code: 'locked', text: 'HyperProx is locked. Sign in first.' })
+    const job = await this.job()
+    if (job?.status === 'running') refusals.push({ code: 'update_running', text: 'An update is already running.' })
+    else if (await this.lockBusy()) refusals.push({ code: 'deploy_running', text: 'A deploy (deploy.sh) is running right now. Try again when it has finished.' })
+    const busy = busyJobs()
+    const jr = await this.jobsRefusal(); if (jr) refusals.push(jr)
+    if (busy.length) refusals.push({ code: 'plugin_job_running', text: `A long plug-in job is running (${busyWords(busy)}). Roll back when it has finished.` })
+    if (!inst.git) refusals.push({ code: 'not_git', text: 'This install is not a git checkout, so it cannot switch versions.' })
+    else {
+      const st = await this.d.sh.run('git', ['-c', 'core.fileMode=false', 'status', '--porcelain', '--untracked-files=no'], { cwd: this.d.dir })
+      const changed = st.stdout.split('\n').filter(Boolean)
+      if (st.code !== 0) refusals.push({ code: 'git_status', text: 'Could not read the install\'s git status.' })
+      else if (changed.length) refusals.push({ code: 'dirty', text: `The install has ${changed.length} local change${changed.length === 1 ? '' : 's'}. Commit, stash or undo ${changed.length === 1 ? 'it' : 'them'} first.`, detail: changed.slice(0, 50).map(l => l.trim()) })
+    }
+    if (inst.git && this.d.runningSha && inst.sha && !inst.sha.startsWith(this.d.runningSha)) {
+      refusals.push({ code: 'not_deployed', text: `The checkout (${inst.sha.slice(0, 7)}) is not what is running (${this.d.runningSha}). Finish that deploy first (deploy.sh).` })
+    }
+    if (!target) refusals.push({ code: 'no_previous', text: 'There is no earlier version kept to go back to. A build is kept for the last few updates only.' })
+    else {
+      if (!target.whole) refusals.push({ code: 'release_incomplete', text: `The kept build ${target.id} is incomplete.` })
+      if (!target.sha) refusals.push({ code: 'commit_missing', text: `The commit ${target.id.slice(16)} that build was made from is not in this install any more, so git could not be put back in step with it.` })
+      else if (inst.git) {
+        const r = await this.d.sh.run('git', ['diff', '--name-only', '--diff-filter=A', target.sha, inst.sha, '--', 'apps/api/prisma/migrations'], { cwd: this.d.dir })
+        const n = r.stdout.split('\n').filter(l => /\/migration\.sql$/.test(l)).length
+        if (n > 0) refusals.push({ code: 'migrations', text: `The running version added ${n} database migration${n === 1 ? '' : 's'} that ${target.version ? `v${target.version}` : 'the older build'} does not have. Migrations only go forward and a rollback does not restore the database, so the older version could not run against it.` })
+      }
+    }
+    const free = await this.freeMiB()
+    const need = this.d.minFreeMiB ?? 3072
+    if (free !== null && free < need) refusals.push({ code: 'disk', text: `Only ${free} MiB free; a rollback needs ${need} MiB.` })
+    if (settings.autoInstall) warnings.push('Automatic install is on. It does not install the version you roll back from again on its own, but a newer one is installed as usual.')
+    const keyholder = await this.d.sh.run('systemctl', ['is-active', '--quiet', 'hyperprox-keyholder'])
+    if (keyholder.code !== 0) warnings.push('The keyholder is not running, so the restart will lock HyperProx: someone has to sign in again.')
+    const label = target ? (target.describe && /^v\d/.test(target.describe) ? target.describe : target.version ? `v${target.version}` : target.id) : null
+    const steps = target ? [
+      `${STEP_LABELS.preflight}`,
+      `${STEP_LABELS.backup}`,
+      `Check out ${label} (${target.sha?.slice(0, 7) ?? '?'}) and refuse if the database would not fit it`,
+      `Switch to the kept build ${target.id} and restart once; a health gate checks the API, the web app and the sign-in page, and puts the current build back if they do not answer`,
+      'Nothing is built and the database is not touched',
+    ] : []
+    return { installed: inst, current: live, target: target ? { ...target, label: label! } : null, releases: kept, refusals, warnings, steps, disk: { freeMiB: free, needMiB: need } }
+  }
+
+  /** Start a rollback to the kept previous release, which must be the one the preview named. */
+  async rollback(by: string, releaseId: string): Promise<UpdateState> {
+    const pv = await this.rollbackPreview()
+    const refusals = [...pv.refusals]
+    if (pv.target && pv.target.id !== releaseId) refusals.push({ code: 'stale_target', text: 'The release to go back to has changed since this page loaded. Look again.' })
+    if (refusals.length || !pv.target?.sha) throw new RefusedError(refusals.length ? refusals : [{ code: 'no_previous', text: 'There is no earlier version kept to go back to.' }])
+    const inst = pv.installed
+    const settings = this.settings()
+    const id = `${this.now().toISOString().replace(/[-:T]/g, '').slice(0, 14)}-${randomBytes(2).toString('hex')}`
+    const job: UpdateJob = {
+      id, kind: 'rollback', releaseId: pv.target.id, dir: this.d.dir, by,
+      target: { sha: pv.target.sha, channel: 'stable', ref: pv.target.id, label: pv.target.label, version: pv.target.version },
+      from: { sha: inst.sha, version: inst.version, branch: inst.branch },
+      repoUrl: this.d.config.repoUrl, mirrorUrl: this.d.config.mirrorUrl, requireSigned: settings.requireSigned, trustedKeys: this.d.config.trustedKeys,
+      stateFile: this.p.state, logFile: path.join(this.p.logs, `${id}.log`), backupDir: this.d.backupDir, keepBackups: 3, minFreeMiB: this.d.minFreeMiB ?? 3072,
+      health: this.d.health ?? { api: 'http://127.0.0.1:3002/health', frontend: 'http://127.0.0.1:3000/login', nginx: 'https://127.0.0.1/login', timeoutMs: 180_000 },
+      lockHeld: true, createdAt: this.now().toISOString(), how: 'manual', allowUnrelated: false,
+    }
+    await this.d.audit('self-update.start', { ...auditBy(by), kind: 'rollback', how: 'manual', from: inst.sha, fromVersion: inst.version, to: job.target.sha, toLabel: job.target.label, release: pv.target.id, job: id })
+    fs.mkdirSync(this.p.jobs, { recursive: true, mode: 0o700 })
+    fs.mkdirSync(this.p.logs, { recursive: true, mode: 0o700 })
+    const jobFile = path.join(this.p.jobs, `${id}.json`)
+    writeJsonAtomic(jobFile, job)
+    const st = initialState(job, `hyperprox-update-${id}`)
+    writeJsonAtomic(this.p.state, st)
+    try { await this.d.launch(job, jobFile) }
+    catch (e: any) {
+      st.status = 'failed'; st.finishedAt = this.now().toISOString(); st.summary = `The updater could not be started: ${e?.message ?? e}`
+      writeJsonAtomic(this.p.state, st)
+      throw e
+    }
+    return st
+  }
+
   // --- what's new in the version that is running --------------------------------------------------
 
   /**
@@ -375,7 +504,7 @@ export class SelfUpdateService {
    */
   async whatsNew(): Promise<{ job: string; label: string; finishedAt: string | null; entries: ChangelogEntry[] } | null> {
     const s = await this.job()
-    if (!s || s.status !== 'succeeded') return null
+    if (!s || s.status !== 'succeeded' || s.kind === 'rollback') return null
     const HEX = /^[0-9a-f]{40}$/
     if (!HEX.test(s.from?.sha ?? '') || !HEX.test(s.target?.sha ?? '')) return null
     const inst = await this.installed().catch(() => null)
@@ -400,14 +529,16 @@ export class SelfUpdateService {
     if (reported === s.id) return false
     writeJsonAtomic(this.p.reported, { id: s.id, at: this.now().toISOString() })
     await this.d.audit('self-update.finish', {
-      job: s.id, status: s.status, ...auditBy(s.by), from: s.from.sha, to: s.target.sha, toLabel: s.target.label,
+      job: s.id, status: s.status, ...(s.kind === 'rollback' ? { kind: 'rollback' } : {}), ...auditBy(s.by), from: s.from.sha, to: s.target.sha, toLabel: s.target.label,
       migrationsApplied: s.migrationsApplied, dbRestored: s.dbRestored, failedStep: s.steps.find(x => x.status === 'failed')?.id ?? null,
     }).catch(e => this.d.log?.(`[self-update] could not write the closing audit row: ${e?.message ?? e}`))
     const ok = s.status === 'succeeded'
     await this.d.publish({
       type: ok ? 'updates.self.succeeded' : 'updates.self.failed',
       severity: ok ? 'info' : s.status === 'rolled-back' ? 'warning' : 'critical',
-      title: ok ? `HyperProx updated to ${s.target.label}` : s.status === 'rolled-back' ? `HyperProx update to ${s.target.label} failed and was rolled back` : `HyperProx update to ${s.target.label} failed`,
+      title: s.kind === 'rollback'
+        ? (ok ? `HyperProx rolled back to ${s.target.label}` : s.status === 'rolled-back' ? `HyperProx rollback to ${s.target.label} failed and was undone` : `HyperProx rollback to ${s.target.label} failed`)
+        : ok ? `HyperProx updated to ${s.target.label}` : s.status === 'rolled-back' ? `HyperProx update to ${s.target.label} failed and was rolled back` : `HyperProx update to ${s.target.label} failed`,
       lines: [s.summary ?? '', ...(s.dbRestored ? ['The database was restored from the backup taken before the update.'] : [])].filter(Boolean),
       link: '/updates#hyperprox', where: 'Updates page', fingerprint: `updates.self.${s.id}`,
     }).catch(e => this.d.log?.(`[self-update] could not send the closing notification: ${e?.message ?? e}`))
@@ -421,7 +552,7 @@ export class SelfUpdateService {
     const last = this.lastCheck() as (CheckResult & { channel?: string }) | null
     const due = !last || last.channel !== s.channel || Date.parse(last.checkedAt) + s.checkEveryHours * 3_600_000 <= this.now().getTime()
     const result = due ? await this.check() : last!
-    if (!s.autoInstall || s.channel !== 'stable' || !result.available || result.available.channel !== 'stable') return
+    if (!s.autoInstall || s.channel === 'alpha' || !result.available || result.available.channel !== s.channel) return
     if (!inWindow(s.window, this.now()) || this.autoAttemptRefused(result.available.sha)) return
     try { await this.install('automatic install', result.available.sha, 'auto') }
     catch (e: any) { this.d.log?.(`[self-update] automatic install of ${result.available.label} not started: ${e instanceof RefusedError ? e.refusals.map(r => r.text).join(' ') : e?.message ?? e}`) }
@@ -473,7 +604,7 @@ export function readVersionFile(dir: string): { version: string; sha: string; de
 // --- production wiring -------------------------------------------------------------------------------------
 
 /** The files the updater runs from, copied out of the build (they import only each other and Node). */
-export const UPDATER_FILES = ['state.js', 'redact.js', 'shell.js', 'runner.js', 'updater-main.js']
+export const UPDATER_FILES = ['state.js', 'redact.js', 'shell.js', 'runner.js', 'rollback.js', 'updater-main.js']
 
 /** Copy the updater out of the build and start it in a transient unit that outlives the API's restart. */
 export function launchUpdater(sh: Shell, opts: { distDir: string; dataDir: string; lockFile: string; nodeBin: string; allowInsecure: boolean }) {
@@ -506,4 +637,9 @@ function whatsNewLines(av: AvailableUpdate): string[] {
   const n = notesSummary(av.changelog)
   if (!n.count) return []
   return [`What's new: ${n.titles.join('; ')}`, ...(n.before ? ['There is something to read before you update.'] : [])]
+}
+
+export interface KeptRelease {
+  id: string; sha: string | null; version: string | null; describe: string | null; builtAt: string
+  whole: boolean; live: boolean; previous: boolean
 }

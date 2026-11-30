@@ -17,6 +17,7 @@ import { RealShell, realHttpGet } from './shell'
 import { FileStateSink, initialState, type UpdateJob } from './state'
 import { redactorForInstall } from './redact'
 import { runUpdate } from './runner'
+import { runRollback } from './rollback'
 
 async function main(): Promise<number> {
   const file = process.argv[2]
@@ -28,7 +29,7 @@ async function main(): Promise<number> {
   // The journal gets the same lines as the page, secrets removed the same way.
   const echo = sink.line.bind(sink)
   sink.line = (l: string) => { console.log(l); echo(l) }
-  const end = await runUpdate(job, { sh: new RealShell(), http: realHttpGet, state: sink, redact })
+  const end = await (job.kind === 'rollback' ? runRollback : runUpdate)(job, { sh: new RealShell(), http: realHttpGet, state: sink, redact })
   sink.flush()
   return end.status === 'succeeded' ? 0 : end.status === 'rolled-back' ? 3 : 1
 }

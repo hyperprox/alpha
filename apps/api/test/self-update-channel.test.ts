@@ -33,11 +33,15 @@ test('what an install calls itself: the tag, or the package version with where i
 test('the channel: chosen wins; otherwise untagged follows main and a release follows stable', () => {
   assert.equal(effectiveChannel({ chosen: null, installed: untagged, autoInstall: false }).channel, 'alpha')
   assert.equal(effectiveChannel({ chosen: null, installed: untagged, autoInstall: false }).source, 'default')
-  assert.equal(effectiveChannel({ chosen: null, installed: release, autoInstall: false }).channel, 'stable')
+  // A pre-release (0.2.0-alpha, 0.9.0-beta) follows pre-releases; a full release follows stable.
+  assert.equal(effectiveChannel({ chosen: null, installed: release, autoInstall: false }).channel, 'beta')
+  assert.equal(effectiveChannel({ chosen: null, installed: { ...release, version: '1.0.0', describe: 'v1.0.0' }, autoInstall: false }).channel, 'stable')
+  assert.equal(effectiveChannel({ chosen: 'alpha', installed: release, autoInstall: false }).channel, 'alpha')
   assert.deepEqual(effectiveChannel({ chosen: 'stable', installed: untagged, autoInstall: false }).channel, 'stable')
   assert.equal(effectiveChannel({ chosen: 'stable', installed: untagged, autoInstall: false }).source, 'chosen')
-  // Automatic install only installs releases, so it keeps stable.
-  assert.equal(effectiveChannel({ chosen: null, installed: untagged, autoInstall: true }).channel, 'stable')
+  // Automatic install only installs releases, so it never follows main.
+  assert.equal(effectiveChannel({ chosen: null, installed: { ...untagged, version: '1.0.0' }, autoInstall: true }).channel, 'stable')
+  assert.equal(effectiveChannel({ chosen: null, installed: untagged, autoInstall: true }).channel, 'beta')
   // Not known yet (before the first look): stable, the conservative answer.
   assert.equal(effectiveChannel({ chosen: null, installed: null, autoInstall: false }).channel, 'stable')
 })
@@ -71,10 +75,10 @@ function upstream(releases: Array<{ tag: string; sha: string; prerelease?: boole
 
 test('stable never offers a downgrade: v0.1.0-alpha is not offered to a 0.2.0-alpha install', async () => {
   const up = upstream([{ tag: 'v0.1.0-alpha', sha: C, prerelease: true }])
-  const r = await findUpdate(untagged, 'stable', up)
+  const r = await findUpdate(untagged, 'beta', up)
   assert.equal(r.available, null)
   assert.match(r.note, /newer than the newest release, v0\.1\.0-alpha/)
-  assert.match(r.note, /alpha channel follows main/)
+  assert.match(r.note, /track main/)
   assert.deepEqual(up.compared, [], 'no commit comparison is needed to refuse an older version')
 })
 
@@ -82,8 +86,17 @@ test('the alpha channel offers main to the untagged install; a newer release is 
   const a = await findUpdate(untagged, 'alpha', upstream([{ tag: 'v0.1.0-alpha', sha: C, prerelease: true }]))
   assert.equal(a.available?.sha, B)
   assert.equal(a.available?.channel, 'alpha')
-  const s = await findUpdate(release, 'stable', upstream([{ tag: 'v0.1.0-alpha', sha: C }, { tag: 'v0.3.0-alpha', sha: B }]))
+  const s = await findUpdate(release, 'beta', upstream([{ tag: 'v0.1.0-alpha', sha: C }, { tag: 'v0.3.0-alpha', sha: B }]))
   assert.equal(s.available?.label, 'v0.3.0-alpha')
+  assert.equal(s.available?.channel, 'beta')
+  // Stable skips a pre-release, beta takes it, and the full release outranks its own pre-release.
+  const full = upstream([{ tag: 'v0.3.0-beta', sha: C, prerelease: true }, { tag: 'v0.3.0', sha: B }])
+  assert.equal((await findUpdate(release, 'stable', full)).available?.label, 'v0.3.0')
+  assert.equal((await findUpdate(release, 'beta', full)).available?.label, 'v0.3.0')
+  const onlyPre = upstream([{ tag: 'v0.3.0-beta', sha: B, prerelease: true }])
+  const none = await findUpdate(release, 'stable', onlyPre)
+  assert.equal(none.available, null); assert.match(none.note, /beta channel/)
+  assert.equal((await findUpdate(release, 'beta', onlyPre)).available?.label, 'v0.3.0-beta')
 })
 
 // --- the service: the default follows the install, a saved window does not freeze it, a choice is kept ---
@@ -137,10 +150,10 @@ test('service: saving other settings keeps the channel a default; choosing one k
   assert.equal(svc.channelInfo().source, 'chosen')
 })
 
-test('service: a release follows stable by default', async () => {
+test('service: a pre-release follows beta by default', async () => {
   const { svc } = service('v0.2.0-alpha', [upstream([{ tag: 'v0.1.0-alpha', sha: C }])])
   await svc.installed()
-  assert.equal(svc.settings().channel, 'stable')
+  assert.equal(svc.settings().channel, 'beta')
   const c = await svc.check()
   assert.equal(c.available, null, 'and is never offered the older release')
 })

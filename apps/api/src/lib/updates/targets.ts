@@ -261,7 +261,7 @@ export function buildTargets(inv: UpdatesInventory, policy: Policy, ctx: TargetC
     const appsNewer = apps.filter(newer)
     const imagesNewer = projects.reduce((k, p) => k + p.images.filter(imgNewer).length, 0)
     const notes: string[] = []
-    if (isSelf) notes.push('HyperProx itself: its packages are updated last, through a handoff from its node, and the page may reconnect.')
+    if (isSelf) notes.push('The HyperProx container (the guest it runs in): its operating-system packages are updated last, through a handoff from its node, and the page may reconnect.')
     if (g.keptBack?.length) notes.push(`Held or kept back, never installed: ${g.keptBack.join(', ')}`)
     if (noSnap) notes.push('Cannot be snapshotted (bind-mounted storage): choosing it updates it without a snapshot.')
     if (g.error && !all) notes.push(g.error)
@@ -280,7 +280,7 @@ export function buildTargets(inv: UpdatesInventory, policy: Policy, ctx: TargetC
     })
     if (!apt) {
       for (const p of g.pending) {
-        const pw = isSelf ? 'HyperProx itself is updated as a whole, not package by package' : g.keptBack?.includes(p.name) ? `${p.name} is held or kept back in the guest` : undefined
+        const pw = isSelf ? 'the HyperProx container is updated as a whole, not package by package' : g.keptBack?.includes(p.name) ? `${p.name} is held or kept back in the guest` : undefined
         out.push({
           id: targetId.guestPkg(g.vmid, p.name), kind: 'guest-pkg', parent: gid, label: p.name, vmid: g.vmid, node: g.node,
           sub: `${p.from ?? 'new'} → ${p.to}${p.security ? ' · security' : ''}`, pending: 1, security: p.security ? 1 : 0,
@@ -309,7 +309,7 @@ export function buildTargets(inv: UpdatesInventory, policy: Policy, ctx: TargetC
       const fixes = a.issues.filter(i => i.fix)
       if (!newer(a) && !fixes.length) continue
       const open = a.issues.filter(i => i.blocking && !i.fix)
-      const pw = isSelf ? 'apps inside HyperProx itself are not updated by a run'
+      const pw = isSelf ? 'apps inside the HyperProx container are not updated by a run'
         : a.mode === 'off' ? `apps.${a.provider} is off in the policy`
         : !newer(a) ? 'already at the newest version'
         : !a.approvalId ? 'nothing to approve'
@@ -325,7 +325,7 @@ export function buildTargets(inv: UpdatesInventory, policy: Policy, ctx: TargetC
       for (const i of fixes) {
         out.push({
           id: targetId.fix(g.vmid, i.fix!.id), kind: 'app-fix', parent: gid, label: `${a.name}: ${i.fix!.description}`, vmid: g.vmid, node: g.node,
-          sub: `edits ${i.fix!.file}`, pending: 0, security: 0, selectable: !isSelf, ...(isSelf ? { blocked: 'not inside HyperProx itself' } : {}),
+          sub: `edits ${i.fix!.file}`, pending: 0, security: 0, selectable: !isSelf, ...(isSelf ? { blocked: 'not inside the HyperProx container' } : {}),
           notes: [i.message, i.fix!.change],
         })
       }
@@ -430,7 +430,7 @@ export function buildSelectedPlan(inv: UpdatesInventory, policy: Policy, ctx: Se
     for (const s of pkgSel) {
       const p = (s.t as { pkg: string }).pkg
       if (aptWhole) continue   // covered by the whole guest
-      const why = aptWhy ?? (isSelf ? 'HyperProx itself is updated as a whole, not package by package'
+      const why = aptWhy ?? (isSelf ? 'the HyperProx container is updated as a whole, not package by package'
         : g.keptBack?.includes(p) ? `${p} is held or kept back in ${vmid}: never installed by a run`
         : !g.pending.some(x => x.name === p) ? `${p} has no update pending in ${vmid}` : null)
       if (why) refuse([s.id], why); else { pkgs.push(p); pkgIds.push(s.id) }
@@ -452,7 +452,7 @@ export function buildSelectedPlan(inv: UpdatesInventory, policy: Policy, ctx: Se
       const fixId = (s.t as { fixId: string }).fixId
       const a = g.apps?.find(x => x.issues.some(i => i.fix?.id === fixId))
       const fx = a?.issues.find(i => i.fix?.id === fixId)?.fix
-      if (isSelf || !a || !fx) { refuse([s.id], isSelf ? 'not inside HyperProx itself' : 'that configuration change is no longer offered (re-read the inventory)'); continue }
+      if (isSelf || !a || !fx) { refuse([s.id], isSelf ? 'not inside the HyperProx container' : 'that configuration change is no longer offered (re-read the inventory)'); continue }
       used.add(fixId)
       fixSel.push({ id: s.id, detail: appStepDetail(a.provider, fixId.split(':').pop()!, a.key, fx.description), label: `${vmid} ${a.name}: ${fx.description}` })
     }
@@ -461,7 +461,7 @@ export function buildSelectedPlan(inv: UpdatesInventory, policy: Policy, ctx: Se
       const a = g.apps?.find(x => x.key === key)
       if (!a) { refuse([s.id], 'that app is no longer found in the guest (re-read the inventory)'); continue }
       const open = a.issues.filter(i => i.blocking && !(i.fix && fixSel.some(f => f.id === targetId.fix(vmid, i.fix!.id))))
-      const why = isSelf ? 'apps inside HyperProx itself are not updated by a run'
+      const why = isSelf ? 'apps inside the HyperProx container are not updated by a run'
         : a.mode === 'off' ? `apps.${a.provider} is off in the policy`
         : !newer(a) || !a.approvalId ? `${a.name} is already at the newest version`
         : open.length ? `${a.name}: ${open.map(i => i.message + (i.fix ? ' (choose the offered configuration change too)' : '')).join('; ')}` : null
@@ -524,7 +524,7 @@ export function buildSelectedPlan(inv: UpdatesInventory, policy: Policy, ctx: Se
   }
   if (selfApt?.snapshotCapable) {
     // Taken in the guest phase, so the rollback point exists before the handoff upgrades it.
-    add(String(selfApt.vmid), 'snapshot', 'before updating HyperProx itself')
+    add(String(selfApt.vmid), 'snapshot', 'before updating the HyperProx container')
   }
 
   // --- Ceph ----------------------------------------------------------------------------------
@@ -619,7 +619,7 @@ export function buildSelectedPlan(inv: UpdatesInventory, policy: Policy, ctx: Se
     const id = targetId.guest(selfApt.vmid)
     const s = add(String(selfApt.vmid), 'self', `${DETAIL.selfGuest} (${plural(selfApt.pending.length, 'package')}) — through a handoff, the API may restart`)
     const snapSeq = steps.find(x => x.target === String(selfApt!.vmid) && x.action === 'snapshot')?.seq
-    item(id, `${selfApt.vmid} ${selfApt.name} (HyperProx itself)`, 'guest', [id], snapSeq ? [snapSeq, s] : [s])
+    item(id, `${selfApt.vmid} ${selfApt.name} (HyperProx's container)`, 'guest', [id], snapSeq ? [snapSeq, s] : [s])
     guestItemsOn.set(selfApt.node, [...(guestItemsOn.get(selfApt.node) ?? []), id])
   }
   if (selfReboot) {

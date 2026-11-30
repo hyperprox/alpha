@@ -18,10 +18,12 @@ pending package and kernel pin on every host. Live progress goes over its own so
 these frames carry command output from hosts); a lock closes it. Every job start,
 confirmation, resume, cancel and node reboot is written to the audit log.
 
-HyperProx's own update is on the same page, in the **HyperProx** card (home cluster only): its version, the
-channel (stable releases or every commit on `main`), what a newer version brings, and an install that runs in
-a process of its own, survives the restart and rolls itself back when something fails. It is not part of a
-run and is not governed by the policy file. How it works and its settings: "Updating HyperProx" in the
+HyperProx's own update is on the same page, in the **HyperProx** card at the top (home cluster only). It is about
+the HyperProx application, not the container it runs in (that container is one of the guests and gets its
+operating-system packages like any other): the installed version and channel, the newest version on that channel
+(stable, beta, or the developer "track main" channel), the changelog between the two, **Update HyperProx**, which
+installs a tagged release through the zero-downtime deploy path and shows its progress live, and **Roll back to
+previous version**. It is not part of a run and is not governed by the policy file. How it works and its settings: "Updating HyperProx" in the
 README; how releases are cut: `RELEASING.md`.
 
 ## Getting started
@@ -82,7 +84,7 @@ Docker image is pulled. (The design's example file uses `dist-upgrade` and
    every PG active+clean, then maintenance off and `noout` cleared. With `reboot: manual`
    the node is marked *reboot pending*. Then old kernels are removed — the running one, a
    pinned one and one fallback are always kept — and the apt cache is cleaned.
-6. **HyperProx itself, last.** Upgrading the container HyperProx runs in, and rebooting
+6. **HyperProx's container, last.** Upgrading the operating-system packages of the container HyperProx runs in, and rebooting
    the node under it, would kill the API mid-step. Both run as a detached script on a node
    (the container's own node for the upgrade, another node for the reboot) that writes
    its result to `/var/lib/hyperprox-updates/`; HyperProx reads it when it is back.
@@ -186,7 +188,7 @@ on the top card, and **Update just this** on a guest's row, go the same way: the
 guests, all compose projects, all nodes, or only the security updates.
 
 Before anything starts you see the order it runs in. Guests come before their node, Ceph before the
-nodes, and the nodes run one at a time in policy order, with HyperProx itself last. Then you confirm. The job does its preflight and `apt update`, shows the order once more, and waits
+nodes, and the nodes run one at a time in policy order, with HyperProx's container last. Then you confirm. The job does its preflight and `apt update`, shows the order once more, and waits
 for **Confirm**. Starting, confirming and resuming a chosen run are each confirmed on the page, on every cluster, so an
 API token can never do it.
 
@@ -330,7 +332,7 @@ number counts machines, and the security-package count under it counts packages.
 still asks first; a guest's row opens to its packages, apps and compose projects, with **Update just this**) and one
 **Schedule** card: the daily check, the automatic install, the reboot window and HyperProx's own update, with
 **Edit schedule…** (the install switch and the reboot window) and **Check now**. Everything else (Everything or Guests only, Dry run,
-the policy file, choosing individual packages, the last check per cluster, the full history, HyperProx itself,
+the policy file, choosing individual packages, the last check per cluster, the full history,
 Automatic reboots with Reboot now (rolling), and finding compose projects) is under **Advanced**, closed on every visit.
 **Update now** checks first when the last check is more than an
 hour old or partial, then shows the real plan in one question (how many machines, snapshots first where possible and which

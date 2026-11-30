@@ -18,7 +18,14 @@
 import fs from 'fs'
 import path from 'path'
 
-export type Channel = 'stable' | 'alpha'
+/**
+ * stable: published releases. beta: published releases including pre-releases ("0.9.0-beta").
+ * alpha: the developer track, every commit on main ("track main"); the id is kept so saved settings still read.
+ */
+export type Channel = 'stable' | 'beta' | 'alpha'
+
+/** update: install a newer version (deploy.sh builds it). rollback: switch back to the kept previous release (no build). */
+export type JobKind = 'update' | 'rollback'
 
 export type StepId = 'preflight' | 'backup' | 'fetch' | 'build' | 'migrate' | 'restart' | 'health' | 'rollback'
 export type StepStatus = 'pending' | 'running' | 'done' | 'failed' | 'skipped'
@@ -72,6 +79,10 @@ export interface UpdateJob {
   how:         'manual' | 'auto'
   /** A person typed the confirmation to move to a commit that does not contain the installed one. */
   allowUnrelated: boolean
+  /** Absent on a job written by an older HyperProx: an update. */
+  kind?:       JobKind
+  /** kind 'rollback': the folder under releases/ to switch back to. */
+  releaseId?:  string
   /** True when the updater runs under the deploy lock (flock), so deploy.sh must not take it again. */
   lockHeld:    boolean
   createdAt:   string
@@ -97,16 +108,28 @@ export interface UpdateState {
   dbRestored: boolean
   /** The unit the updater runs in. */
   unit?:      string
+  kind?:      JobKind
 }
 
 export const LOG_TAIL = 300
 const LINE_MAX = 400
 
+/** A rollback builds nothing and migrates nothing: it switches to a release that is already built. */
+export const ROLLBACK_LABELS: Partial<Record<StepId, string>> = {
+  fetch:    'Check that the previous release is whole, and check out its commit',
+  restart:  'Switch to the previous release and restart (it stays unlocked)',
+  rollback: 'Undo: back to the version that was running',
+}
+
 export function initialState(job: UpdateJob, unit?: string): UpdateState {
+  const rb = job.kind === 'rollback'
   return {
-    id: job.id, status: 'running', by: job.by,
+    id: job.id, status: 'running', by: job.by, ...(rb ? { kind: 'rollback' as const } : {}),
     from: { sha: job.from.sha, version: job.from.version }, target: job.target,
-    steps: STEP_ORDER.map(id => ({ id, label: STEP_LABELS[id], status: 'pending' as StepStatus })),
+    steps: STEP_ORDER.map(id => ({
+      id, label: (rb && ROLLBACK_LABELS[id]) || STEP_LABELS[id],
+      status: (rb && (id === 'build' || id === 'migrate') ? 'skipped' : 'pending') as StepStatus,
+    })),
     log: [], startedAt: new Date().toISOString(), migrationsApplied: false, dbRestored: false, unit,
   }
 }

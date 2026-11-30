@@ -147,7 +147,7 @@ export function buildPlan(inv: UpdatesInventory, policy: Policy, ctx: PlanContex
     const pol = guestPolicy(policy, g.vmid)
     if (g.keptBack?.length) warnings.push(`${g.vmid} (${g.name}): held or kept back, a run will not install: ${g.keptBack.join(', ')}`)
     const appSteps = g.vmid === ctx.selfVmid ? [] : planApps(g, approvals, usedApprovals, warnings)
-    if (g.vmid === ctx.selfVmid && g.apps?.some(a => a.approvalId)) warnings.push(`${g.vmid} is HyperProx itself: apps inside it are not updated by a run`)
+    if (g.vmid === ctx.selfVmid && g.apps?.some(a => a.approvalId)) warnings.push(`${g.vmid} is HyperProx's container: apps inside it are not updated by a run`)
     const aptWork = g.managed && pol.apt && g.pending.length > 0
     const dockerWork = pol.docker === 'auto' && pol.composeDirs.length > 0
     if (pol.docker === 'manual') {
@@ -162,9 +162,9 @@ export function buildPlan(inv: UpdatesInventory, policy: Policy, ctx: PlanContex
       if (aptWork) {
         selfGuestWork = g.pending.length
         // Taken in the guest phase, so the rollback point exists before the handoff upgrades it.
-        if (g.snapshotCapable) add(t, 'snapshot', 'before updating HyperProx itself')
+        if (g.snapshotCapable) add(t, 'snapshot', 'before updating the HyperProx container')
       }
-      if (dockerWork) warnings.push(`${g.vmid} is HyperProx itself: its own images are updated by deploying HyperProx, not by this run`)
+      if (dockerWork) warnings.push(`${g.vmid} is HyperProx's container: HyperProx's own application is updated from the HyperProx card, not by this run`)
       continue
     }
     if (ctx.remote && !g.snapshotCapable) {

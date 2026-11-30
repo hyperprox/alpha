@@ -35,6 +35,22 @@ know or do before they install. Newest entry at the top.
 - Community collections are designed (docs/design/community-collections.md), shown switched off, and not built.
     - Technical: `/api/templates/sources`, `/vztmpl`, `/news`, `/turnkey/*`; `/api/catalogue/plugin-requests` (public GitHub issues, cached six hours; the repository is the single constant `PLUGIN_REQUEST_REPO`); `lib/templates/catalogue-sync.ts`; `.github/ISSUE_TEMPLATE/plugin_request.yml`.
 
+## 2026-12-01 — Updating HyperProx itself, and going back
+### New
+- **A HyperProx card at the top of Updates.** It is about the HyperProx application itself and shows the version you run, the newest version on your channel, and what changed between the two. The container HyperProx runs in is separate: its packages are updated with the other guests, below.
+- **Update HyperProx** installs a tagged release without taking HyperProx down for more than a restart: it is built on the side, switched in, checked, and put back automatically if it does not come up. Progress shows live, even through the restart.
+- **Roll back to previous version.** One button switches back to the build kept from before the last update. Nothing is rebuilt and your data is not touched; it is refused when the version you run changed the database in a way the older one cannot read.
+- **A Beta channel.** It offers releases including pre-releases, such as 0.9.0-beta. Stable offers full releases only, and "Developer: track main" is the old alpha channel for people who build HyperProx.
+- **Automatic install for the channel you follow** (stable or beta). It stays off until you turn it on, and installs only in a quiet window (03:00 to 05:00 unless you change it).
+    - Technical: `/api/self-update/rollback` and `/rollback/preview`; the updater runs `rollback.js`, which switches releases with `bin/hyperprox-release`. A release tag is read again at the remote and must still point at the commit you confirmed.
+
+### Improved
+- In an update run, the HyperProx container is now called "HyperProx's container" (its operating-system packages), so it is not confused with updating HyperProx itself.
+- Updating HyperProx now waits for any Updates run, plug-in job or file copy to finish, instead of restarting under it.
+
+### Before you update
+- The stable channel no longer offers pre-releases. An install on a pre-release such as 0.9.0-beta follows the Beta channel by default; the choice is in Updates → HyperProx → Settings.
+
 ## 2026-12-01 — Jellyfin, and media folders in the Catalogue
 ### New
 - Installing Jellyfin from the Catalogue now ends with a working library: pick your media folders, say what each holds (Movies, TV, Music, Photos or Other), and HyperProx mounts them, finishes Jellyfin's setup, creates one library per folder and starts the first scan.

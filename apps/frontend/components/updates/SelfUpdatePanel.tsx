@@ -1,7 +1,7 @@
 'use client'
 
 // =============================================================================
-//  HyperProx — Updates: HyperProx itself
+//  HyperProx — Updates: the HyperProx application (the card at the top of the page)
 //
 //  The version this install runs, whether a newer one is out on its channel,
 //  and the update: a preview of every step, your confirmation, then the
@@ -20,7 +20,8 @@ import { IN_PAGE } from '@/lib/confirm-bus'
 import { apiJson, type ApiResult } from '@/lib/api'
 import { Badge, Btn, ConfirmDialog, Notice, Panel, fmtTime } from './ui'
 
-type Channel = 'stable' | 'alpha'
+type Channel = 'stable' | 'beta' | 'alpha'
+const CHANNEL_NAME: Record<Channel, string> = { stable: 'Stable', beta: 'Beta', alpha: 'Developer: track main' }
 type NoteKind = 'before' | 'new' | 'improved' | 'fixed' | 'other'
 interface NoteEntry { id: string; date: string; version: string | null; title: string; sections: Array<{ kind: NoteKind; heading: string; items: string[] }> }
 interface Notes { entries: NoteEntry[]; read: boolean; fromDay: string | null }
@@ -37,7 +38,7 @@ interface Check { checkedAt: string; source: string | null; available: Available
 interface Settings { channel: Channel; checkEveryHours: number; notify: boolean; requireSigned: boolean; includePrereleases: boolean; autoInstall: boolean; window: { days: number[]; start: string; end: string } }
 interface Step { id: string; label: string; status: 'pending' | 'running' | 'done' | 'failed' | 'skipped'; detail?: string }
 interface Job {
-  id: string; status: 'running' | 'succeeded' | 'failed' | 'rolled-back' | 'rollback-failed' | 'interrupted'; by: string
+  id: string; kind?: 'update' | 'rollback'; status: 'running' | 'succeeded' | 'failed' | 'rolled-back' | 'rollback-failed' | 'interrupted'; by: string
   from: { sha: string; version: string }; target: { sha: string; label: string }; steps: Step[]; log: string[]
   startedAt: string; finishedAt?: string; summary?: string; backupFile?: string; migrationsApplied: boolean; dbRestored: boolean
 }
@@ -50,6 +51,14 @@ interface Status {
 }
 interface Refusal { code: string; text: string; detail?: string[] }
 interface Preview { target: Available | null; refusals: Refusal[]; warnings: string[]; steps: string[]; disk: { freeMiB: number | null; needMiB: number } }
+interface KeptRelease { id: string; sha: string | null; version: string | null; describe: string | null; builtAt: string; whole: boolean; live: boolean; previous: boolean }
+interface RollbackPreview {
+  current: KeptRelease | null; target: (KeptRelease & { label: string }) | null; releases: KeptRelease[]
+  refusals: Refusal[]; warnings: string[]; steps: string[]
+}
+
+/** "v0.9.0-beta" from a kept build: its tag when it has one, else its version. */
+const releaseName = (r: KeptRelease | null) => !r ? 'unknown' : r.describe && /^v\d/.test(r.describe) ? r.describe : r.version ? `v${r.version}` : r.id
 
 /** Only an https page is linked; anything else upstream sends stays plain text. */
 const safeHref = (u: string | null) => { try { return u && new URL(u).protocol === 'https:' ? u : null } catch { return null } }
@@ -58,6 +67,7 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const STEP_MARK: Record<Step['status'], string> = { pending: '○', running: '◐', done: '✓', failed: '✗', skipped: '–' }
 const STEP_TONE: Record<Step['status'], string> = { pending: 'var(--text-muted)', running: 'var(--accent)', done: 'var(--good)', failed: 'var(--crit)', skipped: 'var(--text-dimmer)' }
 const JOB_TONE: Record<Job['status'], 'accent' | 'good' | 'warn' | 'crit'> = { running: 'accent', succeeded: 'good', failed: 'crit', 'rolled-back': 'warn', 'rollback-failed': 'crit', interrupted: 'crit' }
+const ROLLBACK_WORD: Record<Job['status'], string> = { running: 'Rolling back', succeeded: 'Rolled back', failed: 'Not rolled back', 'rolled-back': 'Rollback undone', 'rollback-failed': 'Rollback failed', interrupted: 'Interrupted' }
 const JOB_WORD: Record<Job['status'], string> = { running: 'Updating', succeeded: 'Updated', failed: 'Not updated', 'rolled-back': 'Rolled back', 'rollback-failed': 'Rollback failed', interrupted: 'Interrupted' }
 
 export function SelfUpdatePanel() {
@@ -69,6 +79,7 @@ export function SelfUpdatePanel() {
   const [notice, setNotice] = useState<{ tone: 'warn' | 'crit' | 'info'; text: string } | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [editing, setEditing] = useState<Settings | null>(null)
+  const [rollback, setRollback] = useState<RollbackPreview | null>(null)
   const logRef = useRef<HTMLPreElement>(null)
 
   const load = useCallback(async () => {
@@ -125,6 +136,23 @@ export function SelfUpdatePanel() {
     setNotice({ tone: 'crit', text: refusals.length ? refusals.map(x => x.text).join(' ') : r.error ?? 'The update was not started.' })
     setPreview(null)
   }
+  const openRollback = async () => {
+    setBusy(true); setNotice(null)
+    const r = await apiJson<RollbackPreview>('/api/self-update/rollback/preview')
+    setBusy(false)
+    if (r.ok && r.body) setRollback(r.body); else setNotice({ tone: 'crit', text: r.error ?? 'Could not read the kept versions.' })
+  }
+  const doRollback = async () => {
+    const release = rollback?.target?.id
+    if (!release) return
+    setBusy(true)
+    const r = await apiJson<{ job: Job }>('/api/self-update/rollback', 'POST', { release }, IN_PAGE)
+    setBusy(false)
+    if (r.ok && r.body?.job) { setRollback(null); setJob(r.body.job); return }
+    const refusals: Refusal[] = (r.body as any)?.refusals ?? []
+    setNotice({ tone: 'crit', text: refusals.length ? refusals.map(x => x.text).join(' ') : r.error ?? 'The rollback was not started.' })
+    setRollback(null)
+  }
   const saveSettings = async () => {
     if (!editing) return
     setBusy(true)
@@ -142,15 +170,20 @@ export function SelfUpdatePanel() {
       <Panel title="HyperProx" right={st && !editing && (
         <div className="flex flex-wrap gap-2">
           <Btn small onClick={() => void checkNow()} disabled={busy || running}>Check now</Btn>
+          <Btn small onClick={() => void openRollback()} disabled={busy || running} title="Switch back to the build kept from before the last update. Nothing is rebuilt and the database is not changed.">Roll back to previous version</Btn>
           <Btn small onClick={() => setEditing(structuredClone(st.settings))} disabled={running}>Settings</Btn>
         </div>
       )}>
         {err ? <Notice tone="warn">{err}</Notice> : !st ? <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Reading the version…</p> : (
           <div className="space-y-3">
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              This is HyperProx the application. The container it runs in is a guest like any other: its operating-system packages are updated with the guests below.
+            </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
               <span><span style={{ color: 'var(--text-muted)' }}>Installed </span><b className="font-mono">v{inst!.version}</b></span>
               <span className="font-mono" style={{ color: 'var(--text-muted)' }} title={inst!.describe}>({inst!.sha.slice(0, 7)})</span>
-              <Badge tone={st.settings.channel === 'stable' ? 'good' : 'violet'}>{st.settings.channel} channel</Badge>
+              <span><span style={{ color: 'var(--text-muted)' }}>Latest </span><b className="font-mono">{av ? av.label : st.check && !st.check.error ? `v${inst!.version}` : '—'}</b>{!av && st.check && !st.check.error && <span style={{ color: 'var(--text-muted)' }}> (up to date)</span>}</span>
+              <Badge tone={st.settings.channel === 'stable' ? 'good' : st.settings.channel === 'beta' ? 'accent' : 'violet'}>{CHANNEL_NAME[st.settings.channel]}{st.settings.channel === 'alpha' ? '' : ' channel'}</Badge>
               {st.settings.autoInstall && <Badge tone="accent" title={`${st.settings.window.days.map(d => DAYS[d]).join(' ')} ${st.settings.window.start}–${st.settings.window.end}`}>auto-install</Badge>}
               {st.settings.requireSigned && <Badge tone="accent">signed releases only</Badge>}
             </div>
@@ -171,6 +204,26 @@ export function SelfUpdatePanel() {
         )}
       </Panel>
 
+      {rollback && (
+        <ConfirmDialog title={rollback.target ? `Roll HyperProx back to ${rollback.target.label}?` : 'Roll back HyperProx'} onClose={() => setRollback(null)}>
+          {rollback.target && <p className="text-sm" style={{ color: 'var(--text-soft)' }}>From {releaseName(rollback.current)} to <b>{rollback.target.label}</b>, the build kept from before the last update (built {fmtTime(rollback.target.builtAt)}).</p>}
+          <ol className="list-decimal space-y-1.5 pl-5 text-sm" style={{ color: 'var(--text-soft)' }}>
+            {rollback.steps.map((s, i) => <li key={i}>{s}</li>)}
+          </ol>
+          {rollback.warnings.map((w, i) => <Notice key={i} tone="warn">{w}</Notice>)}
+          {rollback.refusals.map(r => (
+            <Notice key={r.code} tone="crit">
+              {r.text}
+              {r.detail && <pre className="mt-1 max-h-40 overflow-auto font-mono text-xs">{r.detail.join('\n')}</pre>}
+            </Notice>
+          ))}
+          <div className="flex justify-end gap-2">
+            <Btn kind="primary" onClick={() => void doRollback()} disabled={busy || rollback.refusals.length > 0 || !rollback.target}>Roll back to {rollback.target?.label ?? ''}</Btn>
+            <Btn onClick={() => setRollback(null)}>Cancel</Btn>
+          </div>
+        </ConfirmDialog>
+      )}
+
       {preview && (
         <ConfirmDialog title={preview.target ? `Update HyperProx to ${preview.target.label}?` : 'Update HyperProx'} onClose={() => setPreview(null)}>
           <ol className="list-decimal space-y-1.5 pl-5 text-sm" style={{ color: 'var(--text-soft)' }}>
@@ -184,7 +237,7 @@ export function SelfUpdatePanel() {
               {r.detail && <pre className="mt-1 max-h-40 overflow-auto font-mono text-xs">{r.detail.join('\n')}</pre>}
             </Notice>
           ))}
-          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Only HyperProx is updated; nothing else on this machine or cluster is touched.</p>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Only the HyperProx application is updated; its container's packages, this machine and the cluster are not touched. It is built on the side, switched in with one restart and checked, and put back by itself if it does not come up.</p>
           <div className="flex justify-end gap-2">
             <Btn kind="primary" onClick={() => void install()} disabled={busy || preview.refusals.length > 0 || !preview.target}>Install {preview.target?.label ?? ''}</Btn>
             <Btn onClick={() => setPreview(null)}>Cancel</Btn>
@@ -207,7 +260,7 @@ function Offer({ av, onPreview, busy }: { av: Available; onPreview: () => void; 
         {av.flags.keyholder && <Badge tone="warn">locks once: sign in again</Badge>}
         {av.signature?.signed && <Badge tone="good">signed tag</Badge>}
         {safeHref(av.url) && <a href={safeHref(av.url)!} target="_blank" rel="noreferrer noopener" className="text-xs underline" style={{ color: 'var(--accent)' }}>release page</a>}
-        <span className="ml-auto"><Btn kind="primary" small onClick={onPreview} disabled={busy}>Preview and install</Btn></span>
+        <span className="ml-auto"><Btn kind="primary" small onClick={onPreview} disabled={busy}>Update HyperProx</Btn></span>
       </div>
       <h4 className="text-sm font-semibold">What's new in this update</h4>
       {entries.length > 0 ? <NotesView entries={entries} /> : (
@@ -280,7 +333,7 @@ function JobView({ job, away, logRef }: { job: Job; away: boolean; logRef: React
   return (
     <div className="space-y-2 rounded-md border p-3" style={{ borderColor: 'var(--border-soft)' }} aria-live="polite">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Badge tone={JOB_TONE[job.status]}>{JOB_WORD[job.status]}</Badge>
+        <Badge tone={JOB_TONE[job.status]}>{job.kind === 'rollback' ? ROLLBACK_WORD[job.status] : JOB_WORD[job.status]}</Badge>
         <span>{job.from.version} ({job.from.sha.slice(0, 7)}) → {job.target.label} ({job.target.sha.slice(0, 7)})</span>
         <span className="text-xs" style={{ color: 'var(--text-muted)' }}>started {fmtTime(job.startedAt)} by {job.by}</span>
       </div>
@@ -300,7 +353,7 @@ function JobView({ job, away, logRef }: { job: Job; away: boolean; logRef: React
       <pre ref={logRef} className="max-h-72 overflow-auto rounded p-2 font-mono text-xs" style={{ background: 'var(--surface-sunken, rgba(0,0,0,.25))', color: 'var(--text-soft)' }}>
         {job.log.slice(-200).join('\n') || 'Waiting for the updater…'}
       </pre>
-      {job.status === 'succeeded' && <Btn kind="primary" small onClick={() => window.location.reload()}>Reload to use the new version</Btn>}
+      {job.status === 'succeeded' && <Btn kind="primary" small onClick={() => window.location.reload()}>{job.kind === 'rollback' ? 'Reload to use the older version' : 'Reload to use the new version'}</Btn>}
     </div>
   )
 }
@@ -311,11 +364,13 @@ function SettingsForm({ s, locks, autoBlocked, onChange, onSave, onCancel, busy 
   return (
     <div className="space-y-3 rounded-md border p-3 text-sm" style={{ borderColor: 'var(--border-soft)' }}>
       <label className="flex flex-wrap items-center gap-2">Channel
-        <select value={s.channel} style={input} onChange={e => set({ channel: e.target.value as Channel, autoInstall: e.target.value === 'stable' ? s.autoInstall : false })}>
-          <option value="stable">Stable: published releases</option>
-          <option value="alpha">Alpha: every commit on main</option>
+        <select value={s.channel} style={input} onChange={e => set({ channel: e.target.value as Channel, autoInstall: e.target.value === 'alpha' ? false : s.autoInstall })}>
+          <option value="stable">Stable: full releases only</option>
+          <option value="beta">Beta: releases including pre-releases</option>
+          <option value="alpha">Developer: track main (every commit, unreleased)</option>
         </select>
       </label>
+      {s.channel === 'alpha' && <p className="pl-1 text-xs" style={{ color: 'var(--text-muted)' }}>Developer only. Installs whatever is newest on main, which is not a release and is not signed. Never installed automatically.</p>}
       <label className="flex flex-wrap items-center gap-2">Check every
         <input type="number" min={1} max={168} value={s.checkEveryHours} style={{ ...input, width: 70 }} onChange={e => set({ checkEveryHours: Math.max(1, Math.min(168, Number(e.target.value) || 6)) })} /> hours
       </label>
@@ -326,12 +381,8 @@ function SettingsForm({ s, locks, autoBlocked, onChange, onSave, onCancel, busy 
       </label>
       {locks.requireSigned && <p className="pl-6 text-xs" style={{ color: 'var(--text-muted)' }}>{locks.requireSigned}</p>}
       <label className="flex items-center gap-2">
-        <input type="checkbox" checked={s.includePrereleases} disabled={s.channel !== 'stable'} onChange={e => set({ includePrereleases: e.target.checked })} />
-        Include pre-releases on the stable channel (on by default: every HyperProx release is an -alpha for now)
-      </label>
-      <label className="flex items-center gap-2">
-        <input type="checkbox" checked={s.autoInstall} disabled={s.channel !== 'stable' || (!!autoBlocked && !s.autoInstall)} onChange={e => set({ autoInstall: e.target.checked })} />
-        Install stable releases automatically, inside the maintenance window{s.channel !== 'stable' && ' (stable channel only)'}
+        <input type="checkbox" checked={s.autoInstall} disabled={s.channel === 'alpha' || (!!autoBlocked && !s.autoInstall)} onChange={e => set({ autoInstall: e.target.checked })} />
+        Install new {s.channel === 'beta' ? 'beta' : 'stable'} releases automatically, inside the maintenance window (off unless you turn it on){s.channel === 'alpha' && ' (not on the developer channel)'}
       </label>
       {autoBlocked && <p className="pl-6 text-xs" style={{ color: 'var(--text-muted)' }}>Not available: {autoBlocked}</p>}
       {s.autoInstall && (

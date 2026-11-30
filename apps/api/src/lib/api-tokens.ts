@@ -202,7 +202,7 @@ export function tokenForbidden(method: string, path: string): boolean {
   // The handbook (playbooks and house rules) is what it reads before it answers, so changing it is the same.
   if (m !== 'GET' && m !== 'HEAD' && /^\/api\/ai\/(operator|handbook)(\/|$)/.test(p)) return true
   // Installing a new HyperProx, or changing how it updates itself, is a person's act (routes/self-update.ts).
-  if (p === '/api/self-update/install' || p === '/api/self-update/settings') return true
+  if (p === '/api/self-update/install' || p === '/api/self-update/rollback' || p === '/api/self-update/settings') return true
   // The assistant's plan runner makes guests, proxy hosts and DNS records: the same work the Catalogue wizard confirms
   // on the page, so it is never an API token's.
   if (m !== 'GET' && m !== 'HEAD' && p === '/api/ai/wizard/execute') return true

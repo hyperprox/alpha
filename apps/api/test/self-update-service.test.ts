@@ -386,7 +386,7 @@ async function cookieFor(email: string, pw: string) {
 
 test('roles.ts: the summary is for any role; everything else admin; install and settings re-confirm', () => {
   assert.equal(requiredRole('GET', '/api/self-update/summary'), 'viewer')
-  for (const p of ['/api/self-update/status', '/api/self-update/preview', '/api/self-update/job']) assert.equal(requiredRole('GET', p), 'admin')
+  for (const p of ['/api/self-update/status', '/api/self-update/preview', '/api/self-update/job', '/api/self-update/rollback/preview']) assert.equal(requiredRole('GET', p), 'admin')
   assert.equal(requiredRole('POST', '/api/self-update/install'), 'admin')
   assert.equal(needsReconfirm('POST', '/api/self-update/install'), true)
   assert.equal(needsReconfirm('PUT', '/api/self-update/settings'), true)

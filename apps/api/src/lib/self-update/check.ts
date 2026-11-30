@@ -1,10 +1,11 @@
 // =============================================================================
 //  HyperProx — self-update: is there a newer HyperProx?
 //
-//    stable  the newest release (GitHub Releases; the tags when there are none)
+//    stable  the newest full release (GitHub Releases; the tags when there are none); pre-releases only when asked
+//    beta    the same, pre-releases included ("0.9.0-beta")
 //            whose version is newer than the installed one, or the same version
 //            with newer commits (a release cut after this build of it)
-//    alpha   the newest commit on main
+//    alpha   the newest commit on main (the developer "track main" channel)
 //
 //  What comes back is everything the page shows before anyone presses
 //  anything: version, date, what's new (the plain-English CHANGELOG.md entries
@@ -134,11 +135,12 @@ export async function changelogFor(up: Upstream, sha: string, installed: Install
 }
 
 /** Ask one upstream. Throws when it cannot answer (the caller tries the next). */
-export interface FindOptions { branch?: string; /** Stable: also offer GitHub pre-releases (default true while every version is -alpha). */ includePrereleases?: boolean }
+export interface FindOptions { branch?: string; /** Stable: also offer GitHub pre-releases (the beta channel always does). */ includePrereleases?: boolean }
 
 export async function findUpdate(installed: Installed, channel: Channel, up: Upstream, opts: FindOptions = {}): Promise<{ available: AvailableUpdate | null; note: string }> {
   const branch = opts.branch ?? 'main'
-  const pre = opts.includePrereleases ?? true
+  // Beta always offers pre-releases; stable only when asked to.
+  const pre = channel === 'beta' || (opts.includePrereleases ?? false)
   if (channel === 'alpha') {
     const head = await up.head(branch)
     if (head.sha === installed.sha) return { available: null, note: `You are on the newest commit on ${branch} (${head.sha.slice(0, 7)}).` }
@@ -164,7 +166,7 @@ export async function findUpdate(installed: Installed, channel: Channel, up: Ups
     }
   }
 
-  // stable
+  // stable and beta
   const releases = await up.releases()
   // A pre-release is one GitHub marks as such, or (for bare tags) a version with a pre-release part.
   let candidates = releases.map(r => ({ tag: r.tag, version: tagVersion(r.tag), release: r as typeof r | null, prerelease: r.prerelease || /-/.test(tagVersion(r.tag) ?? '') }))
@@ -173,14 +175,14 @@ export async function findUpdate(installed: Installed, channel: Channel, up: Ups
   const all = candidates.length
   if (!pre) candidates = candidates.filter(c => !c.prerelease)
   if (!candidates.length) {
-    return { available: null, note: all ? 'Only pre-releases have been published. Turn on "include pre-releases" to be offered them.' : 'No releases have been published yet. The alpha channel follows main.' }
+    return { available: null, note: all ? 'Only pre-releases have been published so far. Choose the beta channel to be offered them.' : 'No releases have been published yet. The developer "track main" channel follows main.' }
   }
   candidates.sort((a, b) => compareVersions(b.version!, a.version!))
   const best = candidates[0]
   const installedVersion = isVersion(installed.version) ? installed.version : null
   const cmpV = installedVersion ? compareVersions(best.version!, installedVersion) : 1
   // Never a downgrade: a release older than the install is not offered, and the note says where newer code is.
-  if (cmpV < 0) return { available: null, note: `This install (${installed.version}) is newer than the newest release, ${best.tag}, so stable has nothing newer to offer. The alpha channel follows main.` }
+  if (cmpV < 0) return { available: null, note: `This install (${installed.version}) is newer than the newest release, ${best.tag}, so the ${channel} channel has nothing newer to offer. The developer "track main" channel follows main.` }
   const tag = await up.tag(best.tag)
   if (tag.commit === installed.sha) return { available: null, note: `You are on the newest release, ${best.tag}.` }
   const cmp = await up.compare(installed.sha, tag.commit)
@@ -188,8 +190,8 @@ export async function findUpdate(installed: Installed, channel: Channel, up: Ups
   if (cmp.status !== 'ahead') {
     const why = cmp.status === 'behind' ? `this install already contains ${best.tag} and more`
       : cmp.status === 'identical' ? `you are on ${best.tag}`
-      : `${best.tag} does not contain this install's commit ${installed.sha.slice(0, 7)} (other history, or upstream does not know it); reinstall, or use the alpha channel`
-    return { available: null, note: `Nothing to offer on stable: ${why}.` }
+      : `${best.tag} does not contain this install's commit ${installed.sha.slice(0, 7)} (other history, or upstream does not know it); reinstall, or use the developer "track main" channel`
+    return { available: null, note: `Nothing to offer on ${channel}: ${why}.` }
   }
   const { list, total } = commitsFrom(cmp)
   const notes = best.release?.notes?.trim() || null

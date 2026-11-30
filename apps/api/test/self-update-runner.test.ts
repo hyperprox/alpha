@@ -145,7 +145,7 @@ test('signed tags: required and unsigned is refused; required and no trusted key
     assert.equal(d.end.status, 'succeeded', d.end.summary)
     assert.ok(d.f.calls.some(x => x.startsWith('git verify-tag refs/hyperprox-update/tags/v0.3.0')))
     assert.equal(e.end.status, 'succeeded', 'not required: an unsigned (lightweight) tag installs')
-    assert.equal(alpha.end.status, 'failed'); assert.match(alpha.end.summary!, /alpha channel follows unsigned commits/)
+    assert.equal(alpha.end.status, 'failed'); assert.match(alpha.end.summary!, /track main.{0,20} channel follows unsigned commits/)
     for (const r of [a, b, c, alpha]) assert.equal(r.f.head, FROM, 'nothing was checked out')
   } finally { for (const r of [a, b, c, d, e, alpha]) r.f.cleanup() }
 })

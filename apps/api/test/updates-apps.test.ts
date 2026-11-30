@@ -197,7 +197,7 @@ test('planner: a stale approval is reported; HyperProx itself is left alone; an 
   const p = buildPlan(inventory, policy, { approvals: ['app:101:demoapp:abc123abc123@1.1.0', 'app:150:demoapp:abc123abc123@1.2.0'], selfVmid: 150, appProviders: ['demoapp'] })
   assert.deepEqual(steps(p), ['101:snapshot', '101:apt'])
   assert.ok(p.warnings.some(w => /Approval app:101:demoapp:abc123abc123@1\.1\.0 matches nothing/.test(w)))
-  assert.ok(p.warnings.some(w => /150 is HyperProx itself: apps inside it are not updated/.test(w)))
+  assert.ok(p.warnings.some(w => /150 is HyperProx's container: apps inside it are not updated/.test(w)))
   assert.ok(p.warnings.some(w => /no plug-in provides: apps\.demoap/.test(w)))
 })
 

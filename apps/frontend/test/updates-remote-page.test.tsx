@@ -38,3 +38,17 @@ test('the page draws the self-update, the apps count and the discovery button fr
   assert.match(src, /<NodeLoginAction small href=\{parts\.nodeLoginHref\} \/>/)
   assert.ok(!/home cluster only/i.test(src), 'nothing on the page says "home cluster only"')
 })
+
+test('the HyperProx card is first on the page, outside Advanced, and offers Update, Roll back and the three channels', () => {
+  const page = fs.readFileSync(path.join(__dirname, '../app/updates/page.tsx'), 'utf8')
+  const card = page.indexOf('<SelfUpdatePanel />'), hero = page.indexOf('<UpdatesHero'), advanced = page.indexOf('<details')
+  assert.ok(card > 0 && card < hero, 'above the cluster card')
+  assert.ok(card < advanced, 'not tucked under Advanced')
+  const panel = fs.readFileSync(path.join(__dirname, '../components/updates/SelfUpdatePanel.tsx'), 'utf8')
+  assert.match(panel, />Update HyperProx</)
+  assert.match(panel, />Roll back to previous version</)
+  assert.match(panel, /\/api\/self-update\/rollback\/preview/)
+  assert.match(panel, /IN_PAGE\)/, 'the rollback is confirmed on the page')
+  for (const c of ['value="stable"', 'value="beta"', 'value="alpha"']) assert.ok(panel.includes(c), c)
+  assert.match(panel, /not the container|container it runs in/, 'says it is not the container')
+})
