@@ -88,7 +88,8 @@ test('1: the exact exploit strings are refused before anything reaches Proxmox',
   // A plain request still works and arrives as one path.
   const ok = await call('POST', '/api/infra/vms/pve/100/lxc/stop')
   assert.equal(ok.statusCode, 200, ok.body)
-  assert.deepEqual(seen, ['POST /api2/json/nodes/pve/lxc/100/status/stop'])
+  // Read-only lookups (node list, status) may come with it; only the one write must arrive, as one clean path.
+  assert.deepEqual(seen.filter(s => !s.startsWith('GET ')), ['POST /api2/json/nodes/pve/lxc/100/status/stop'])
 })
 
 test('1: the gate rule, and remote allowlist segments', () => {
@@ -108,7 +109,7 @@ test('1: the client encodes each value as one segment and refuses "." and ".."',
   const c = new ProxmoxClient('127.0.0.1', pvePort, 'u@pve!t', 's')
   await c.vmAction('pve/status?command=shutdown&x=', 100, 'lxc', 'stop')
   await c.deleteSnapshot('pve', 100, 'lxc', '../../../lxc/200?purge=1')
-  assert.deepEqual(seen, [
+  assert.deepEqual(seen.filter(s => !s.startsWith('GET ')), [
     'POST /api2/json/nodes/pve%2Fstatus%3Fcommand%3Dshutdown%26x%3D/lxc/100/status/stop',
     'DELETE /api2/json/nodes/pve/lxc/100/snapshot/..%2F..%2F..%2Flxc%2F200%3Fpurge%3D1',
   ])

@@ -289,9 +289,9 @@ test("options: a main address may not be this machine or a link-local or unspeci
   assert.ok(checkOptions(TDARR_NODE_RECIPE, { TC_MAIN_URL: "127.0.0.1:8265" }).errors.length)
 })
 
-test("notes: removing a worker later leaves its link on the main Unmanic, and the notes and README say so", () => {
+test("notes: removing a worker later leaves its link on the main Unmanic, and the notes and the Catalogue doc say so", () => {
   assert.ok(UNMANIC_WORKER_RECIPE.notes!.some(n => /Removing a worker later does not remove its link/.test(n)))
-  assert.match(readFileSync(join(__dirname, "..", "..", "..", "README.md"), "utf8"), /Removing a worker later does not remove its link on the main Unmanic/)
+  assert.match(readFileSync(join(__dirname, "..", "..", "..", "docs", "catalogue.md"), "utf8"), /Removing a worker later does not remove its link on the main Unmanic/)
 })
 
 // ── The library ─────────────────────────────────────────────────────────────
