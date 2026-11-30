@@ -18,7 +18,7 @@ test('numbers read before the job finished are stale; later ones are not', () =>
 test('a stale check shows re-checking, never a count', () => {
   const s = statusLine({ row, checking: false, phase: null, job: null, loaded: true, staleAfterJob: true })
   assert.equal(s.text, RECHECK_TEXT)
-  assert.ok(!/25/.test(s.text + s.sub))
+  assert.ok(!/25 machines|machines? (have|has) updates/.test(s.text + s.sub))
   const ok = statusLine({ row, checking: false, phase: null, job: null, loaded: true })
   assert.match(ok.text, /25 machines have updates/)
 })
