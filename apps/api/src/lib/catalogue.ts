@@ -644,6 +644,7 @@ export const CATALOGUE: CatalogueRecipe[] = [
       'No model is pulled here — an 8B model is around 5 GB and which one you want depends on your hardware. Pull one from the AI page once this is up.',
       'CPU only in a plain container. GPU passthrough is a separate piece of work HyperProx does not do for you yet.',
       'Disk fills up fast: each model is gigabytes. 40 GB holds a few.',
+      'Once it is up, the Ollama plug-in (Plug-ins, Ollama) shows its models, speed and what fits your hardware, and pulls or removes models.',
     ],
     install: { kind: 'script', script: `apt-get update -qq
 apt-get install -y -qq curl ca-certificates

@@ -21,6 +21,15 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — An Ollama plug-in
+
+### New
+- A new Ollama plug-in shows the models on your own model server as a shelf of tiles: size, family and quantisation, a glowing ring on the ones loaded in memory, and how much of each runs on the GPU.
+- Press Speed test on a model to see how many tokens per second it manages. The last result is kept.
+- Pull a model with a progress bar, delete one, or unload one from memory, each after a confirmation. A short list of popular models shows which ones fit your machine's memory and GPU.
+- Problems come with a fix: a restart when Ollama stops answering, a smaller model when one is too big for the memory, and an explanation, with a link to the Guests page, when a model runs on the CPU only.
+    - Technical: `lib/ollama/`, plug-in `ollama` (core transport, no settings; the address is the AI page's), routes `/api/plugins/ollama/overview`, `/show` and `/actions` (admin, confirmed, audited before they run, tokens refused).
+
 ## 2026-11-30 — Updates and the Catalogue, easier to read
 
 ### New
