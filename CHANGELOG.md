@@ -21,6 +21,18 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — HyperProx 0.9.0-beta
+
+### New
+- **HyperProx is now in beta.** This is the first numbered release: installs on the stable channel are offered it on the Updates page, and its version shows in Settings, the sidebar footer and the health check.
+- **Easier bug reports.** There is a "Report a bug" guide on hyperprox.dev and in the docs, and the GitHub issue forms ask for the version, your Proxmox version, steps, logs and screenshots, with a reminder to remove host names and IP addresses first.
+
+### Improved
+- **Beta versions are compared correctly.** HyperProx knows 0.9.0-beta is newer than any alpha and older than the final 0.9.0, so it never offers you an older version.
+
+### Before you update
+- It is beta software. Take a backup first, as for any update.
+
 ## 2026-11-30 — Single sign-on
 
 ### New
