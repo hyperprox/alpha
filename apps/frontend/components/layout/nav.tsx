@@ -81,6 +81,7 @@ export const NAV: NavGroup[] = [
 export const EXTRA_PAGES: Array<{ href: string; label: string; section: string; keywords?: string }> = [
   { href: '/clusters/add', label: 'Add a server', section: 'Command center', keywords: 'remote cluster connect' },
   { href: '/catalogue/settings', label: 'Container ID rule', section: 'Catalogue', keywords: 'vmid numbering' },
+  { href: '/settings/audit', label: 'Audit log', section: 'Settings', keywords: 'history who did what recorded actions log' },
   { href: '/settings/setup-checklist', label: 'Setup checklist', section: 'Settings', keywords: 'gpu exporter monitoring' },
   { href: '/settings/api-tokens', label: 'API tokens', section: 'Settings', keywords: 'keys automation' },
   { href: '/settings/naming', label: 'Naming & addresses', section: 'Settings', keywords: 'vmid ip range subnet dhcp vlan numbering convention' },
