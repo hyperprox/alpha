@@ -48,6 +48,7 @@ export function planStandard(recipe: CatalogueRecipe, plan: { publish: boolean; 
       case 'monitoring': return choices.monitoring ? item(id, 'will', 'Checked every minute, with the CatalogueAppDown alert.') : item(id, 'later', later)
       case 'updates': return choices.updates ? item(id, 'will', 'Put under the update policy.') : item(id, 'later', later)
       case 'plugin': return choices.plugin ? item(id, 'will', 'The plug-in is connected with credentials from the vault.') : item(id, 'later', later)
+      case 'accelerator': return item(id, 'later', 'Optional, and none by default. Add a graphics card from the guest\'s GPU settings after the install; it is shared with the guests already using it.')
       case 'media': return OWN_LIBRARY(recipe) ? item(id, 'will', 'Its own library step mounts your media.') : plan.mediaFolders ? item(id, 'will', 'The folders you picked are mounted and become its libraries.') : MEDIA_RECIPES.has(recipe.id) ? item(id, 'later', 'Pick media folders in the wizard, or add a mount afterwards.') : item(id, 'na', 'Not a media app.')
     }
   })

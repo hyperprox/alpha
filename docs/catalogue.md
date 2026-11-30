@@ -244,7 +244,7 @@ Jellyfin streams your own media to phones, TVs and browsers with no account and 
 - **Links:** [Website](https://jellyfin.org) · [Docs](https://jellyfin.org/docs/) · [Source](https://github.com/jellyfin/jellyfin)
 - **Licence:** [GPL-2.0-only](https://github.com/jellyfin/jellyfin/blob/master/LICENSE)
 - **Requirements:** a fresh install gets 4 cores · 2 GB RAM · 20 GB disk; the wizard warns below 2 cores · 1 GB RAM · 10 GB disk.
-- **Plug-in:** none
+- **Plug-in:** `jellyfin` (Plug-ins → jellyfin)
 - **Updates:** The Updates page pulls a newer image and restarts the compose project (the image is the :latest tag).
 
 **What HyperProx sets up**
@@ -920,6 +920,40 @@ Authentik is the heavy, complete option for single sign-on, with a server, a wor
 - Turning that on never unlocks the vault: your vault account still works if Authentik is down.
 
 <!-- catalogue-apps:end -->
+
+## The Catalogue standard
+
+An app is not installed until it has seven things, and the Catalogue checks each one:
+
+1. a web address, a proxy host and a certificate;
+2. its login kept in the vault;
+3. a backup;
+4. monitoring with alerts;
+5. a place under the update policy;
+6. a plug-in panel, connected automatically where a plug-in exists;
+7. for media apps, a connection to your media library.
+
+An eighth line, **Accelerator (optional)**, says whether a graphics device is attached to an app that can use one (Jellyfin, Plex, Unmanic,
+Tdarr, Immich, Ollama, Open WebUI). The default is none, and it is never counted against an app.
+
+**In the install.** The review lists the seven points and what the install will do about each. Steps 3 to 6 run as steps of the install
+and each has a switch in the review; a step that fails says why and leaves the install standing. The address is a choice you make (it
+needs your domain) and the first account of an app you create yourself on first open is not in the vault until you save it there.
+
+- **Backup** adds the guest to a backup job HyperProx made for this (the person's own jobs are never edited), or makes one. The mode
+  follows the guest: a snapshot normally, *suspend* for a container with a bind mount (which cannot be snapshotted; it is paused
+  briefly), *stop* for a machine with a device passed through. The result is read back from Proxmox's own "not backed up" list.
+- **Monitoring** checks the app every minute (an HTTP answer, or a connection for a service with no web page) and publishes
+  `hyperprox_app_up`. The `CatalogueAppDown` rule (`config/prometheus/rules/apps.yml`) fires when a check has failed for five minutes and
+  goes out through your notification channels. Websites keep their own checks and alerts (the Metrics tab).
+- **Update policy** puts the guest under the policy file with its compose folder, through the same editor as Updates, Policy (the
+  previous file is kept). A guest the policy excludes is left alone and says so.
+- **Plug-in** runs the plug-ins' auto-connect pass, with credentials from the vault.
+
+**For an app already installed.** Open the app in the Catalogue: its drawer shows each point as holding, missing, unknown (it could not be
+read) or not applicable, with the reason. Each missing point that HyperProx can set up has a **Set this up** button; it says exactly what
+it will do, is confirmed on the page, is written to the audit log, is refused for API tokens, and is read back with the same check
+afterwards. A point that cannot apply says why (a reverse proxy has no page to put behind another proxy).
 
 ## Media folders
 

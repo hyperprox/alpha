@@ -11,8 +11,9 @@
 // =============================================================================
 
 import type { CatalogueRecipe } from '../catalogue'
+import { MEDIA_RECIPES as MEDIA_FOLDER_RECIPES } from '../media-folders/logic'
 
-export const POINTS = ['address', 'vault', 'backup', 'monitoring', 'updates', 'plugin', 'media'] as const
+export const POINTS = ['address', 'vault', 'backup', 'monitoring', 'updates', 'plugin', 'media', 'accelerator'] as const
 export type PointId = typeof POINTS[number]
 
 export const POINT_LABEL: Record<PointId, string> = {
@@ -23,6 +24,7 @@ export const POINT_LABEL: Record<PointId, string> = {
   updates:    'Place under the update policy',
   plugin:     'Plug-in panel',
   media:      'Connected to your media library',
+  accelerator: 'Accelerator (optional)',
 }
 
 export type PointState = 'ok' | 'missing' | 'na' | 'unknown'
@@ -43,10 +45,21 @@ export interface PointResult {
   state: PointState
   detail: string
   fix?: FixOffer
+  /** True for a point that is never counted against an app (the accelerator: the default is none). */
+  optional?: boolean
 }
 
-/** Recipes that need a media library; the Media folders step (lib/media-folders, takesMediaFolders) is the one source once it is on main. */
-export const MEDIA_RECIPES: ReadonlySet<string> = new Set(['jellyfin', 'plex', 'arr-stack', 'unmanic', 'unmanic-worker', 'tdarr', 'tdarr-node', 'immich'])
+/** Recipes that need a media library: the Media folders step's own list (lib/media-folders) plus the workers that share their server's library. */
+export const MEDIA_RECIPES: ReadonlySet<string> = new Set([...MEDIA_FOLDER_RECIPES, 'unmanic-worker', 'tdarr-node'])
+
+export type GpuUse = 'transcoding' | 'inference' | 'detection'
+/** What a recipe can use a graphics card or accelerator for. Not listed: it cannot use one. */
+export const GPU_USE: Record<string, GpuUse[]> = {
+  jellyfin: ['transcoding'], plex: ['transcoding'], unmanic: ['transcoding'], 'unmanic-worker': ['transcoding'],
+  tdarr: ['transcoding'], 'tdarr-node': ['transcoding'], immich: ['inference'], ollama: ['inference'], 'open-webui': ['inference'],
+}
+/** Never counted against an app. */
+export const OPTIONAL_POINTS: ReadonlySet<PointId> = new Set<PointId>(['accelerator'])
 
 const NO_PAGE_PROXY = 'A reverse proxy is the front door itself: it has no page to put behind another proxy.'
 const ADMIN_INTERNAL = 'Its admin page stays on the network on purpose: a public name would expose a service that changes things for every device.'
@@ -91,6 +104,7 @@ export function applicability(recipe: Pick<CatalogueRecipe, 'id' | 'category'>, 
     let reason = na[p]
     if (!reason && p === 'plugin' && !pluginId) reason = 'No plug-in exists for this app yet.'
     if (!reason && p === 'media' && !MEDIA_RECIPES.has(recipe.id)) reason = 'Not a media app.'
+    if (!reason && p === 'accelerator' && !GPU_USE[recipe.id]) reason = 'It cannot use a graphics card or accelerator.'
     out[p] = reason ? { applies: false, reason } : { applies: true }
   }
   return out

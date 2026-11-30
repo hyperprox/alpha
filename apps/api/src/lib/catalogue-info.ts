@@ -259,7 +259,7 @@ export const INFO_SOURCE: Record<string, Source> = {
     website: 'https://jellyfin.org', docs: 'https://jellyfin.org/docs/',
     source: 'https://github.com/jellyfin/jellyfin',
     license: ['GPL-2.0-only', 'https://github.com/jellyfin/jellyfin/blob/master/LICENSE'],
-    plugin: null, updates: COMPOSE_UPDATE,
+    plugin: "jellyfin", updates: COMPOSE_UPDATE,
     sets: ['Runs the official image from /opt/app, with your media folders mounted under /media (read-only where you choose).',
       'Gives Jellyfin access to those folders by a group map, never by changing any user, and marks the mount shared only when the folder exists on every node.',
       'Finishes its first-run setup with a generated administrator (the password is in the vault), then creates one library per folder: Movies, TV, Music, Photos or Other, and starts the first scan.',

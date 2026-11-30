@@ -44,7 +44,7 @@ function fakePve(cfg: Record<string, any>, jobs: any[] = []) {
   return { pve, state }
 }
 
-const lxcCfg = { net0: 'name=eth0,bridge=vmbr0,ip=192.168.2.150/24,gw=192.168.2.1', rootfs: 'titan-nvme:vm-150-disk-0,size=8G' }
+const lxcCfg = { net0: 'name=eth0,bridge=vmbr0,ip=192.0.2.150/24,gw=192.0.2.1', rootfs: 'pool-a:vm-150-disk-0,size=8G' }
 
 test('applicability: a point that does not apply always says why, and only the rules the table names are skipped', () => {
   for (const r of CATALOGUE) {
@@ -62,7 +62,7 @@ test('applicability: a point that does not apply always says why, and only the r
 test('backup mode: a container with a bind mount is paused, a machine with a device is stopped, the rest are snapshots', () => {
   assert.equal(modeFor('lxc', lxcCfg).mode, 'snapshot')
   assert.equal(modeFor('lxc', { ...lxcCfg, mp0: '/mnt/media,mp=/media' }).mode, 'suspend')
-  assert.equal(modeFor('lxc', { ...lxcCfg, mp0: 'titan-nvme:vm-150-disk-1,mp=/data,size=4G' }).mode, 'snapshot', 'a storage volume is not a bind mount')
+  assert.equal(modeFor('lxc', { ...lxcCfg, mp0: 'pool-a:vm-150-disk-1,mp=/data,size=4G' }).mode, 'snapshot', 'a storage volume is not a bind mount')
   assert.equal(modeFor('qemu', { scsi0: 'x' }).mode, 'snapshot')
   assert.equal(modeFor('qemu', { hostpci0: '0000:01:00' }).mode, 'stop')
   assert.equal(modeFor('qemu', { usb0: 'host=1' }).mode, 'stop')
@@ -111,7 +111,7 @@ test('backup: an "all guests" job is never edited, and a guest leaves only the j
 
 // ── Checks ──────────────────────────────────────────────────────────────────
 
-const g: GuestRef = { vmid: 150, node: 'n1', type: 'lxc', ip: '192.168.2.150', hostname: 'app' }
+const g: GuestRef = { vmid: 150, node: 'n1', type: 'lxc', ip: '192.0.2.150', hostname: 'app' }
 function deps(over: Partial<StandardDeps> = {}, cfg: Record<string, any> = lxcCfg, jobs: any[] = []): StandardDeps & { state: ReturnType<typeof fakePve>['state'] } {
   const f = fakePve(cfg, jobs)
   return {
@@ -144,10 +144,22 @@ test('check: everything in place reads ok; an unreadable thing is unknown, never
   assert.equal(by(await checkStandard(findRecipe('grafana')!, g, boom)).monitoring.state, 'unknown')
 })
 
+test('check: the accelerator is optional, none by default, and a device in the config is seen; it is never counted against an app', async () => {
+  const none = await checkStandard(findRecipe('jellyfin')!, g, deps())
+  const a = by(none).accelerator
+  assert.equal(a.state, 'missing'); assert.equal(a.optional, true); assert.equal(a.fix?.kind, 'link')
+  assert.match(a.detail, /default/)
+  assert.equal(summarise(none).applies, summarise(none.filter(r => r.id !== 'accelerator')).applies, 'not counted')
+  const withGpu = by(await checkStandard(findRecipe('jellyfin')!, g, deps({}, { ...lxcCfg, dev0: '/dev/dri/renderD128,gid=104' })))
+  assert.equal(withGpu.accelerator.state, 'ok')
+  assert.equal(by(await checkStandard(findRecipe('grafana')!, g, deps())).accelerator.state, 'na')
+  assert.equal(by(await checkStandard(findRecipe('ollama')!, g, deps())).accelerator.state, 'missing')
+})
+
 test('check: a media app needs a mounted library; a plug-in that exists is checked', async () => {
   const bare = by(await checkStandard(findRecipe('jellyfin')!, g, deps()))
   assert.equal(bare.media.state, 'missing'); assert.equal(bare.media.fix?.kind, 'link')
-  assert.equal(bare.plugin.state, 'na', 'Jellyfin has no plug-in yet')
+  assert.equal(bare.plugin.state, 'missing', 'Jellyfin has a plug-in')
   const withMount = by(await checkStandard(findRecipe('jellyfin')!, g, deps({}, { ...lxcCfg, mp0: '/mnt/media/movies,mp=/media/movies' })))
   assert.equal(withMount.media.state, 'ok'); assert.match(withMount.media.detail, /\/media\/movies/)
   assert.deepEqual(libraryMounts({ mp0: '/a,mp=/x', mp1: 'vol:disk,mp=/y', rootfs: 'z' }), ['/x'])
@@ -193,7 +205,7 @@ test('fix: audited before it writes, applied, then read back with the same check
   assert.equal(d.state.jobs.length, 1)
   const m = await fixPoint('monitoring', g, findRecipe('grafana')!, d)
   assert.match(m, /checked every minute/)
-  assert.deepEqual((await readChecks()).map(c => c.url), ['http://192.168.2.150:3000/api/health'])
+  assert.deepEqual((await readChecks()).map(c => c.url), ['http://192.0.2.150:3000/api/health'])
   await fixPoint('updates', g, findRecipe('grafana')!, d)
   assert.ok(d.log.includes('policy'))
 })
@@ -233,7 +245,7 @@ test('fix: the address needs a zone and a proxy, and goes through the publish co
 test('plan: every point is listed with what the install does; switching a step off makes it "later"', () => {
   const on = planStandard(findRecipe('grafana')!, { publish: true, mediaFolders: false }, DEFAULT_CHOICES)
   assert.deepEqual(on.map(i => i.id), [...POINTS])
-  assert.deepEqual(on.map(i => i.state), ['will', 'will', 'will', 'will', 'will', 'na', 'na'])
+  assert.deepEqual(on.map(i => i.state), ['will', 'will', 'will', 'will', 'will', 'na', 'na', 'na'])
   const off = planStandard(findRecipe('grafana')!, { publish: false, mediaFolders: false }, { ...DEFAULT_CHOICES, backup: false })
   assert.equal(off.find(i => i.id === 'address')!.state, 'later'); assert.equal(off.find(i => i.id === 'backup')!.state, 'later')
   const nc = planStandard(findRecipe('nextcloud')!, { publish: false, mediaFolders: false }, DEFAULT_CHOICES)
@@ -301,7 +313,7 @@ test('monitoring: the rule file is written only when missing, and Prometheus is 
 })
 
 test('guest address: a fixed address is read from the config, DHCP is not', () => {
-  assert.equal(ipFromConfig('lxc', lxcCfg), '192.168.2.150')
+  assert.equal(ipFromConfig('lxc', lxcCfg), '192.0.2.150')
   assert.equal(ipFromConfig('lxc', { net0: 'name=eth0,bridge=vmbr0,ip=dhcp' }), null)
   assert.equal(ipFromConfig('qemu', { ipconfig0: 'ip=10.0.0.5/24,gw=10.0.0.1' }), '10.0.0.5')
   assert.equal(ipFromConfig('qemu', {}), null)

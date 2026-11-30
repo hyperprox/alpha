@@ -84,6 +84,8 @@ if something changed since the preview, and is read back afterwards.
   and each guest's disks.
 - **NAS rows** on Command center panels: Proxmox NFS and CIFS storages, plus network mounts Proxmox does not
   list (read through node_exporter), grouped per NAS server with shared volumes counted once.
+- **Space tab** (`lib/space`): explains where storage space went: release progress, recycle bins, limits, a projection and
+  recent activity, with snapshots counted per disk image.
 - **Ceph safety in Updates**: before restarting an OSD or rebooting a node, HyperProx asks Ceph whether it
   is safe to stop and checks every pool's copies. A step that would take data offline (for example a pool
   with one copy on that node) is skipped and says what would have gone offline. OSDs restart one at a time
@@ -107,9 +109,9 @@ if something changed since the preview, and is read back afterwards.
 
 ### Apps & Plug-ins
 
-- **Catalogue** (`lib/catalogue.ts`): thirty recipes: 27 apps on the Catalogue page (reverse proxies Nginx Proxy Manager, NGINX, Caddy, Envoy
-  and HAProxy; Ollama, Tautulli, Proxmox Backup Server, Arr Stack, Nextcloud, Jellyfin, Vaultwarden, Gitea,
-  Uptime Kuma, Homepage, Grafana, Plex, Unmanic and its worker, Tdarr and its node, Pi-hole, AdGuard Home,
+- **Catalogue** (`lib/catalogue.ts`): 36 recipes: 33 apps on the Catalogue page (reverse proxies Nginx Proxy Manager,
+  NGINX, Caddy, Envoy and HAProxy; Ollama, Tautulli, Proxmox Backup Server, Arr Stack, Nextcloud, Jellyfin, Vaultwarden, Gitea,
+  Uptime Kuma, Homepage, Grafana, Immich, Open WebUI, Home Assistant, LLDAP, Authelia, Authentik, Plex, Unmanic and its worker, Tdarr and its node, Pi-hole, AdGuard Home,
   3proxy, a package cache, K3s and a K3s agent), and three website recipes (Static site, WordPress, Ghost)
   used by the Websites section. A wizard picks resources,
   recommends a node from live capacity, sets ID, hostname and address, and shows the exact plan. A failed
@@ -147,7 +149,7 @@ if something changed since the preview, and is read back afterwards.
   site-metrics module: until it is added the assistant says they are not collected. Providers: Anthropic,
   OpenAI-compatible, Ollama. The **AI operator** adds a ladder (a local model first, then Haiku, Sonnet and Opus) with a
   monthly spend cap, a side panel on every page, a handbook of playbooks and read-only live readings of the cluster, Arr Stack, Unmanic, Plex and Live TV.
-- **Plug-ins** (`apps/api/src/plugins`): twenty-three: Arr Stack, Home Assistant, Plex, Unmanic, MikroTik, ASUS routers,
+- **Plug-ins** (`apps/api/src/plugins`): among them: Arr Stack, Jellyfin, LLDAP, Authelia, Authentik, Home Assistant, Plex, Unmanic, MikroTik, ASUS routers,
   MeshCentral, QNAP, Proxmox Backup Server, Nextcloud, Homepage, HAProxy, NGINX, Caddy, Envoy, Pi-hole,
   AdGuard Home, 3proxy, K3s, a package cache, Immich, Open WebUI and Ollama. Each has a visual page that follows the theme, with the old tables
   under **Details**. Plug-ins never read a credential: HyperProx makes their HTTP calls. **Scan for
@@ -156,6 +158,13 @@ if something changed since the preview, and is read back afterwards.
   qBittorrent ticked to start; SABnzbd, Bazarr, Lidarr, Seerr and FlareSolverr optional; qBittorrent can go
   through a VPN with Gluetun). One user and group and a `/data` layout that allows hardlinks, every app wired to
   the others at install, and every login kept in the vault.
+- **Jellyfin**: the recipe ends with working libraries (the Media folders step mounts the folders you pick and creates a
+  library for each, with a generated administrator kept in the vault), and a Jellyfin plug-in shows what is playing and the
+  library. In progress: hardware transcoding through a shared graphics card.
+- **Arr Stack Remove options**: **Remove…** on every queue item with three plain choices: get a new copy, stop looking, or just
+  remove the download.
+- **Arr Stack VPN switcher**: pick a server by measured latency, or switch provider, with an automatic put-back if the new
+  one does not work.
 - **Plex** (2026-11-12): works from Plex alone, with Tautulli optional. **Sign in with Plex** uses a PIN code
   and stores only the server's own token in the vault. The page updates live, and covers come through a
   signed-in image proxy so the token never reaches the browser. **Clear-out** lists what nobody watches, with
@@ -213,6 +222,9 @@ if something changed since the preview, and is read back afterwards.
   is bundled, and Tunarr is listed when it runs in Docker. Every node, package, guest, compose project and app
   is a row you can tick or update on its own, and a node that holds or pins its kernel never gets a kernel or
   `dist-upgrade` that way.
+- **App updates for more apps** (`lib/app-updates`): Plex, Jellyfin, Nextcloud, Ollama, Immich, Open WebUI, Unmanic and the Arr
+  Stack join MeshCentral. Each plug-in has an **Updates** card, every update shows its changelog, an app in the Catalogue
+  drawer has a one-click **Update to <version>**, and **Update all** takes them one at a time.
 - **Install updates automatically** (every morning at 08:00) and **Automatic reboots** in a window you choose
   (both off until you turn them on), with Ceph and HA gates before any reboot.
 - **HyperProx updates itself** from Updates → HyperProx, with a rollback if the install fails.
@@ -223,6 +235,13 @@ if something changed since the preview, and is read back afterwards.
 
 - A built-in Vaultwarden is the only sign-in: email, master password and two-factor code. The API does not
   start without it.
+- **Single sign-on**: OIDC and LDAP sign-in with groups mapped to roles, never unlocking the vault, with LLDAP, Authelia and
+  Authentik plug-ins and Catalogue recipes ([docs/features/sso.md](docs/features/sso.md)).
+- **Security review**: an in-house review of the API, the vault gate and the installer, with its findings fixed (guest
+  creation and snapshot discard and rollback confirmed on the page, the plan runner closed to API tokens, dependency updates).
+- **Continuous integration**: a GitLab pipeline runs type checks, the API, web app and setup tests and the build on every
+  push, with a nightly fresh-install job (`.gitlab-ci.yml`).
+- **The installer does the first chores**: on a fresh install the node login and the node host keys are set up automatically.
 - Locked after a reboot, auto-lock after idle time, secrets in memory only, and a small keyholder so a
   deploy does not lock you out.
 - Four roles from the vault's organization: owner, admin, operator, viewer.
@@ -343,35 +362,42 @@ SSH cannot reach (see Next).
 The test for this list: **an operator can run a normal week without opening the Proxmox web UI or an SSH
 session.** Today consoles, templates, Ceph maintenance and backups still send you there. In rough order:
 
-1. **The six-point standard for every catalogue install.** An app is not installed until it has:
-   an address, a proxy host and a certificate; its login in the vault; a backup; monitoring with alerts; a
-   place under the update policy; and a plug-in panel. The catalogue checks each point and says which are
-   missing. Today the catalogue makes the container, installs the app, checks that it answers, and fills in
-   the HyperProx setting that was waiting for it; for websites (New website) it also makes the address,
-   proxy host and certificate, keeps generated logins in the vault, and gives the site monitoring with alerts
-   (its Metrics tab). The Arr Stack recipe also wires its apps together and keeps their logins in the vault, and the
-   Proxmox Backup Server recipe pins its certificate and hands the plug-in a read-only token. Backups, the update policy and a plug-in panel are not automatic for any recipe yet, and
-   monitoring with alerts is not automatic for the other recipes. Ghost is built as a website kind.
+1. **The seven-point standard for every catalogue install.** An app is not installed until it has:
+   1. a web address, a proxy host and a certificate;
+   2. its login in the vault;
+   3. a backup (added to a backup job, or a new one, in the mode that suits the guest);
+   4. monitoring with alerts;
+   5. a place under the update policy;
+   6. a plug-in panel, connected automatically where a plug-in exists;
+   7. for media apps, a connection to your media library.
+
+   **Built** (`lib/catalogue-standard`): the install review lists the seven points with what the install will do
+   about each; the backup, monitoring, update-policy and plug-in steps run as steps of the install and each can be
+   switched off in the review; and an installed app's Catalogue drawer shows each point as holding or missing with a
+   **Set this up** button, so apps installed earlier can be brought up to the standard. Monitoring is a one-minute check
+   of the app with the `CatalogueAppDown` alert. A point that cannot apply to a recipe says why (a proxy has no page to put
+   behind a proxy). An optional eighth line, **Accelerator**, shows whether a graphics device is attached to an app that can
+   use one; it is never counted against an app.
+
+   **Not built yet:** the address is a choice made in the install (it needs your domain), so it is never automatic;
+   the first account of Nextcloud, Gitea, Uptime Kuma and Tautulli is made by you, so it reaches the vault only when you save
+   it there; the media-folder step is wired into Jellyfin only, not yet Plex, the Arr Stack, Immich, Unmanic or Tdarr; and
+   the GPU picker (list every graphics device per node, attach it, configure the app) is not built.
+   The per-recipe table is in the audit report kept with the project notes.
 2. **Beta release v0.9.0 and the repository rename**: the first numbered release, with checksum-verified builds
-   (see Versioned releases below), and the project moving to its permanent name.
-3. **The installer does the chores**: key and certificate confirmation, logins, folders and monitoring set up
-   automatically during setup, so there is no checklist afterwards.
-4. **MeshCentral remote desktop**: a catalogue recipe that installs MeshCentral, an adopt flow for an
+   (see Versioned releases below, item 9), and the project moving to its permanent name.
+3. **MeshCentral remote desktop**: a catalogue recipe that installs MeshCentral, an adopt flow for an
    existing install, and its devices and remote desktop on the plug-in page.
-5. **Arr Stack Remove options**: **Remove…** on every queue item (a new copy, stop looking, or just the download),
-   built and reviewed on a branch, not yet on `main`.
-6. **App updates for more apps**: today MeshCentral and Tunarr are listed in Updates; more plug-in apps should be
-   updatable one at a time.
-7. **More plug-ins, requested by users**: UniFi, TrueNAS, Frigate, Zigbee2MQTT, OPNsense and pfSense, a Docker
-   host, a UPS plug-in (NUT and apcupsd), and Jellyfin and Uptime Kuma pages (both install from the Catalogue today but have no plug-in;
-   Immich has one).
-8. **Automatic restore tests for the Proxmox Backup Server plug-in.** The plug-in itself is built (datastore
+4. **More plug-ins, requested by users**: UniFi, TrueNAS, Frigate, Zigbee2MQTT, OPNsense and pfSense, a Docker
+   host, a UPS plug-in (NUT and apcupsd), and an Uptime Kuma page (it installs from the Catalogue today but has no
+   plug-in; Jellyfin and Immich have one).
+5. **Automatic restore tests for the Proxmox Backup Server plug-in.** The plug-in itself is built (datastore
    use, job history, stale guests, verify and opt-in cleanup). What is missing is the proof: restore a recent
    backup to a throwaway guest on a schedule, check it starts and holds data, then remove it. A backup nobody
    has restored is not known to work.
-9. **Catalogue packs**: one install for a set of apps that belong together, each meeting the six-point
+6. **Catalogue packs**: one install for a set of apps that belong together, each meeting the seven-point
    standard. Planned packs: family server, network, media automation (the Arr Stack recipe is the first piece of it), and home security with Frigate.
-10. **Consoles: when SSH cannot reach.** The Deck reaches every guest over SSH, which is the path that is
+7. **Consoles: when SSH cannot reach.** The Deck reaches every guest over SSH, which is the path that is
    missing when you need a console most: a Windows VM, an appliance with no shell, a guest whose network is
    broken, a VM stuck at boot.
    - noVNC as a Deck pane type, beside SSH panes, with the same tabs, splits and layouts. Proxmox provides
@@ -382,12 +408,12 @@ session.** Today consoles, templates, Ceph maintenance and backups still send yo
      still gets a shell.
    - Offered automatically when an SSH pane cannot connect.
    - Send Ctrl-Alt-Del, paste as typed keystrokes, scale to pane, fullscreen.
-11. **Ceph operations**: the unbuilt part of "Ceph: measurement, not just status" above.
-12. **Versioned releases**: checksum-verified builds instead of installing whatever `main` is. ~~Self-update~~
+8. **Ceph operations**: the unbuilt part of "Ceph: measurement, not just status" above.
+9. **Versioned releases**: checksum-verified builds instead of installing whatever `main` is. ~~Self-update~~
    is done: Updates → HyperProx checks for a newer version and installs it from the app (see "Updating
    HyperProx" in the README). The design is in [docs/superpowers/specs/2026-10-06-installer-design.md](docs/superpowers/specs/2026-10-06-installer-design.md).
-13. **Retake the screenshots**: the live demo at demo.hyperprox.dev is built; the dashboard pictures in the README still show the layout from before the 2026-11-12 condense.
-14. **More integrations**:
+10. **Retake the screenshots**: the live demo at demo.hyperprox.dev is built; the dashboard pictures in the README still show the layout from before the 2026-11-12 condense.
+11. **More integrations**:
     - DNS providers beyond GoDaddy and Cloudflare: Namecheap, Route 53, Porkbun, with a provider chosen per
       domain.
     - Email notifications.
@@ -415,6 +441,8 @@ Ideas, not plans. None of these has code today.
 - **XCP-ng**: manage Xen pools and VMs beside Proxmox.
 - **Bare metal**: a Proxmox installer with HyperProx included, post-install bootstrap, adding nodes from the
   dashboard, and a major-version upgrade wizard.
+- **OpenCode and Hermes Agent** as Catalogue recipes: coding and AI agents that run in their own container, with their model
+  endpoint pointed at an Ollama the cluster already runs.
 - **Security scanning**: known CVEs across nodes and guests, and guided Proxmox host hardening.
 
 ---

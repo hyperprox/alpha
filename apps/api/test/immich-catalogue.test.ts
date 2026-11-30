@@ -455,7 +455,7 @@ test("wizard: a public name is allowed for Immich, and its proxy host gets no up
   assert.equal(hosts[0].websockets, true); assert.equal(hosts[0].forwardPort, 2283)
   assert.equal(job.url, "https://photos.example.test")
   // Another app is still not published by the wizard.
-  const k = await previewInstall({ ...INPUT({ ip: "192.0.2.61/24", vmid: 911 }), recipeId: "uptime-kuma", publish: { zone: "example.test", name: "kuma", instanceId: "p1" } } as any, OWNER, { ...w.d, publish })
+  const k = await previewInstall({ ...INPUT({ ip: "192.0.2.61/24", vmid: 911 }), recipeId: "tautulli", publish: { zone: "example.test", name: "kuma", instanceId: "p1" } } as any, OWNER, { ...w.d, publish })
   assert.match(k.errors.join(" "), /only websites are/)
 })
 

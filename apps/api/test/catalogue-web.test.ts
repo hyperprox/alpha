@@ -345,7 +345,7 @@ test("wizard: a website preview holds the options and the exact publish plan, an
 test("wizard: a non-website cannot be published, and a record made between preview and apply refuses the apply", async () => {
   const f = new FakePve(), p = publishDeps()
   const d = deps(f, { publish: p.d })
-  const k = await previewInstall(INPUT({ publish: { zone: "example.com", name: "kuma", instanceId: "npm-1" } } as any), "a@example.com", d)
+  const k = await previewInstall(INPUT({ recipeId: "tautulli", publish: { zone: "example.com", name: "kuma", instanceId: "npm-1" } } as any), "a@example.com", d)
   assert.match(k.errors.join(), /only websites are/)
   const r = await previewInstall(WP_INPUT(), "a@example.com", d)
   p.dns.records["example.com"].push({ type: "A", name: "blog", data: "198.51.100.5" })

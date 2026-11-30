@@ -8,7 +8,7 @@
 
 import type { CatalogueRecipe } from '../catalogue'
 import { isBackedUp, modeFor, type PveLike } from './backup'
-import { applicability, POINT_LABEL, POINTS, type FixOffer, type PointId, type PointResult } from './points'
+import { applicability, GPU_USE, OPTIONAL_POINTS, POINT_LABEL, POINTS, type FixOffer, type PointId, type PointResult } from './points'
 
 export interface GuestRef { vmid: number; node: string; type: 'lxc' | 'qemu'; ip: string | null; hostname?: string }
 
@@ -28,10 +28,20 @@ export interface StandardDeps {
 const ok = (id: PointId, detail: string): PointResult => ({ id, label: POINT_LABEL[id], state: 'ok', detail })
 const na = (id: PointId, detail: string): PointResult => ({ id, label: POINT_LABEL[id], state: 'na', detail })
 const unknown = (id: PointId, detail: string): PointResult => ({ id, label: POINT_LABEL[id], state: 'unknown', detail })
-const missing = (id: PointId, detail: string, fix?: FixOffer): PointResult => ({ id, label: POINT_LABEL[id], state: 'missing', detail, ...(fix ? { fix } : {}) })
+const missing = (id: PointId, detail: string, fix?: FixOffer): PointResult => ({ id, label: POINT_LABEL[id], state: 'missing', detail, ...(fix ? { fix } : {}), ...(OPTIONAL_POINTS.has(id) ? { optional: true } : {}) })
 const ACTION: FixOffer = { label: 'Set this up', kind: 'action' }
 
 export const pluginOf = (recipe: CatalogueRecipe): string | null => recipe.info?.plugin ?? null
+
+/** The graphics or accelerator devices a guest's config passes through (a container's /dev/dri and /dev/nvidia lines, a VM's PCI devices). */
+export function acceleratorDevices(cfg: Record<string, any>): string[] {
+  const out: string[] = []
+  for (const [k, v] of Object.entries(cfg)) {
+    if (/^dev\d+$/.test(k) && typeof v === 'string' && /\/dev\/(dri|nvidia|kfd)/.test(v)) out.push(v.split(',')[0])
+    else if (/^hostpci\d+$/.test(k)) out.push(String(v).split(',')[0])
+  }
+  return out
+}
 
 /** A container's bind mounts that look like a library (anything that is a host path, not a storage volume). */
 export function libraryMounts(cfg: Record<string, any>): string[] {
@@ -93,6 +103,14 @@ export async function checkStandard(recipe: CatalogueRecipe, g: GuestRef, d: Sta
           else out.push(missing(id, `The ${plugin} plug-in exists but is not connected to this guest.`, ACTION))
           break
         }
+        case 'accelerator': {
+          if (!cfg) { out.push(unknown(id, 'The guest\'s config could not be read.')); break }
+          const dev = acceleratorDevices(cfg)
+          const use = (GPU_USE[recipe.id] ?? []).join(' and ')
+          out.push(dev.length ? ok(id, `A graphics device is attached (${dev.join(', ')}) for ${use}.`)
+            : missing(id, `None attached, which is the default. It could use one for ${use}; adding one shares that card with every other guest using it.`, { label: 'Set this up', kind: 'link', href: '/infrastructure' }))
+          break
+        }
         case 'media': {
           if (!cfg) { out.push(unknown(id, 'The guest\'s config could not be read.')); break }
           const m = libraryMounts(cfg)
@@ -108,6 +126,6 @@ export async function checkStandard(recipe: CatalogueRecipe, g: GuestRef, d: Sta
 
 /** The one-line count for a list: how many points hold of those that apply. */
 export function summarise(rows: PointResult[]): { ok: number; applies: number; missing: number; unknown: number } {
-  const applies = rows.filter(r => r.state !== 'na')
+  const applies = rows.filter(r => r.state !== 'na' && !r.optional && !OPTIONAL_POINTS.has(r.id))
   return { ok: applies.filter(r => r.state === 'ok').length, applies: applies.length, missing: applies.filter(r => r.state === 'missing').length, unknown: applies.filter(r => r.state === 'unknown').length }
 }

@@ -19,7 +19,7 @@ import { PublishBlock, type PublishChoice } from './PublishBlock'
 
 export type PointState = 'ok' | 'missing' | 'na' | 'unknown'
 export interface StdFix { label: 'Set this up'; kind: 'action' | 'link'; href?: string; needs?: 'name' }
-export interface StdPoint { id: string; label: string; state: PointState; detail: string; fix?: StdFix }
+export interface StdPoint { id: string; label: string; state: PointState; detail: string; fix?: StdFix; optional?: boolean }
 export type PlanState = 'will' | 'later' | 'na'
 export interface StdPlanItem { id: string; label: string; state: PlanState; detail: string }
 export type StdChoices = { backup: boolean; monitoring: boolean; updates: boolean; plugin: boolean }
@@ -35,8 +35,8 @@ const MARK: Record<PointState, { text: string; colour: string }> = {
 }
 
 /** "5 of 7" from a list of points: the ones that apply, and how many of them hold. */
-export function countOf(points: Array<{ state: PointState }>): { ok: number; applies: number } {
-  const applies = points.filter(p => p.state !== 'na')
+export function countOf(points: Array<{ state: PointState; optional?: boolean }>): { ok: number; applies: number } {
+  const applies = points.filter(p => p.state !== 'na' && !p.optional)
   return { ok: applies.filter(p => p.state === 'ok').length, applies: applies.length }
 }
 
@@ -52,7 +52,7 @@ export function StandardList({ points, busy, onFix }: { points: StdPoint[]; busy
       <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
         {points.map(p => (
           <li key={p.id} style={row}>
-            <span className="font-mono" style={{ fontSize: 12, color: MARK[p.state].colour }} aria-label={p.state === 'ok' ? 'holds' : p.state === 'na' ? 'not applicable' : p.state}>{MARK[p.state].text}</span>
+            <span className="font-mono" style={{ fontSize: 12, color: MARK[p.state].colour }} aria-label={p.state === 'ok' ? 'holds' : p.state === 'na' ? 'not applicable' : p.state}>{p.state === 'missing' && p.optional ? 'Optional' : MARK[p.state].text}</span>
             <span>
               <span style={{ fontSize: 13, color: 'var(--text-bright)' }}>{p.label}</span>
               <span style={{ display: 'block', fontSize: 12, lineHeight: 1.5, color: 'var(--text-dim)', overflowWrap: 'anywhere' }}>{p.detail}</span>
@@ -69,8 +69,8 @@ export function StandardList({ points, busy, onFix }: { points: StdPoint[]; busy
 
 /** The install review: what the install does about each point; the optional steps have a switch. */
 export function PlanStandard({ items, choices, onChoices, disabled }: { items: StdPlanItem[]; choices: StdChoices; onChoices: (c: StdChoices) => void; disabled?: boolean }) {
-  const will = items.filter(i => i.state === 'will').length
-  const applies = items.filter(i => i.state !== 'na').length
+  const will = items.filter(i => i.state === 'will' && i.id !== 'accelerator').length
+  const applies = items.filter(i => i.state !== 'na' && i.id !== 'accelerator').length
   const word: Record<PlanState, string> = { will: '✓ Will be set up', later: 'Later', na: 'N/A' }
   return (
     <section aria-label="Catalogue standard for this install" style={{ margin: '0 0 8px' }}>
