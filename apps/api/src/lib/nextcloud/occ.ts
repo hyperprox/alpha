@@ -94,6 +94,8 @@ export const OCC = {
   'auth-tokens':       { writes: false, args: (p: { uid: string }) => ['user:auth-tokens:list', '--output=json', '--', uid(p.uid)] },
   'user-locale':       { writes: false, args: (p: { uid: string }) => ['user:setting', '--', uid(p.uid), 'core', 'locale'] },
   'config-get':        { writes: false, args: (p: { key: ReadKey }) => ['config:system:get', '--', readKey(p.key)] },
+  /** One address per line; exits non-zero when the key is not set yet. */
+  'get-trusted-proxies': { writes: false, args: () => ['config:system:get', '--', 'trusted_proxies'] },
   'bg-mode':           { writes: false, args: () => ['config:app:get', '--', 'core', 'backgroundjobs_mode'] },
   'bg-lastcron':       { writes: false, args: () => ['config:app:get', '--', 'core', 'lastcron'] },
   'push-endpoint':     { writes: false, args: () => ['config:app:get', '--', 'notify_push', 'base_endpoint'] },
@@ -101,6 +103,10 @@ export const OCC = {
   'set-maintenance-window': { writes: true, args: (p: { hour: number }) => ['config:system:set', '--type=integer', `--value=${intIn(p.hour, 0, 23, 'The hour')}`, '--', 'maintenance_window_start'] },
   'set-phone-region':  { writes: true, args: (p: { region: string }) => ['config:system:set', `--value=${region(p.region)}`, '--', 'default_phone_region'] },
   'set-server-id':     { writes: true, args: (p: { id: number }) => ['config:system:set', '--type=integer', `--value=${intIn(p.id, 0, 1023, 'The server id')}`, '--', 'serverid'] },
+  /** Sets Nextcloud's own background-jobs mode to Cron (the runner that calls cron.php has to exist already). */
+  'set-cron-mode':     { writes: true, args: () => ['background:cron'] },
+  /** Adds one address at the next free index of trusted_proxies, so what is already trusted is never overwritten. */
+  'add-trusted-proxy': { writes: true, args: (p: { index: number; address: string }) => ['config:system:set', `--value=${proxyAddr(p.address)}`, '--', 'trusted_proxies', String(intIn(p.index, 0, 49, 'The list position'))] },
   'add-indices':       { writes: true, args: () => ['db:add-missing-indices'] },
   'add-columns':       { writes: true, args: () => ['db:add-missing-columns'] },
   'add-primary-keys':  { writes: true, args: () => ['db:add-missing-primary-keys'] },
@@ -145,6 +151,19 @@ function intIn(v: unknown, lo: number, hi: number, what: string): number {
   const n = typeof v === 'number' ? v : Number(v)
   if (!Number.isInteger(n) || n < lo || n > hi) throw new OccRefusal(`${what} must be a whole number from ${lo} to ${hi}.`)
   return n
+}
+/** An IPv4 address or IPv4/IPv6 network (a proxy's address, never a name or a wildcard). */
+export function proxyAddr(v: unknown): string {
+  const t = typeof v === 'string' ? v.trim() : ''
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(t)
+  if (v4) {
+    if ([v4[1], v4[2], v4[3], v4[4]].some(x => Number(x) > 255) || (v4[5] !== undefined && Number(v4[5]) > 32)) throw new OccRefusal('That is not a valid proxy address.')
+    if (v4[5] !== undefined && Number(v4[5]) < 8) throw new OccRefusal('A network that wide would trust almost everything; use the proxy\'s own address or a smaller network.')
+    if (t === '0.0.0.0' || t.startsWith('0.')) throw new OccRefusal('That is not a valid proxy address.')
+    return t
+  }
+  if (/^[0-9a-fA-F:]{2,39}(?:\/\d{1,3})?$/.test(t) && t.includes(':') && (!t.includes('/') || Number(t.split('/')[1]) >= 16 && Number(t.split('/')[1]) <= 128)) return t
+  throw new OccRefusal('Enter the proxy\'s address, such as 192.168.1.10 (or a network such as 192.168.1.0/24).')
 }
 function region(v: unknown): string {
   if (typeof v !== 'string' || !REGION_RE.test(v) || !REGIONS.includes(v)) throw new OccRefusal('Pick a country from the list (an ISO 3166-1 code such as CA).')

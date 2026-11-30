@@ -13,11 +13,13 @@
 //  tab is visible. No address or key of Seerr, Radarr, Sonarr or the media server is ever on this page.
 // =============================================================================
 
+import { PluginSettingsLink } from '@/components/plugins/PluginSettingsLink'
 import { useCallback, useEffect, useState } from 'react'
 import { apiJson, atLeast } from '@/lib/api'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { useSession } from '@/lib/session'
 import { Panel, Pill, styles as s } from '@/components/visual/kit'
+import { BusyNote } from '@/components/vault/ui'
 import c from './requests.module.css'
 import {
   ACT_LABEL, FIELDS, FIELD_WORD, GROUP_ORDER, GROUP_WORD, ago, confirmText, firstGroup, fixSentence, fixTarget, kindWord, needsChoice, posterPath, reconnectLabel, rowsIn,
@@ -179,11 +181,11 @@ export function ArrRequests() {
     void load(); void loadHealth()
   }
 
-  if (!l && !err) return null
+  if (!l && !err) return <Panel title="Requests" sub="SEERR (FORMERLY JELLYSEERR AND OVERSEERR)"><BusyNote>Reading Seerr’s requests…</BusyNote></Panel>
   if (l && !l.configured) {
     return (
       <Panel title="Requests" sub="SEERR (FORMERLY JELLYSEERR AND OVERSEERR)">
-        <p className={c.note}>Seerr is not connected here yet. Add its address and API key in the Arr Stack settings and the requests appear on this tab.</p>
+        <p className={c.note}>Seerr is not connected here yet. Add its address and API key in <PluginSettingsLink id="arrstack">the Arr Stack settings</PluginSettingsLink> and the requests appear on this tab.</p>
       </Panel>
     )
   }

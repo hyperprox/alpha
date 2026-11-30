@@ -13,10 +13,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { occArgs, occLine, occScript, occBatchScript, parseBatch, batch, OccRefusal, REGIONS, OCC } from '../src/lib/nextcloud/occ'
+import { proxyAddr, occArgs, occLine, occScript, occBatchScript, parseBatch, batch, OccRefusal, REGIONS, OCC } from '../src/lib/nextcloud/occ'
 import { parseDetect, DETECT_SCRIPT, DetectAmbiguous } from '../src/lib/nextcloud/detect'
 import { parseSetupChecks, parseUpdateCheck, parseStatus, parseActiveCalls, parseLog, parseExApps, parseUserReport, compareVersions, parseAuthTokens, parseUserList, parseEnforceState } from '../src/lib/nextcloud/parse'
-import { remedyFor, suggestWindow, suggestRegion, ACTIONS, type RemedyContext } from '../src/lib/nextcloud/checks'
+import { proxyFromDescription, remedyFor, suggestWindow, suggestRegion, ACTIONS, type RemedyContext } from '../src/lib/nextcloud/checks'
 import { NcInstanceStore, loginChangeProblem, type CredentialIO } from '../src/lib/nextcloud/instances'
 import { NextcloudService, cleanSmtp, type ServiceDeps, type LongJobRegistry } from '../src/lib/nextcloud/service'
 import { targetProblem, roomProblem, imageRepo, composeCmd, updateJobScript, launchScript, pollScript, parsePoll, rollbackWords, IMAGE_MARGIN, type UpdatePlan } from '../src/lib/nextcloud/update'
@@ -1002,4 +1002,24 @@ test('removed guest: forgetting an instance drops it and its saved logins, runs 
   assert.equal(g.calls.length, calls, 'nothing is run in a guest that no longer exists')
   assert.deepEqual(dismissed, [])
   assert.ok(s.audits.some(a => a.action === 'nextcloud.instance.forget_removed'))
+})
+
+test('trusted proxies: only a real address or a narrow network, added after what is already listed', () => {
+  assert.equal(proxyAddr(' 192.168.2.230 '), '192.168.2.230')
+  assert.equal(proxyAddr('10.0.0.0/24'), '10.0.0.0/24')
+  assert.equal(proxyAddr('fd00::1'), 'fd00::1')
+  for (const bad of ['', '*', 'proxy.example.com', '999.1.1.1', '0.0.0.0', '10.0.0.0/4', '1.2.3.4; rm -rf /', '-1.2.3.4', '10.0.0.1/33'])
+    assert.throws(() => proxyAddr(bad), OccRefusal, bad)
+  assert.deepEqual(occArgs('add-trusted-proxy', { index: 2, address: '192.168.2.230' }), ['config:system:set', '--value=192.168.2.230', '--', 'trusted_proxies', '2'])
+  assert.throws(() => occArgs('add-trusted-proxy', { index: -1, address: '1.2.3.4' }), OccRefusal)
+  assert.deepEqual(occArgs('get-trusted-proxies'), ['config:system:get', '--', 'trusted_proxies'])
+  assert.equal(OCC['add-trusted-proxy'].writes, true)
+  assert.equal(proxyFromDescription('Your remote address was identified as "192.168.2.230" and is throttled'), '192.168.2.230')
+  assert.equal(proxyFromDescription('identified as "127.0.0.1"'), null)
+  assert.equal(proxyFromDescription('The remote address could not be determined'), null)
+  const c = parseSetupChecks(CHECKS).find(x => x.id.endsWith('ForwardedForHeaders'))!
+  const web = remedyFor({ ...c, description: 'The reverse proxy header configuration is incorrect. Your remote address was identified as "192.168.2.230".' }, ctx({ fromCli: false })) as any
+  assert.equal(web.kind, 'fix'); assert.equal(web.action, 'trusted-proxies'); assert.equal(web.params.address, '192.168.2.230'); assert.equal(web.secure, false)
+  assert.equal(ACTIONS['background-cron'].secure, false)
+  assert.deepEqual(occArgs('set-cron-mode'), ['background:cron'])
 })

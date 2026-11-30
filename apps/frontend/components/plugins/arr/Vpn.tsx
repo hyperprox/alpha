@@ -70,9 +70,13 @@ export function VpnView({ v, canAct, onFix }: { v: VpnStatus; canAct: boolean; o
   )
 }
 
-export function ArrVpn() {
-  const { role } = useSession()
-  const canAct = atLeast(role, 'admin')
+export interface VpnState {
+  v: VpnStatus | null; err: string | null; fix: FixName | null; setFix: (f: FixName | null) => void
+  busy: boolean; result: VpnActResult | null; run: () => Promise<void>; reload: () => Promise<void>
+}
+
+/** The tunnel reading, read every 30 s while the tab is visible, and the confirmed fix flow. One reading serves the Needs tab, the badge and this panel. */
+export function useVpnStatus(enabled = true): VpnState {
   const [v, setV] = useState<VpnStatus | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [fix, setFix] = useState<FixName | null>(null)
@@ -85,10 +89,11 @@ export function ArrVpn() {
     setErr(null); setV(r.body.data)
   }, [])
   useEffect(() => {
+    if (!enabled) return
     void load()
     const t = setInterval(() => { if (!document.hidden) void load() }, 30_000)
     return () => clearInterval(t)
-  }, [load])
+  }, [load, enabled])
 
   const run = async () => {
     if (!fix) return
@@ -98,6 +103,47 @@ export function ArrVpn() {
     if (!r.ok || !r.body?.data) { setErr(r.error ?? 'The fix did not run.'); return }
     setResult(r.body.data); setV(r.body.data.status)
   }
+  return { v, err, fix, setFix, busy, result, run, reload: load }
+}
+
+/** How many VPN problems there are (0 when there is no VPN or it could not be read). */
+export function vpnProblemCount(v: VpnStatus | null): number {
+  return v?.present ? v.problems.length : 0
+}
+
+/** The VPN's problems with their confirmed fix buttons, for the Needs tab. Shows nothing when the VPN is fine. */
+export function VpnNeeds({ vpn, canAct }: { vpn: VpnState; canAct: boolean }) {
+  const { v, fix, setFix, busy, result, run } = vpn
+  if (!v?.present || (v.problems.length === 0 && !result)) return null
+  return (
+    <div aria-label="VPN problems">
+      {result && (
+        <div className={c.result} data-result={result.done ? 'queued' : 'removed-executable'} role="status">
+          <p>{result.summary}</p>{result.notes.map(n => <p key={n} className={c.note}>{n}</p>)}
+        </div>
+      )}
+      {fix && <ConfirmBox text={fixConfirm(fix, v)} yes={FIX_LABEL[fix]} busy={busy} onYes={() => void run()} onNo={() => setFix(null)} />}
+      {v.problems.length > 0 && (
+        <>
+          <ul className={b.problems} aria-label="VPN problems">
+            {v.problems.map(p => (
+              <li key={p.code} className={b.problem} data-code={p.code}>
+                <p>{p.text}</p>
+                {canAct && !fix && p.fix ? <div className={c.row}><button type="button" className={c.primary} onClick={() => setFix(p.fix!)}>{FIX_LABEL[p.fix]}</button></div>
+                  : !canAct ? <p className={c.note}>Ask an admin to fix this.</p> : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
+export function ArrVpn({ vpn }: { vpn: VpnState }) {
+  const { role } = useSession()
+  const canAct = atLeast(role, 'admin')
+  const { v, err, fix, setFix, busy, result, run, reload: load } = vpn
 
   // A stack without Gluetun shows nothing at all.
   if (!v && !err) return null

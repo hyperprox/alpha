@@ -320,11 +320,14 @@ function InstanceView({ i, onChanged, onReading }: { i: Instance; onChanged: () 
         </>
       )}
 
+      <details className={a.more}>
+        <summary style={{ cursor: 'pointer', minHeight: 40, display: 'flex', alignItems: 'center', fontWeight: 600, color: 'var(--text-soft)' }}>Locked down, settings and maintenance</summary>
+      <div className="mt-3 flex flex-col gap-4">
       <Panel title="Locked down" sub="what the install proved" actions={<button type="button" className={vs.btn} disabled={busy === 'selftest'} onClick={() => void act('selftest')}>{busy === 'selftest' ? 'Checking…' : 'Prove it now'}</button>}>
         {checks ? <SelfCheckList checks={checks} /> : <p className={a.quiet}>&quot;Prove it now&quot; runs the install&apos;s check again in the cache: it listens only on its LAN address, refuses networks that are not allowed, fetches a Debian index through itself, passes HTTPS through, and keeps its admin actions behind the password.</p>}
       </Panel>
 
-      <Panel title="Settings" sub="confirmed before saving">
+      <Panel title="Settings" sub="each change asks first">
         <div className={a.rows}>
           <label>
             <span style={LABEL}>Who may use it (networks)</span>
@@ -332,11 +335,11 @@ function InstanceView({ i, onChanged, onReading }: { i: Instance; onChanged: () 
           </label>
           {!netCheck.ok && nets && <p className="text-xs" style={{ color: 'var(--warn-2)' }}>{netCheck.problem}</p>}
           <div className={a.toolbar}>
-            <GhostButton type="button" disabled={!netCheck.ok || busy === 'settings' || netCheck.list.join(' ') === r?.allow.join(' ')} onClick={() => void save({ allow: netCheck.list }, 'Saved: only those networks may use the cache now.')}>Save networks</GhostButton>
+            <GhostButton type="button" disabled={!netCheck.ok || busy === 'settings' || netCheck.list.join(' ') === r?.allow.join(' ')} onClick={() => setConfirm({ title: 'Change who may use the cache', text: `Only ${netCheck.list.join(', ')} may use the package cache after this. Guests on any other network stop getting packages from it.`, label: 'Save networks', run: () => void save({ allow: netCheck.list }, 'Saved: only those networks may use the cache now.') })}>Save networks</GhostButton>
             <small>Private networks only, written as the network (10.0.5.0/24).</small>
           </div>
           <label className={a.check}>
-            <input type="checkbox" checked={!!r?.report} disabled={!r || busy === 'settings'} onChange={e => void save({ report: e.target.checked }, e.target.checked ? 'The admin page is on your network again.' : 'The admin page is off the network; only HyperProx\'s helper reaches it.')} />
+            <input type="checkbox" checked={!!r?.report} disabled={!r || busy === 'settings'} onChange={e => { const on = e.target.checked; setConfirm({ title: on ? 'Put the admin page on your network' : 'Take the admin page off the network', text: on ? 'apt-cacher-ng\'s statistics page becomes reachable from the networks allowed above. Its actions still need the password in the vault.' : 'The statistics page is no longer reachable from your network; only HyperProx\'s helper reaches it.', label: on ? 'Put it on' : 'Take it off', run: () => void save({ report: on }, on ? 'The admin page is on your network again.' : 'The admin page is off the network; only HyperProx\'s helper reaches it.') }) }} />
             <span><b>Admin page on your network</b> · apt-cacher-ng&apos;s own statistics page{i.url ? ` (${i.url}/acng-report.html)` : ''}. Its actions always need the password in the vault item {i.vaultItem}.</span>
           </label>
         </div>
@@ -353,6 +356,8 @@ function InstanceView({ i, onChanged, onReading }: { i: Instance; onChanged: () 
         {r && <p className={a.quiet}><Pill tone={r.active ? 'good' : 'bad'}>{r.active ? 'running' : 'stopped'}</Pill> {r.listen ?? ''}:3142 · cache disk {r.disk ? size(r.disk.sizeKb * 1024) : '—'} · {r.allow.join(', ')}</p>}
         <p className={a.quiet}>Figures come from apt-cacher-ng&apos;s own log, added up inside the container: no request or address leaves it.</p>
       </Panel>
+      </div>
+      </details>
 
       {grow && !grow.preview && r && (
         <Modal title="Grow the cache disk" onClose={() => setGrow(null)}>

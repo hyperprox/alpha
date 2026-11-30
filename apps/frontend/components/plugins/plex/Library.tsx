@@ -20,6 +20,8 @@ import { Poster } from '@/components/plugins/visual/views'
 import { BusyNote, Notice } from '@/components/vault/ui'
 import { RemovalModal, VIA_WORD, type ItemResult, type Plan, type Via } from './Removal'
 import c from './clearout.module.css'
+import { PluginSettingsLink } from '@/components/plugins/PluginSettingsLink'
+import { ReadingNote, readAgo, readCache, useNow, writeCache } from './reading'
 import { MARKED_TIP, watchStateText, watchedText, type WatchState } from './watched'
 
 type Kind = 'movie' | 'show'
@@ -70,6 +72,10 @@ export function PlexLibrary() {
   const isAdmin = atLeast(role, 'admin')
   const [data, setData] = useState<ListData | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [plexNotSet, setPlexNotSet] = useState(false)
+  const [readAt, setReadAt] = useState<number | null>(null)
+  const [reading, setReading] = useState(false)
+  const now = useNow()
   const [tab, setTab] = useState<Kind>('show')
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<'size' | 'added' | 'played'>('size')
@@ -91,11 +97,20 @@ export function PlexLibrary() {
   const [actionError, setActionError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
+    setReading(true)
     const r = await apiJson<{ data: ListData }>('/api/plugins/plex/library')
-    if (!r.ok || !r.body?.data) { setError(r.code === 'plex_not_set' ? 'The Library reads your Plex server directly. Add the Plex server address and token in this plug-in’s settings on the Plug-ins page.' : r.error ?? 'The library could not be read.'); return }
-    setError(null); setData(r.body.data)
+    setReading(false)
+    if (!r.ok || !r.body?.data) { setPlexNotSet(r.code === 'plex_not_set'); setError(r.code === 'plex_not_set' ? 'The Library reads your Plex server directly.' : r.error ?? 'The library could not be read.'); return }
+    const at = Date.now()
+    setError(null); setPlexNotSet(false); setData(r.body.data); setReadAt(at)
+    writeCache('hpx-plex-library', at, r.body.data)
   }, [])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    // The last reading from this tab shows at once; the fresh one replaces it when it arrives.
+    const c = readCache<ListData>('hpx-plex-library')
+    if (c) { setData(c.data); setReadAt(c.at) }
+    void load()
+  }, [load])
 
   const loadShow = useCallback(async (rk: string) => {
     setShow(null); setTicked(new Set()); setVersions({})
@@ -136,8 +151,17 @@ export function PlexLibrary() {
   }
   const closeModal = () => { setPlan(null); setResults(null); setActionError(null); setTarget(null); setKeepMonitored(false) }
 
-  if (error && !data) return <Panel title="Library" sub="SHOWS AND FILMS"><p className={s.empty}>{error}</p></Panel>
-  if (!data) return <Panel title="Library" sub="SHOWS AND FILMS"><BusyNote>Reading your whole Plex library. A big one takes a minute.</BusyNote></Panel>
+  if (error && !data) {
+    return (
+      <Panel title="Library" sub="SHOWS AND FILMS">
+        <p className={s.empty}>
+          {plexNotSet ? <>{error} Add the Plex server address and token in <PluginSettingsLink id="plex">this plug-in’s settings</PluginSettingsLink>.</> : error}
+        </p>
+        {!plexNotSet && <button className={c.btn} onClick={() => void load()} disabled={reading}>{reading ? 'Reading…' : 'Try again'}</button>}
+      </Panel>
+    )
+  }
+  if (!data) return <Panel title="Library" sub="SHOWS AND FILMS"><ReadingNote what="your whole Plex library" active /></Panel>
 
   const arrOn = tab === 'show' ? data.arr.sonarr : data.arr.radarr
   const sections = data.sections.filter(x => x.kind === tab)
@@ -145,7 +169,7 @@ export function PlexLibrary() {
     <>
       {!arrOn && <p className={c.note} style={{ marginTop: 8 }}>
         {tab === 'show' ? 'Sonarr' : 'Radarr'} is not connected, so Plex itself removes what you choose, and whatever downloads your media may bring it back.
-        Connect {tab === 'show' ? 'Sonarr' : 'Radarr'} in the Arr Stack plug-in (its address and API key) so a removed item is not downloaded again.
+        Connect {tab === 'show' ? 'Sonarr' : 'Radarr'} in <PluginSettingsLink id="arrstack">the Arr Stack settings</PluginSettingsLink> (its address and API key) so a removed item is not downloaded again.
       </p>}
       {data.plexDeletes === false && <p className={c.caveat} style={{ marginTop: 8 }}>{PLEX_OFF}</p>}
       {data.watchState && <p className={c.note} style={{ marginTop: 8 }} role="status">{watchStateText(data.watchState)}</p>}
@@ -321,7 +345,9 @@ export function PlexLibrary() {
   // ── the whole library ──
   return (
     <>
-      <Panel title="Library" sub={`${rows.length} ${tab === 'show' ? 'SHOWS' : 'FILMS'}`}>
+      <Panel title="Library" sub={`${rows.length} ${tab === 'show' ? 'SHOWS' : 'FILMS'}${readAt ? ` · ${readAgo(readAt, now).toUpperCase()}` : ''}`}
+        actions={<button className={c.btn} onClick={() => void load()} disabled={reading}>{reading ? 'Reading…' : 'Read again'}</button>}>
+        {error && <p className={c.caveat} role="alert" style={{ marginBottom: 8 }}>The last read failed: {error}</p>}
         <div className={c.bar} style={{ marginBottom: 12 }}>
           <div className={c.seg} role="group" aria-label="Library type">
             <button aria-pressed={tab === 'show'} onClick={() => { setTab('show'); setSection('all'); setShown(PAGE) }}>TV</button>
