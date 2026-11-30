@@ -10,6 +10,7 @@ import { alpha } from '@/lib/theme'
 import { BusyNote, GhostButton, INPUT, LABEL, Notice, PrimaryButton, passwordStrength } from '@/components/vault/ui'
 import { ThemeToggle } from '@/components/layout/ThemeToggle'
 import { DemoBadge } from '@/components/layout/TopBar'
+import { SsoOptions } from './SsoOptions'
 import s from './login.module.css'
 
 /**
@@ -142,7 +143,7 @@ function goNext(raw: string | null) {
   window.location.assign(safeNext(raw))
 }
 
-function SignIn({ next, initialEmail = '', notice, demo = false }: { next: string | null; initialEmail?: string; notice?: string; demo?: boolean }) {
+function SignIn({ next, initialEmail = '', notice, demo = false, ssoError = null }: { next: string | null; initialEmail?: string; notice?: string; demo?: boolean; ssoError?: string | null }) {
   const [email, setEmail] = useState(demo ? 'alex@example.com' : initialEmail)
   const [password, setPassword] = useState(demo ? 'demo-password' : '')
   const [code, setCode] = useState(demo ? '123456' : '')
@@ -170,6 +171,7 @@ function SignIn({ next, initialEmail = '', notice, demo = false }: { next: strin
         {busy ? 'Signing in...' : 'Sign in'}
       </PrimaryButton>
       {busy && <BusyNote>Signing in to the vault — usually a second or two.</BusyNote>}
+      {!demo && <SsoOptions next={next} errorCode={ssoError} />}
     </Card>
   )
 }
@@ -312,7 +314,7 @@ function LoginForm() {
       )}
       {failed && <Notice kind="error">Could not reach the API.</Notice>}
       {status && (status.bootstrapped || prefill !== null
-        ? <SignIn next={next} demo={!!status.demo} initialEmail={prefill ?? ''} notice={prefill !== null ? 'Your owner account is created. Sign in with your next 2FA code to finish.' : undefined} />
+        ? <SignIn next={next} ssoError={params.get('sso_error')} demo={!!status.demo} initialEmail={prefill ?? ''} notice={prefill !== null ? 'Your owner account is created. Sign in with your next 2FA code to finish.' : undefined} />
         : <Bootstrap next={next} onSignInRequired={setPrefill} />)}
       {!status && !failed && <div className={`${s.waiting} animate-pulse`} role="status">Checking the vault...</div>}
     </div>

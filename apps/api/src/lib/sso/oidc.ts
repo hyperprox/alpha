@@ -11,6 +11,7 @@
 // =============================================================================
 
 import * as client from 'openid-client'
+import { createPublicKey, verify as cryptoVerify, constants, type JsonWebKey } from 'node:crypto'
 import type { OidcSettings } from './config'
 
 export interface OidcIdentity { sub: string; email: string; emailVerified: boolean | null; name: string; groups: unknown }
@@ -70,6 +71,10 @@ export const productionOidc: OidcFactory = async (s, secret) => {
         if (e?.error) throw new OidcRefusal('idp_refused', `The provider refused the sign-in (${code}).`)
         throw new OidcRefusal(/fetch|ECONN|ENOTFOUND|timeout|network/i.test(String(e?.message)) ? 'idp_unreachable' : 'token_invalid', `The sign-in answer failed validation (${code || String(e?.message ?? e).slice(0, 120)}).`)
       }
+      // The library has checked issuer, audience, expiry, nonce and state. The signature is checked here.
+      const jwks = config.serverMetadata().jwks_uri
+      if (!tokens.id_token || !jwks) throw new OidcRefusal('token_invalid', 'The provider sent no signed ID token.')
+      await verifyIdTokenSignature(tokens.id_token, jwks)
       const claims = tokens.claims()
       if (!claims || typeof claims.sub !== 'string' || !claims.sub) throw new OidcRefusal('no_identity', 'The provider sent no identity.')
       let merged: Record<string, unknown> = { ...claims }
@@ -86,6 +91,47 @@ export const productionOidc: OidcFactory = async (s, secret) => {
       }
     },
   }
+}
+
+const ALGS: Record<string, { hash: string; kind: 'rsa' | 'pss' | 'ec' }> = {
+  RS256: { hash: 'sha256', kind: 'rsa' }, RS384: { hash: 'sha384', kind: 'rsa' }, RS512: { hash: 'sha512', kind: 'rsa' },
+  PS256: { hash: 'sha256', kind: 'pss' }, PS384: { hash: 'sha384', kind: 'pss' }, PS512: { hash: 'sha512', kind: 'pss' },
+  ES256: { hash: 'sha256', kind: 'ec' }, ES384: { hash: 'sha384', kind: 'ec' }, ES512: { hash: 'sha512', kind: 'ec' },
+}
+
+/**
+ * The ID token's signature against the provider's own published keys. openid-client reads an ID token that came straight
+ * from the token endpoint without checking it (the spec allows that over TLS); HyperProx checks it anyway, so a
+ * provider reached over a lab http:// address, or a proxy in the middle, cannot hand over a forged identity.
+ * Only asymmetric algorithms are accepted: never "none", never a shared-secret one.
+ */
+export async function verifyIdTokenSignature(idToken: string, jwksUri: string, getJwks: (u: string) => Promise<any> = defaultJwks): Promise<void> {
+  const parts = idToken.split('.')
+  if (parts.length !== 3) throw new OidcRefusal('token_invalid', 'The ID token is malformed.')
+  let header: any
+  try { header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')) } catch { throw new OidcRefusal('token_invalid', 'The ID token header is malformed.') }
+  const alg = ALGS[String(header?.alg)]
+  if (!alg) throw new OidcRefusal('token_invalid', `The ID token uses a signature type HyperProx does not accept (${String(header?.alg).slice(0, 12)}).`)
+  let keys: any[]
+  try { keys = (await getJwks(jwksUri))?.keys ?? [] } catch { throw new OidcRefusal('idp_unreachable', 'Could not read the provider\'s signing keys.') }
+  const candidates = keys.filter((k: any) => (!header.kid || k.kid === header.kid) && (!k.use || k.use === 'sig') && (!k.alg || k.alg === header.alg))
+  const data = Buffer.from(`${parts[0]}.${parts[1]}`), sig = Buffer.from(parts[2], 'base64url')
+  for (const jwk of candidates) {
+    try {
+      const key = createPublicKey({ key: jwk as JsonWebKey, format: 'jwk' })
+      const ok = alg.kind === 'ec' ? cryptoVerify(alg.hash, data, { key, dsaEncoding: 'ieee-p1363' }, sig)
+        : alg.kind === 'pss' ? cryptoVerify(alg.hash, data, { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_DIGEST }, sig)
+        : cryptoVerify(alg.hash, data, key, sig)
+      if (ok) return
+    } catch { /* try the next key */ }
+  }
+  throw new OidcRefusal('token_invalid', 'The ID token\'s signature does not match the provider\'s keys.')
+}
+
+async function defaultJwks(uri: string): Promise<any> {
+  const r = await fetch(uri, { signal: AbortSignal.timeout(10_000), redirect: 'error' })
+  if (!r.ok) throw new Error(`jwks ${r.status}`)
+  return r.json()
 }
 
 export function ensureOpenid(scopes: string): string {
