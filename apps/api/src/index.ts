@@ -74,6 +74,7 @@ import { removedGuestsRoutes } from './routes/removed-guests'
 import { acceptedWarningsRoutes } from './routes/accepted-warnings'
 import { auditRoutes } from './routes/audit'
 import { catalogueRoutes } from './routes/catalogue'
+import { mediaFolderRoutes } from "./routes/media-folders"
 import { siteRoutes } from './routes/sites'
 // Site metrics (lib/site-metrics): routes under /api/site-metrics and the five-minute collector.
 import { registerSiteMetrics } from './lib/site-metrics'
@@ -265,6 +266,7 @@ async function main() {
   // Local plug-ins in the git-ignored apps/api/src/local-plugins (none: nothing is registered but an empty list).
   await registerLocalPlugins(server, loadLocalPlugins(undefined, PLUGINS.map(p => p.manifest.id)))
   await server.register(catalogueRoutes,      { prefix: '/api/catalogue' })
+  await server.register(mediaFolderRoutes(),   { prefix: "/api/catalogue" })
   await server.register(siteRoutes,           { prefix: '/api/sites' })
   await registerSiteMetrics(server)
   await server.register(updatesRoutes,        { prefix: '/api/updates' })

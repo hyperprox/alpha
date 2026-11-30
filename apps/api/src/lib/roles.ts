@@ -614,6 +614,7 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
   if (m === 'POST' && CATALOGUE_RECONFIRM.test(p)) return true
   // Naming & addresses decides which network every new guest lands on.
   if (m === 'PUT' && p === '/api/catalogue/wizard/naming') return true
+  if (m === "PUT" && p === "/api/catalogue/wizard/media-folders") return true
   if (m === 'POST' && SITES_RECONFIRM.test(p)) return true
   for (const [sm, re] of SITE_METRICS_RECONFIRM) if (m === sm && re.test(p)) return true
   if (m === 'POST' && GUEST_CONFIG_APPLY.test(p)) return true
