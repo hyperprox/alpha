@@ -6,7 +6,7 @@ import type { UpdatesJob } from '@hyperprox/types'
 import { Badge, Chevron, Empty, TH, THEAD_STYLE, fmtTime } from './ui'
 import { PlanList } from './PlanList'
 import { StepList } from './JobPanel'
-import { ItemResults } from './ItemList'
+import { RunView } from './RunView'
 
 const TONE: Record<string, 'accent' | 'good' | 'warn' | 'crit' | 'muted'> = {
   'planned': 'muted', 'awaiting-confirm': 'warn', 'running': 'accent', 'paused': 'warn', 'failed': 'crit', 'done': 'good', 'cancelled': 'muted',
@@ -83,18 +83,9 @@ export function History({ jobs, detail, expanded, onToggle }: {
                           {full.status === 'done' || full.status === 'failed' || full.status === 'cancelled' ? 'No report was written for this run.' : 'No report yet.'}
                         </p>
                       )}
-                      {full.plan.items && (full.steps?.length || full.report?.items?.length) ? <ItemResults job={full} /> : null}
                       {full.status === 'planned' || full.trigger === 'dry-run' || !full.steps?.length
                         ? <PlanList plan={full.plan} />
-                        : (
-                          <div className="space-y-2">
-                            <button type="button" className="text-xs underline-offset-2 hover:underline" aria-expanded={showSteps}
-                                    onClick={() => setShowSteps(s => !s)} style={{ color: 'var(--text-soft)' }}>
-                              {showSteps ? 'Hide steps' : `Show ${full.steps.length} steps`}
-                            </button>
-                            {showSteps && <StepList steps={full.steps} />}
-                          </div>
-                        )}
+                        : <RunView job={full} />}
                     </td>
                   </tr>
                 )}
