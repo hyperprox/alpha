@@ -4,7 +4,7 @@ import "./css-stub"
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ControlPanels, PlanCard, blockParams, forwardParams, statusWords, type Control, type Pending } from '../components/plugins/visual/RouterControl'
+import { ControlPanels, PlanCard, matchForward, LOOSE_SHOWN, blockParams, forwardParams, statusWords, type Control, type Pending } from '../components/plugins/visual/RouterControl'
 
 const control = (over: Partial<Control> = {}): Control => ({
   canWrite: true, wans: ['ether1'],
@@ -92,4 +92,20 @@ test('blocks say they do not cut connections already running; an undo that needs
   assert.match(ask, /<button[^>]*disabled=""[^>]*>Undo anyway/)
   assert.doesNotMatch(html(control(), { undoAsk: { id: 'a1', text: 'x' }, tick: true }), /<button[^>]*disabled=""[^>]*>Undo anyway/)
   assert.doesNotMatch(html(control()), /Putting this back needs your OK/)
+})
+
+test('a long list of devices without a fixed address is cut to ten with a Show all button; the panels are folded, not tabbed', () => {
+  const devices = Array.from({ length: 25 }, (_, i) => ({ mac: `00:00:5E:00:53:${String(i).padStart(2, '0')}`, address: `10.0.0.${100 + i}`, name: `dev${i}`, fixed: false }))
+  const h = html(control({ devices }))
+  assert.equal((h.match(/Make this address permanent/g) ?? []).length, LOOSE_SHOWN)
+  assert.match(h, /Show all 25 devices/)
+  assert.match(h, /<details[^>]*>\s*<summary[^>]*>Fixed addresses/); assert.match(h, /<summary[^>]*>Change history/)
+})
+
+test('matchForward finds the manager entry for a forward shown read-only on the page', () => {
+  const c = control()
+  const f = c.forwards[0]
+  assert.equal(matchForward(c.forwards, { proto: f.proto, port: f.port, to: `${f.toAddress}:${f.toPort}` })?.id, f.id)
+  assert.equal(matchForward(c.forwards, { proto: f.proto, port: f.port, to: '10.9.9.9:1' }), null)
+  assert.equal(matchForward(c.forwards, { proto: f.proto, port: f.port, to: `${f.toAddress}9` }), null)
 })

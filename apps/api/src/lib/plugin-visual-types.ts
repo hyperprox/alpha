@@ -98,6 +98,8 @@ export interface UnmanicVisual {
 
 export interface RouterVisual {
   kind:    'mikrotik'
+  /** The router's boot firmware is older than the one RouterOS carries: set only when it is. */
+  firmware?: { current: string; available: string }
   router:  { name: string; model: string; version: string; uptime: string }
   /** Every internet-facing interface, bits per second. */
   wans:    Array<{ name: string; downBps: number; upBps: number }>

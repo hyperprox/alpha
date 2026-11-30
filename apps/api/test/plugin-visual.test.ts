@@ -172,6 +172,13 @@ test('router: a router without sensors reports no temperature or voltage rather 
   assert.equal(v.health.tempC, null); assert.equal(v.health.voltage, null); assert.equal(v.health.memPct, 0)
 })
 
+test('router: firmware is reported only when the boot firmware is behind RouterOS', () => {
+  const base = { resource: {}, identity: {}, health: [], wanRates: [], subnets: [], traffic: [], nat: [], log: [], routerNames: new Map(), guestNames: new Map() }
+  assert.deepEqual(buildRouterVisual({ ...base, board: { 'current-firmware': '7.19', 'upgrade-firmware': '7.24.5' } }).firmware, { current: '7.19', available: '7.24.5' })
+  assert.equal(buildRouterVisual({ ...base, board: { 'current-firmware': '7.24.5', 'upgrade-firmware': '7.24.5' } }).firmware, undefined)
+  assert.equal(buildRouterVisual({ ...base, board: {} }).firmware, undefined)
+})
+
 test('guest names: container and cloud-init addresses, stated before remembered, first claim wins', () => {
   assert.deepEqual(addressesInConfig({ net0: 'name=eth0,bridge=vmbr0,ip=10.0.1.9/24,gw=10.0.1.1', net1: 'name=eth1,ip=dhcp', ipconfig0: 'ip=10.0.1.30/24,gw=10.0.1.1', hostname: 'ip=1.2.3.4' }), ['10.0.1.9', '10.0.1.30'])
   const m = guestNamesFrom([

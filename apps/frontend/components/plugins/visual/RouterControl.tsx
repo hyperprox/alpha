@@ -9,7 +9,7 @@
 //  Nothing here writes to the router itself. Admin only; an API token is refused by the API.
 // =============================================================================
 
-import { useCallback, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon, Panel, Pill, styles as s } from '@/components/visual/kit'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
@@ -27,6 +27,14 @@ export interface Control {
 }
 export interface Plan { hash: string; title: string; steps: string[]; warnings: string[]; needsTick: string | null }
 export interface Pending { action: string; params: Record<string, unknown>; plan: Plan }
+
+/** How many devices without a fixed address are listed before "Show all". */
+export const LOOSE_SHOWN = 10
+
+/** The router manager's own entry for a forward the page shows (matched on protocol, outside port and target). */
+export function matchForward(forwards: Forward[], f: { proto: string; port: string; to: string }): Forward | null {
+  return forwards.find(x => x.proto.toLowerCase() === f.proto.toLowerCase() && x.port === f.port && !!x.toAddress && (f.to === x.toAddress || f.to.startsWith(`${x.toAddress}:`))) ?? null
+}
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
 const nameOf = (d: Device) => d.name ?? d.address
@@ -90,6 +98,8 @@ const row = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } 
 
 export function FixedAddresses({ c, canAct, busy, onPlan }: { c: Control; canAct: boolean; busy: boolean; onPlan: (action: string, params: Record<string, unknown>) => void }) {
   const loose = c.devices.filter(d => !d.fixed)
+  const [all, setAll] = useState(false)
+  const shown = all ? loose : loose.slice(0, LOOSE_SHOWN)
   const [editing, setEditing] = useState<string | null>(null)
   const [addr, setAddr] = useState('')
   const [note, setNote] = useState('')
@@ -98,7 +108,7 @@ export function FixedAddresses({ c, canAct, busy, onPlan }: { c: Control; canAct
       <p className={s.note}>A fixed address means the router always gives that device the same address, so port forwards and firewall rules keep pointing at the right thing.</p>
       {loose.length === 0 ? <p className={s.empty}>{c.devices.length === 0 ? 'The router has not listed any devices yet.' : 'Every device the router can see already has a fixed address.'}</p> : (
         <ul style={list} aria-label="Devices whose address can change">
-          {loose.map(d => (
+          {shown.map(d => (
             <li key={d.mac} style={li}>
               <div style={row}>
                 <b>{nameOf(d)}</b><code>{d.address}</code><small style={{ color: 'var(--text-muted)' }}>{d.mac}</small>
@@ -108,6 +118,7 @@ export function FixedAddresses({ c, canAct, busy, onPlan }: { c: Control; canAct
           ))}
         </ul>
       )}
+      {loose.length > LOOSE_SHOWN && <button type="button" className={s.btn} style={{ marginTop: 8 }} onClick={() => setAll(a => !a)}>{all ? 'Show fewer devices' : `Show all ${loose.length} devices`}</button>}
       {c.leases.length > 0 && (
         <ul style={{ ...list, marginTop: 14 }} aria-label="Fixed addresses">
           {c.leases.map(l => (
@@ -248,13 +259,15 @@ export function History({ c, canAct, busy, onUndo }: { c: Control; canAct: boole
   )
 }
 
-/** All four panels. Pure: the state lives in RouterControl. */
-export function ControlPanels(p: {
+type PanelsProps = {
   c: Control; canAct: boolean; busy: boolean; pending: Pending | null; tick: boolean; msg?: string | null; err?: string | null
   onPlan: (action: string, params: Record<string, unknown>) => void; onTick: (v: boolean) => void; onApply: () => void; onCancel: () => void; onUndo: (id: string) => void
   /** An undo that needs the person to tick first (it would open a risky port, or point a forward at HyperProx again). */
   undoAsk?: { id: string; text: string } | null; onUndoConfirm?: (id: string) => void; onUndoCancel?: () => void
-}) {
+}
+
+/** What a change needs said: the read-only note, the plan to confirm, an undo that needs a tick, and the result. */
+export function ControlNotices(p: PanelsProps) {
   const note = p.canAct && p.c.canWrite === false ? 'This router login can only read, so HyperProx cannot change anything. In the router, put that user in a group that has the write policy (System, Users, Groups), then try again.' : !p.canAct ? 'Only an admin can change the router.' : null
   return (
     <>
@@ -278,16 +291,54 @@ export function ControlPanels(p: {
       )}
       {p.err && <p role="alert" style={{ color: 'var(--crit)' }}>{p.err}</p>}
       {p.msg && <p role="status">{p.msg}</p>}
-      <FixedAddresses c={p.c} canAct={p.canAct && p.c.canWrite !== false} busy={p.busy} onPlan={p.onPlan} />
-      <Forwards c={p.c} canAct={p.canAct && p.c.canWrite !== false} busy={p.busy} onPlan={p.onPlan} />
-      <Blocks c={p.c} canAct={p.canAct && p.c.canWrite !== false} busy={p.busy} onPlan={p.onPlan} />
-      <History c={p.c} canAct={p.canAct && p.c.canWrite !== false} busy={p.busy} onUndo={p.onUndo} />
     </>
   )
 }
 
-/** The panels wired to the API. Admin only: anyone else sees nothing, the API would refuse them anyway. */
-export function RouterControl({ onChanged }: { onChanged?: () => void }) {
+function Fold({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <details className={s.panel}>
+      <summary className={s.panelTitle} style={{ cursor: 'pointer', margin: 0, minHeight: 32, alignItems: 'center' }}>{label}{hint && <small> {hint}</small>}</summary>
+      <div style={{ marginTop: 14 }}>{children}</div>
+    </details>
+  )
+}
+
+/** The four change panels, each folded away until it is wanted (they are long on a busy network). */
+export function ControlFolds(p: Pick<PanelsProps, 'c' | 'canAct' | 'busy' | 'onPlan' | 'onUndo'>) {
+  const can = p.canAct && p.c.canWrite !== false
+  const loose = p.c.devices.filter(d => !d.fixed).length
+  return (
+    <>
+      <Fold label="Fixed addresses" hint={`${p.c.leases.length} fixed · ${loose} device${loose === 1 ? '' : 's'} without one`}><FixedAddresses c={p.c} canAct={can} busy={p.busy} onPlan={p.onPlan} /></Fold>
+      <Fold label="Port forwards" hint={`${p.c.forwards.filter(x => !x.disabled).length} on`}><Forwards c={p.c} canAct={can} busy={p.busy} onPlan={p.onPlan} /></Fold>
+      <Fold label="Block internet for a device" hint={`${p.c.blocks.length} blocked`}><Blocks c={p.c} canAct={can} busy={p.busy} onPlan={p.onPlan} /></Fold>
+      <Fold label="Change history" hint={`${p.c.history.length} recorded`}><History c={p.c} canAct={can} busy={p.busy} onUndo={p.onUndo} /></Fold>
+    </>
+  )
+}
+
+/** All of it in one piece: notices first, then the folded panels. Pure: the state lives in the provider. */
+export function ControlPanels(p: PanelsProps) {
+  return (
+    <>
+      <ControlNotices {...p} />
+      <ControlFolds c={p.c} canAct={p.canAct} busy={p.busy} onPlan={p.onPlan} onUndo={p.onUndo} />
+    </>
+  )
+}
+
+interface Ctx { props: PanelsProps | null; loadError: string | null; canAct: boolean; plan: (action: string, params: Record<string, unknown>) => void }
+const RouterControlCtx = createContext<Ctx | null>(null)
+/** The router manager's state, for any panel on the page that wants to start a change (admin only; null otherwise). */
+export function useRouterControl(): Ctx | null { return useContext(RouterControlCtx) }
+
+/**
+ * Holds the router manager's state (the plan waiting for a yes, the last result, the change list) and the calls that
+ * plan, apply and undo. Panels anywhere below it start a change through useRouterControl(): the plan always comes
+ * back to the same card, and every change still goes plan, confirm, safety switch, apply.
+ */
+export function RouterControlProvider({ onChanged, children }: { onChanged?: () => void; children: ReactNode }) {
   const { role } = useSession()
   const admin = atLeast(role, 'admin')
   const [c, setC] = useState<Control | null>(null)
@@ -303,7 +354,6 @@ export function RouterControl({ onChanged }: { onChanged?: () => void }) {
     if (res.ok && res.body?.data) { setC(res.body.data); setErr(null) } else setErr(res.error ?? 'The router manager could not be loaded.')
   }, [])
   useEffect(() => { if (admin) void load() }, [admin, load])
-  if (!admin) return null
 
   const plan = async (action: string, params: Record<string, unknown>) => {
     setBusy(true); setErr(null); setMsg(null); setTick(false)
@@ -327,6 +377,23 @@ export function RouterControl({ onChanged }: { onChanged?: () => void }) {
     else if (res.code === 'risk_tick_required') { setTick(false); setUndoAsk({ id, text: res.error ?? 'This needs your OK first.' }) }
     else { setUndoAsk(null); setErr(res.error ?? 'That did not work.') }
   }
-  if (!c) return err ? <p role="alert" style={{ color: 'var(--crit)' }}>{err}</p> : null
-  return <ControlPanels c={c} canAct={admin} busy={busy} pending={pending} tick={tick} msg={msg} err={err} onPlan={plan} onTick={setTick} onApply={apply} onCancel={() => setPending(null)} onUndo={id => void undo(id)} undoAsk={undoAsk} onUndoConfirm={id => void undo(id, true)} onUndoCancel={() => setUndoAsk(null)} />
+  const props: PanelsProps | null = c ? { c, canAct: admin, busy, pending, tick, msg, err, onPlan: plan, onTick: setTick, onApply: apply, onCancel: () => setPending(null), onUndo: id => void undo(id), undoAsk, onUndoConfirm: id => void undo(id, true), onUndoCancel: () => setUndoAsk(null) } : null
+  return <RouterControlCtx.Provider value={admin ? { props, loadError: c ? null : err, canAct: admin && c?.canWrite !== false, plan } : null}>{children}</RouterControlCtx.Provider>
+}
+
+/** Where a plan, its result and errors show: near the top of the page, brought into view when something arrives. */
+export function RouterNotices() {
+  const rc = useRouterControl()
+  const ref = useRef<HTMLDivElement>(null)
+  const p = rc?.props
+  const sig = `${p?.pending?.plan.hash ?? ''}|${p?.msg ?? ''}|${p?.err ?? ''}|${p?.undoAsk?.id ?? ''}`
+  useEffect(() => { if (sig !== '|||') ref.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }) }, [sig])
+  if (!p) return rc?.loadError ? <p role="alert" style={{ color: 'var(--crit)' }}>{rc.loadError}</p> : null
+  return <div ref={ref}><ControlNotices {...p} /></div>
+}
+
+/** The four folded change panels (admin only). */
+export function RouterFolds() {
+  const p = useRouterControl()?.props
+  return p ? <ControlFolds c={p.c} canAct={p.canAct} busy={p.busy} onPlan={p.onPlan} onUndo={p.onUndo} /> : null
 }

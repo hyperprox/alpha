@@ -20,7 +20,7 @@ import {
 import pg from './pages.module.css'
 import { PlexSignIn } from '@/components/plugins/plex/SignIn'
 import { LanGuard } from './LanGuard'
-import { RouterControl } from './RouterControl'
+import { RouterControlProvider, RouterFolds, RouterNotices, matchForward, useRouterControl } from './RouterControl'
 
 // ── Plex ─────────────────────────────────────────────────────────────────────
 
@@ -310,7 +310,14 @@ export function routerChips(v: RouterVisual): StatChip[] {
 }
 
 export function RouterView({ v, onChanged }: { v: RouterVisual; onChanged?: () => void }) {
+  return <RouterControlProvider onChanged={onChanged}><RouterBody v={v} onChanged={onChanged} /></RouterControlProvider>
+}
+
+function RouterBody({ v, onChanged }: { v: RouterVisual; onChanged?: () => void }) {
   const h = v.health
+  const rc = useRouterControl()
+  const [errorsOnly, setErrorsOnly] = useState(false)
+  const logRows = errorsOnly ? v.log.filter(l => l.level === 'error') : v.log
   const rings: Array<{ label: string; value: number; max: number; text: string; color: string }> = [
     { label: 'CPU', value: h.cpuPct, max: 100, text: `${h.cpuPct}%`, color: h.cpuPct > 80 ? 'var(--crit)' : 'var(--hx-accent)' },
     { label: 'Memory', value: h.memPct, max: 100, text: `${h.memPct}%`, color: h.memPct > 85 ? 'var(--crit)' : 'var(--hx-violet)' },
@@ -330,8 +337,17 @@ export function RouterView({ v, onChanged }: { v: RouterVisual; onChanged?: () =
             : { key: n.net, name: n.net, sub: `${n.devices} devices${n.uplink ? ` · via ${n.uplink}` : ''}`, active: n.downBps + n.upBps > 0 })} />
         {v.subnets.length > 4 && <p className={s.note} style={{ color: 'var(--text-muted)' }}>{v.subnets.length - 4} more subnets are in Details.</p>}
       </Panel>
+      {v.firmware && (
+        <div className={`${s.alert} ${s.alertWarn}`} role="group" aria-label="The router's firmware is out of date">
+          <Icon name="warn" size={22} label="Warning" />
+          <div className={s.alertBody}>
+            <b>The router&apos;s firmware is behind its software ({v.firmware.current} → {v.firmware.available})</b>
+            <small>This is the router&apos;s boot firmware, kept separately from RouterOS. To bring it up to date, open System → RouterBOARD → Upgrade, then restart the router (or run <code>/system routerboard upgrade</code> and then <code>/system reboot</code>). The restart takes the internet down for about a minute. HyperProx does not do it for you: a restart is the one change the router&apos;s safety switch cannot take back.</small>
+          </div>
+        </div>
+      )}
+      <RouterNotices />
       <LanGuard lan={v.lan} onChanged={onChanged} />
-      <RouterControl onChanged={onChanged} />
       <Cols>
         <Panel title="Router health">
           <div className={s.rings}>
@@ -359,23 +375,37 @@ export function RouterView({ v, onChanged }: { v: RouterVisual; onChanged?: () =
         <Panel title="Open to the internet" sub={`${v.forwardsActive} PORT FORWARD${v.forwardsActive === 1 ? '' : 'S'}${v.forwards.length > 12 ? ' · TOP 12' : ''}`}>
           {v.forwards.length === 0 ? <p className={s.empty}>Nothing is published from the internet.</p> : (
             <ul className={pg.ports}>
-              {v.forwards.slice(0, 12).map((f, i) => (
-                <li key={`${f.name}-${i}`} className={pg.port} data-active={f.active}>
-                  <em>{bytes(f.bytes)}</em><b title={f.name}>{f.name}</b>
-                  <span title={f.to}>{f.proto} {f.port} → {f.toName ?? f.to}{f.active ? '' : ' (off)'}</span>
-                </li>
-              ))}
+              {v.forwards.slice(0, 12).map((f, i) => {
+                const mine = rc?.props ? matchForward(rc.props.c.forwards, f) : null
+                const can = !!mine && rc!.canAct && !rc!.props!.busy
+                return (
+                  <li key={`${f.name}-${i}`} className={pg.port} data-active={f.active}>
+                    <em>{bytes(f.bytes)}</em><b title={f.name}>{f.name}</b>
+                    <span title={f.to}>{f.proto} {f.port} → {f.toName ?? f.to}{f.active ? '' : ' (off)'}</span>
+                    {mine?.risky && <small style={{ display: 'block', color: 'var(--warn)', marginTop: 4 }}>{mine.risky}</small>}
+                    {mine && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                        <button type="button" className={s.btn} disabled={!can} onClick={() => rc!.plan('forward.toggle', { id: mine.id, disabled: !mine.disabled })}>{mine.disabled ? 'Switch on' : 'Switch off'}</button>
+                        <button type="button" className={s.btn} disabled={!can} onClick={() => rc!.plan('forward.remove', { id: mine.id })}>Remove</button>
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
             </ul>
           )}
         </Panel>
-        <Panel title="Live log" sub={v.log.some(l => l.level === 'error') ? `${v.log.filter(l => l.level === 'error').length} ERRORS` : undefined}>
+        <Panel title="Live log" sub={v.log.some(l => l.level === 'error') ? `${v.log.filter(l => l.level === 'error').length} ERRORS` : undefined}
+          actions={v.log.some(l => l.level === 'error') ? <label className={s.note} style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={errorsOnly} onChange={e => setErrorsOnly(e.target.checked)} /> only errors</label> : undefined}>
           {v.log.length === 0 ? <p className={s.empty}>The log is empty.</p> : (
             <ol className={pg.log} aria-label="Router log, newest first">
-              {v.log.map((l, i) => <LogRow key={i} l={l} />)}
+              {logRows.map((l, i) => <LogRow key={i} l={l} />)}
             </ol>
           )}
+          {v.log.some(l => l.level === 'error') && <p className={s.note} style={{ color: 'var(--text-muted)' }}>Tap a line to read all of it. Changes HyperProx made to the router, and the one that went wrong if one did, are under Change history below.</p>}
         </Panel>
       </Cols>
+      <RouterFolds />
     </>
   )
 }
