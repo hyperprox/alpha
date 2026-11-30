@@ -16,6 +16,7 @@ import { meshcentralPlugin } from './meshcentral'
 import { mikrotikPlugin } from './mikrotik'
 import { nextcloudPlugin } from './nextcloud'
 import { plexPlugin }     from './plex'
+import { jellyfinPlugin } from './jellyfin'
 import { qnapPlugin }     from './qnap'
 import { pbsPlugin }      from './pbs'
 import { unmanicPlugin }  from './unmanic'
@@ -37,6 +38,7 @@ export const PLUGINS: Plugin[] = [
   arrstackPlugin,
   homeAssistantPlugin,
   plexPlugin,
+  jellyfinPlugin,
   unmanicPlugin,
   mikrotikPlugin,
   asusPlugin,

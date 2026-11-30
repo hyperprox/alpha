@@ -921,6 +921,18 @@ Authentik is the heavy, complete option for single sign-on, with a server, a wor
 
 <!-- catalogue-apps:end -->
 
+## Media folders
+
+Recipes that serve media (Jellyfin today) have a **Media folders** step in the install wizard, once you have picked the node.
+
+- **Pick and type.** Browse the node's mounted storages (CephFS, NFS, CIFS) and local folders, add each folder you want, and say what it holds: Movies, TV, Music, Photos or Other. Tick **read-only** on a folder and the app can read it but never change or delete a file.
+- **Mounted for you.** Each folder is mounted into the new container (under `/media`, for example `/media/movies`). The mount is marked **shared** only when the folder exists on every node, so the container can still be migrated or recovered by HA; otherwise the review says the container cannot be migrated.
+- **Access by group, never by user.** HyperProx reads the folder's group on the node and maps one unused group number in the container to it, then puts the app in that group. No user is ever remapped (so a user such as `www-data` stays as it is). If the group cannot read the folder, the review says so before anything is created.
+- **The app is set up for you.** For Jellyfin, HyperProx finishes its first-run setup with a generated administrator (the password is in the vault), creates one library per folder by type, starts the first scan, and connects the Jellyfin plug-in.
+- **Remembered.** Choose **Remember these as my media folders** and later installs start from them. This is saved with a confirmation and written to the audit log.
+
+Folders are checked the same way as any library folder: system folders and links out of the allowed areas are refused, and the preview shows exactly what will be mounted before anything is created.
+
 ## Home Assistant, Immich and Open WebUI
 
 Three apps that do their own first-run chores, so you land on a working page and not a setup form. Each shows what it needs

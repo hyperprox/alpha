@@ -81,13 +81,13 @@ export function scanTask(body: unknown): ScanState {
 
 /** A scan that stays at the same percentage this long is "stuck". */
 export const STUCK_MS = 30 * 60_000
-const lastScan = { progress: null as number | null, since: 0 }
+const lastScan = { progress: null as number | null, since: null as number | null }
 
 /** Records the reading and says whether a running scan has not moved for STUCK_MS. `reset` is for tests. */
 export function scanStuck(s: ScanState, now: number, reset = false): boolean {
-  if (reset) { lastScan.progress = null; lastScan.since = 0 }
-  if (!s.running) { lastScan.progress = null; lastScan.since = 0; return false }
-  if (lastScan.progress !== s.progress || !lastScan.since) { lastScan.progress = s.progress; lastScan.since = now; return false }
+  if (reset) { lastScan.progress = null; lastScan.since = null }
+  if (!s.running) { lastScan.progress = null; lastScan.since = null; return false }
+  if (lastScan.progress !== s.progress || lastScan.since === null) { lastScan.progress = s.progress; lastScan.since = now; return false }
   return now - lastScan.since >= STUCK_MS
 }
 

@@ -36,6 +36,7 @@ import { HudHeader, styles as vs, type StatChip } from '@/components/visual/kit'
 import { DetailsSection, PLUGIN_ICON, PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import { PlexClearOut } from '@/components/plugins/plex/ClearOut'
 import { PlexLibrary } from '@/components/plugins/plex/Library'
+import { JellyfinLibrary, JellyfinView, jellyfinChips } from '@/components/plugins/jellyfin/JellyfinView'
 import { ArrUpcoming } from '@/components/plugins/arr/Upcoming'
 import { ArrActions, ArrQueue, useArrQueue } from '@/components/plugins/arr/Queue'
 import { ArrNeeds } from '@/components/plugins/arr/Needs'
@@ -296,6 +297,8 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
   // nothing flickers and the posters stay put. A change in who is watching what also re-reads the whole page.
   // Paused while the tab is hidden, and read at once when it is shown again.
   const isPlex = params.id === 'plex'
+  const isJelly = params.id === 'jellyfin'
+  const [jellyTab, setJellyTab] = useState<'now' | 'library'>('now')
   const [plexTab, setPlexTabRaw] = useState<'now' | 'clearout' | 'library'>('now')
   useEffect(() => {
     try { const t = window.localStorage.getItem('hp.plex.tab'); if (t === 'now' || t === 'clearout' || t === 'library') setPlexTabRaw(t) } catch { /* no storage */ }
@@ -385,7 +388,7 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
   const unmatchedStuck = v?.kind === 'arrstack' ? stuck.filter(x => !v.blocked.some(b => b.downloadId === x.id)) : stuck
   // Finished Arr Stack downloads the library cannot file and no queue entry shows: counted with the stuck ones.
   const arrUnfiled = isArr ? unmatchedStuck : []
-  const chips: StatChip[] = !detail?.ok ? [] : v?.kind === 'plex' ? plexChips(v) : v?.kind === 'arrstack' ? []
+  const chips: StatChip[] = !detail?.ok ? [] : v?.kind === 'plex' ? plexChips(v) : v?.kind === 'jellyfin' ? jellyfinChips(v).map(c => ({ ...c, tone: c.tone === 'bad' ? 'crit' as const : c.tone === 'warn' ? 'warn' as const : undefined })) : v?.kind === 'arrstack' ? []
     : v?.kind === 'unmanic' ? unmanicChips(v) : v?.kind === 'mikrotik' ? routerChips(v)
     : (detail.stats ?? []).slice(0, 4).map(x => ({ label: x.label, value: x.value, tone: x.tone === 'bad' ? 'crit' as const : x.tone === 'warn' ? 'warn' as const : undefined }))
 
@@ -515,6 +518,19 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
             {/* What nobody watches, and the whole library. Read on their own (Plex itself), so they never slow the live view. */}
             {isPlex && plexTab === 'clearout' && <PlexClearOut live={live} />}
             {isPlex && plexTab === 'library' && <PlexLibrary />}
+            {isJelly && (
+              <div role="tablist" aria-label="Jellyfin views" className="flex flex-wrap gap-2">
+                {([['now', 'Now playing'], ['library', 'Library']] as const).map(([k, label]) => (
+                  <button key={k} role="tab" aria-selected={jellyTab === k} onClick={() => setJellyTab(k)}
+                    className="h-10 rounded-md border px-4 font-display text-sm font-semibold uppercase tracking-[0.1em]"
+                    style={{ borderColor: jellyTab === k ? 'color-mix(in srgb, var(--accent) 45%, transparent)' : 'var(--border-strong)', color: jellyTab === k ? 'var(--accent)' : 'var(--text)' }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {v?.kind === 'jellyfin' && (!isJelly || jellyTab === 'now') && <JellyfinView v={v} reload={() => void load()} />}
+            {isJelly && jellyTab === 'library' && <JellyfinLibrary />}
             {v?.kind === 'arrstack' && (
               <ArrActions q={arrQ}>
                 {arrTab === 'needs' && <ArrNeeds data={arrQ.data} error={arrQ.error} stuck={stuck} unfiled={arrUnfiled} rescueNote={rescueNote} onMap={rescue}

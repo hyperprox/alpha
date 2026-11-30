@@ -28,6 +28,8 @@ export interface JellyfinSetupInput {
   /** From the checked plan, never from a request. Paths are inside the container. */
   libraries: AppLibrary[]
   vault: { category: string; provider: string }
+  /** `node:container-id`, kept as the plug-in's "Where it runs" so a fix can restart it. */
+  guest?: string
 }
 
 export interface JellyfinSetupDeps {
@@ -111,7 +113,7 @@ export async function runJellyfinSetup(i: JellyfinSetupInput, step: (id: string)
   // Kept first: a key that exists only in this request is lost.
   await d.saveSecrets(i.vault.category, i.vault.provider, { api_key: key })
   const mine = !(await d.pluginSettings('jellyfin').catch(() => ({} as Record<string, string>))).jellyfin_url
-  if (mine) await d.savePluginSettings('jellyfin', { jellyfin_url: base, jellyfin_key: key, jellyfin_user: i.admin.user, jellyfin_password: i.admin.password })
+  if (mine) await d.savePluginSettings('jellyfin', { jellyfin_url: base, jellyfin_key: key, jellyfin_user: i.admin.user, jellyfin_password: i.admin.password, ...(i.guest ? { jellyfin_guest: i.guest } : {}) })
   const proof = await d.http({ method: 'GET', url: `${base}/System/Info`, headers: tokenHeader(key), timeoutMs: 20_000 })
   if (proof.status !== 200) throw new Error(`HyperProx's new key was refused when it was used (Jellyfin answered ${proof.status}). It is in the vault as api_key.`)
   s4.status = 'done'

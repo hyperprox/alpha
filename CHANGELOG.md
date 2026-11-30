@@ -21,6 +21,14 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-01 — Jellyfin, and media folders in the Catalogue
+### New
+- Installing Jellyfin from the Catalogue now ends with a working library: pick your media folders, say what each holds (Movies, TV, Music, Photos or Other), and HyperProx mounts them, finishes Jellyfin's setup, creates one library per folder and starts the first scan.
+    - Technical: new Media folders step in the install wizard; folders are bind-mounted (read-only if chosen), shared only when the path exists on every node, and reached by a group map, never by remapping a user.
+- A Jellyfin plug-in shows who is watching and whether each stream is direct play or transcoding (and why), your libraries, what nobody watches and duplicate copies. Removal goes through Radarr or Sonarr, never Jellyfin's own delete.
+- Jellyfin problem cards come with fix buttons: restart a server that stopped answering, stop and rescan a stuck library scan, and update with the changelog.
+- "Your media folders" can be remembered in HyperProx, so later installs start from them.
+
 ## 2026-11-30 — HyperProx 0.9.0-beta
 
 ### New

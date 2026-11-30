@@ -869,7 +869,7 @@ async function runJob(
         const out = await runSsoAppSetup({ app: recipe.id, ip, admin: { user: admin.user, password: admin.password }, token: extra.find(x => x.vaultKey === 'bootstrap_token')?.value }, id => step(job, id), sd)
         void out
       } else if (recipe.setup === 'jellyfin') {
-        const out = await runJellyfinSetup({ ip, admin: { user: admin.user, password: admin.password }, libraries: job.mediaLibraries ?? [], vault }, id => step(job, id), sd)
+        const out = await runJellyfinSetup({ ip, admin: { user: admin.user, password: admin.password }, libraries: job.mediaLibraries ?? [], vault, guest: `${job.node}:${job.vmid}` }, id => step(job, id), sd)
         void out
       } else if (recipe.setup === 'immich') {
         const out = await runImmichSetup({ ip, admin: { email: admin.user, name: options.IMMICH_ADMIN_NAME || 'Administrator', password: admin.password }, ffmpeg: (options.IMMICH_FFMPEG as any) || 'disabled', vault }, id => step(job, id), sd)

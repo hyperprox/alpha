@@ -789,7 +789,7 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
     // maps to the folders' own group on the node, so Jellyfin reads them without any user being remapped.
     install: { kind: 'compose', dir: '/opt/app', compose: `services:
   jellyfin:
-    image: jellyfin/jellyfin:latest
+    image: jellyfin/jellyfin:12.4
     restart: unless-stopped
     ports: ["8096:8096"]
     group_add: ["2000", "2001", "2002", "2003"]

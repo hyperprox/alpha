@@ -237,6 +237,11 @@ const PLEX_CLEAROUT_RECONFIRM = /^\/api\/plugins\/plex\/(clearout|library)\/remo
 // Sign in with Plex (routes/plex-signin.ts): admin for every method, reads included (the status names the account's
 // servers and their addresses). Starting one and saving the chosen server save plug-in settings, so both are
 // re-confirmed like a settings save, which also keeps API tokens out.
+// Jellyfin plug-in (routes/jellyfin.ts): the lists are a read (viewer); previews and fixes are operator, a removal and a
+// fix are confirmed in the page, which keeps API tokens out (the route also refuses a token by name). Removing one copy by
+// file is admin (the route checks).
+const JELLYFIN_ACT = /^\/api\/plugins\/jellyfin\/(library\/(preview|preview-copy|remove)|fix\/(rescan|restart))$/
+const JELLYFIN_RECONFIRM = /^\/api\/plugins\/jellyfin\/(library\/remove|fix\/(rescan|restart))$/
 const PLEX_SIGNIN = /^\/api\/plugins\/plex\/signin(\/|$)/
 const PLEX_SIGNIN_RECONFIRM = /^\/api\/plugins\/plex\/signin(\/[^/]+\/connect)?$/
 // Proxmox Backup Server (routes/pbs.ts). Every write is admin (the default for a POST/PUT/DELETE) and re-confirmed:
@@ -546,6 +551,7 @@ export function requiredRole(method: string, path: string): Role | null {
   if (m === 'POST' && QNAP_ACT.test(p)) return 'operator'
   if (m === 'POST' && DNS_ACT.test(p)) return 'operator'
   if (m === 'POST' && PLEX_CLEAROUT_ACT.test(p)) return 'operator'
+  if (m === 'POST' && JELLYFIN_ACT.test(p)) return 'operator'
   for (const [tm, re] of TERMINAL_OPERATOR) if (m === tm && re.test(p)) return 'operator'
 
   return 'admin'
@@ -643,6 +649,7 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
   if ((m === 'PUT' || m === 'DELETE') && ACCEPTED_WARNING.test(p)) return true
   if (m === 'POST' && PLEX_SIGNIN_RECONFIRM.test(p)) return true
   if (m === 'POST' && PLEX_CLEAROUT_RECONFIRM.test(p)) return true
+  if (m === 'POST' && JELLYFIN_RECONFIRM.test(p)) return true
   if (m === 'POST' && MIKROTIK_LAN_GUARD.test(p)) return true
   // Arr Stack: downloading a better copy, the VPN panel's fixes, and the folder sorter's changes.
   if (m === 'POST' && ARR_CONFIRM.test(p)) return true
