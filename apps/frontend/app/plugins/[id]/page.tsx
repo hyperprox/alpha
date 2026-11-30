@@ -519,7 +519,7 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
               <ArrActions q={arrQ}>
                 {arrTab === 'needs' && <ArrNeeds data={arrQ.data} error={arrQ.error} stuck={stuck} unfiled={arrUnfiled} rescueNote={rescueNote} onMap={rescue}
                   other={arrOther} vpn={arrVpn} onGoto={() => { setAdvTab(arrVpn.v?.present && arrVpn.v.problems.length && !arrOther.some(o => o.key !== 'vpn') ? 'vpn' : 'pipeline'); setArrTab('advanced') }}
-                  summary={arrQ.data ? `${arrQ.data.plain.summary.text.replace(/ · nothing stuck$/, '')}.` : undefined} />}
+                  summary={arrQ.data?.plain ? `${arrQ.data.plain.summary.text.replace(/ · nothing stuck$/, '')}.` : undefined} />}
                 {arrTab === 'downloading' && <ArrQueue q={arrQ} />}
                 {arrTab === 'requests' && <ArrRequests />}
                 {arrTab === 'comingup' && <ArrUpcoming onQueue={showArrQueue} />}

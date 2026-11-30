@@ -136,7 +136,7 @@ function ClusterPanel({ cluster, nodes, vms, ceph, storage, ha, power, stamp }: 
       <div className="grid grid-cols-2 gap-3 mb-4">
         {[{ h: cpuHist, l: 'CPU', c: zoneColor(cluster.cpu_pct) },
           { h: memHist, l: 'MEM', c: zoneColor(cluster.mem_pct) }].map(({ h, l, c }) => (
-          <div key={l} className="rounded-lg p-2" style={{ background:'var(--ground-inset)', border:'1px solid var(--border-dim)' }}>
+          <div key={l} className="rounded-lg p-2" style={{ minWidth:0, overflow:'hidden', background:'var(--ground-inset)', border:'1px solid var(--border-dim)' }}>
             <div className="flex items-center justify-between mb-0.5">
               <span className="font-mono text-gray-500 uppercase tracking-wider" style={{ fontSize:11 }}>{l} trend</span>
               <span className="font-mono" style={{ fontSize:11, color:'var(--text-dim)' }}>{h.length}m</span>
