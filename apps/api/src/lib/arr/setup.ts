@@ -60,6 +60,8 @@ export interface ArrSetupInput {
   vpnPortForwarding?: boolean
   /** Which media server the owner chose for Seerr; blank means Plex if known, else Jellyfin. */
   mediaPrefer?: MediaPrefer
+  /** Media folders mounted into the container by the Media folders step, added as root folders of the app they belong to. */
+  extraRoots?: Array<{ app: 'radarr' | 'sonarr' | 'lidarr'; path: string }>
 }
 
 export interface ArrSetupResult { url: string; apps: Array<{ id: ArrAppId; name: string; url: string }>; notes: string[] }
@@ -331,8 +333,9 @@ export async function runArrSetup(input: ArrSetupInput, step: (id: string) => St
   const arrs = s.apps.filter(a => a === 'sonarr' || a === 'radarr' || a === 'lidarr')
   if (arrs.length) {
     st = step('arr-folders')
-    for (const id of arrs) {
-      const path = LIBRARY[id]!
+    // The stack's own folder, then every media folder the person mounted (the Media folders step) for that app.
+    const roots = arrs.flatMap(id => [LIBRARY[id]!, ...(input.extraRoots ?? []).filter(e => e.app === id).map(e => e.path)].map(path => [id, path] as const))
+    for (const [id, path] of roots) {
       const list: any[] = ok(await servarr(id, '/rootfolder'), `${appById(id)!.name}'s folders`) ?? []
       if (!list.some(f => String(f.path).replace(/\/$/, '') === path)) {
         let body: any = { path }
@@ -347,7 +350,7 @@ export async function runArrSetup(input: ArrSetupInput, step: (id: string) => St
       const back: any[] = ok(await servarr(id, '/rootfolder'), `${appById(id)!.name}'s folders`) ?? []
       if (!back.some(f => String(f.path).replace(/\/$/, '') === path)) fail(`${appById(id)!.name} did not keep ${path}.`)
     }
-    st.status = 'done'; st.detail = arrs.map(id => `${appById(id)!.name} → ${LIBRARY[id]}`).join(', ')
+    st.status = 'done'; st.detail = roots.map(([id, p]) => `${appById(id)!.name} → ${p}`).join(', ')
   }
 
   // ── 8. Download clients ──────────────────────────────────────────────────

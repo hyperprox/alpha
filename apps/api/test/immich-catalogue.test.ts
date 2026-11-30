@@ -199,15 +199,17 @@ test("preview: a new disk must fit, and a folder the container's user cannot wri
 
 class FakeImmich {
   loginFails = false; pw = ""; admins = 0; signIns = 0; keys: any[] = []; config: any = { ffmpeg: { accel: "disabled", accelDecode: false, crf: 23 }, server: {} }
-  puts: any[] = []; refuseKey = false; refuseUp = false; keepConfig = true; readsBeforeUp = 0; order: string[] = []
+  libs: any[] = []; dropLibs = false; puts: any[] = []; refuseKey = false; refuseUp = false; keepConfig = true; readsBeforeUp = 0; order: string[] = []
   http = async (r: any) => {
     const u = new URL(r.url), p = u.pathname
     const ok = (status: number, body: unknown) => ({ status, headers: {}, body: typeof body === "string" ? body : JSON.stringify(body) })
     this.order.push(`${r.method} ${p}`)
     if (p === "/api/server/ping") return this.readsBeforeUp-- > 0 ? ok(503, "") : ok(200, { res: "pong" })
     if (p === "/api/auth/admin-sign-up") { if (this.admins || this.refuseUp) return ok(400, { message: "The server already has an admin" }); this.admins++; this.pw = r.json.password; assert.equal(r.json.email, "me@example.com"); return ok(201, { id: "u1" }) }
-    if (p === "/api/auth/login") { this.signIns++; return !this.loginFails && r.json.password === this.pw ? ok(201, { accessToken: "jwt-1" }) : ok(401, {}) }
+    if (p === "/api/auth/login") { this.signIns++; return !this.loginFails && r.json.password === this.pw ? ok(201, { accessToken: "jwt-1", userId: "u1" }) : ok(401, {}) }
     if (p === "/api/api-keys") { if (this.refuseKey) return ok(403, {}); assert.equal(r.headers.authorization, "Bearer jwt-1"); this.keys.push(r.json); return ok(201, { secret: "key-abc", apiKey: {} }) }
+    if (p === "/api/libraries" && r.method === "POST") { assert.equal(r.json.ownerId, "u1"); this.libs.push(r.json); return ok(201, { id: "l" + this.libs.length }) }
+    if (p === "/api/libraries" && r.method === "GET") return ok(200, this.libs.filter(() => !this.dropLibs))
     if (p === "/api/server/statistics") return r.headers["x-api-key"] === "key-abc" ? ok(200, { photos: 1 }) : ok(401, {})
     if (p === "/api/system-config" && r.method === "GET") return ok(200, structuredClone(this.config))
     if (p === "/api/system-config" && r.method === "PUT") { this.puts.push(r.json); if (this.keepConfig) this.config = r.json; return ok(200, r.json) }
@@ -232,7 +234,7 @@ test("setup: waits for Immich, makes the administrator, makes a key that cannot 
   assert.deepEqual(store.plugin.immich, { url: "http://10.0.0.50:2283", key: "key-abc" })
   assert.ok(f.order.indexOf("vault") < f.order.indexOf("plugin"), "the vault holds the key before the plug-in is given it")
   assert.ok(f.order.indexOf("plugin") < f.order.indexOf("GET /api/server/statistics"), "the key is proved after it is stored")
-  assert.deepEqual(Object.values(s.m).map((x: any) => x.status), ["done", "done", "done", "skipped"])
+  assert.deepEqual(Object.values(s.m).map((x: any) => x.status), ["done", "done", "done", "skipped", "skipped"])
   assert.doesNotMatch(JSON.stringify(Object.values(s.m)), /key-abc|jwt-1|pw-1/, "no secret in the step details")
 })
 
@@ -503,4 +505,13 @@ test("clean-up: the plug-in connection is removed only while it still points at 
   del.length = 0
   assert.match(await run(true, "http://10.9.9.9:2283"), /no longer points at this install, so its connection was left as it is/)
   assert.deepEqual(del, []); assert.equal(creds.get("immich/url"), "http://10.9.9.9:2283")
+})
+
+test("setup: a photo folder becomes an external library, read back; a library Immich does not keep is an error", async () => {
+  const f = new FakeImmich(); const s = steps()
+  await runImmichSetup(input({ libraries: [{ name: "Photos", path: "/media/photos", type: "external-library" }, { name: "Movies", path: "/media/movies", type: "library" }] }), s.step, sdeps(f, { vault: [], plugin: {} }))
+  assert.deepEqual(f.libs.map(l => [l.name, l.importPaths]), [["Photos", ["/media/photos"]]], "only a photo folder")
+  assert.equal(s.m["immich-library"].status, "done")
+  const g = new FakeImmich(); g.dropLibs = true
+  await assert.rejects(runImmichSetup(input({ libraries: [{ name: "Photos", path: "/media/photos", type: "external-library" }] }), steps().step, sdeps(g, { vault: [], plugin: {} })), /did not keep these libraries: Photos/)
 })

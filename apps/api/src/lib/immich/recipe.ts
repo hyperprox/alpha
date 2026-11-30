@@ -198,6 +198,7 @@ export const IMMICH_SETUP_STEPS = [
   { id: 'immich-admin', label: 'Make the administrator account' },
   { id: 'immich-key', label: 'Make HyperProx\'s API key and connect the Immich plug-in' },
   { id: 'immich-hw', label: 'Turn on hardware video conversion' },
+  { id: "immich-library", label: "Make libraries for your photo folders" },
 ] as const
 
 export const IMMICH_RECIPE: CatalogueRecipe = {

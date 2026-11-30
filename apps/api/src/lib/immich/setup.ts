@@ -20,6 +20,8 @@ export interface ImmichSetupInput {
   /** What Immich is told to use for video conversion: from the preview, never from the request. */
   ffmpeg: 'disabled' | 'nvenc' | 'qsv' | 'vaapi'
   vault: { category: string; provider: string }
+  /** Photo folders mounted by the Media folders step (paths inside the container), made into external libraries. */
+  libraries?: Array<{ name: string; path: string; type: string }>
 }
 
 export interface ImmichSetupDeps {
@@ -98,6 +100,23 @@ export async function runImmichSetup(i: ImmichSetupInput, step: (id: string) => 
     const back = await d.http({ method: 'GET', url: `${base}/api/system-config`, headers: auth, timeoutMs: 20_000 })
     if (j(back.body)?.ffmpeg?.accel !== i.ffmpeg) throw new Error('Immich did not keep the hardware conversion setting: it read back as something else.')
     s4.status = 'done'; s4.detail = `Video conversion uses ${i.ffmpeg === 'nvenc' ? 'the NVIDIA card' : i.ffmpeg === 'qsv' ? 'Intel Quick Sync' : 'the graphics (VAAPI)'}, with hardware decoding.`
+  }
+  // External libraries for the photo folders the person mounted, read back from Immich.
+  const s5 = step('immich-library')
+  const libs = (i.libraries ?? []).filter(l => l.type === 'external-library')
+  if (!libs.length) { s5.status = 'skipped'; s5.detail = 'No photo folders were chosen.' }
+  else {
+    const ownerId = j(login.body)?.userId
+    if (typeof ownerId !== 'string' || !ownerId) throw new Error('Immich did not say which account signed in, so its photo libraries could not be made.')
+    for (const l of libs) {
+      const r = await d.http({ method: 'POST', url: `${base}/api/libraries`, headers: auth, json: { name: l.name, ownerId, importPaths: [l.path], exclusionPatterns: [] }, timeoutMs: 30_000 })
+      if (r.status !== 201 && r.status !== 200) throw new Error(`Immich would not make the library "${l.name}" (it answered ${r.status}).`)
+    }
+    const back = await d.http({ method: 'GET', url: `${base}/api/libraries`, headers: auth, timeoutMs: 20_000 })
+    const have = new Set((Array.isArray(j(back.body)) ? j(back.body) : []).map((v: any) => String(v?.name)))
+    const missing = libs.filter(l => !have.has(l.name)).map(l => l.name)
+    if (missing.length) throw new Error(`Immich did not keep these libraries: ${missing.join(', ')}.`)
+    s5.status = 'done'; s5.detail = `${libs.map(l => `${l.name} (${l.path})`).join(', ')}. Run a scan from Immich's Libraries page to import them.`
   }
   return { url: base, keyName, connected: mine }
 }

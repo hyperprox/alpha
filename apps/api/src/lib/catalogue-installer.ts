@@ -815,6 +815,7 @@ async function runJob(
       const out = await arrRunSetup({
         ip: job.ip, owner: job.owner, options, admin, vault: { category: job.vaultItem.category, provider: job.vaultItem.provider },
         publish: ctx.arrPublish, recipe, ledgers: (job.arrLedgers ??= {}), save: () => { void persistJob(job).catch(e => persistFailed(job, e)) },
+        mediaLibraries: job.mediaLibraries,
       }, id => step(job, id), {
         arr: deps.arr, wait: deps.wait, publish: deps.publish, saveSecrets: deps.saveSecrets, readSecrets: deps.readSecrets,
         sh: arrSh, stopContainer: arrStopContainer,
@@ -880,7 +881,7 @@ async function runJob(
         const out = await runJellyfinSetup({ ip, admin: { user: admin.user, password: admin.password }, libraries: job.mediaLibraries ?? [], vault, guest: `${job.node}:${job.vmid}` }, id => step(job, id), sd)
         void out
       } else if (recipe.setup === 'immich') {
-        const out = await runImmichSetup({ ip, admin: { email: admin.user, name: options.IMMICH_ADMIN_NAME || 'Administrator', password: admin.password }, ffmpeg: (options.IMMICH_FFMPEG as any) || 'disabled', vault }, id => step(job, id), sd)
+        const out = await runImmichSetup({ ip, admin: { email: admin.user, name: options.IMMICH_ADMIN_NAME || 'Administrator', password: admin.password }, ffmpeg: (options.IMMICH_FFMPEG as any) || 'disabled', vault, libraries: job.mediaLibraries }, id => step(job, id), sd)
         void out
       } else {
         const out = await runOpenWebuiSetup({ ip, admin: { email: admin.user, password: admin.password }, ollama: options.OWUI_OLLAMA_ENABLED === 'true', vault }, id => step(job, id), sd)

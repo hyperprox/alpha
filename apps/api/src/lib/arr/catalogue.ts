@@ -293,6 +293,8 @@ export async function arrRunSetup(o: {
   ip: string; owner: string; options: Record<string, string>; admin: { user: string; password: string }
   vault: { category: string; provider: string }; publish?: ArrPublishPlan[]; recipe: CatalogueRecipe
   ledgers: Record<string, PublishLedger>; save: () => void
+  /** The libraries the Media folders step mounted (their paths are inside the container); radarr, sonarr and lidarr ones become root folders. */
+  mediaLibraries?: Array<{ path: string; type: string }>
 }, step: (id: string) => StepRef, d: {
   arr?: () => ArrDeps; sh: ArrSetupDeps['sh']; wait(ms: number): Promise<unknown>; publish: PublishDeps
   saveSecrets: ArrSetupDeps['saveSecrets']; readSecrets: ArrSetupDeps['readSecrets']
@@ -337,6 +339,7 @@ async function setupAndPublish(o: Parameters<typeof arrRunSetup>[0], step: (id: 
   const out = await runArrSetup({
     ip: o.ip, selection: c.selection, admin: o.admin, vault: o.vault, vpnPortForwarding: Boolean(c.vpn?.portForwarding),
     mediaPrefer: mediaPreferOf(o.options),
+    extraRoots: (o.mediaLibraries ?? []).filter(l => l.type === 'radarr' || l.type === 'sonarr' || l.type === 'lidarr').map(l => ({ app: l.type as 'radarr' | 'sonarr' | 'lidarr', path: l.path })),
   }, step, { ...arr, sh: d.sh, wait: d.wait, saveSecrets: d.saveSecrets, readSecrets: d.readSecrets })
   for (const p of o.publish ?? []) {
     const app = appById(p.app)!
