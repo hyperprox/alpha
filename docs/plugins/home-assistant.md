@@ -78,3 +78,7 @@ controls stop until you pin its certificate or give it a LAN, Tailscale or `http
 remote server and it also appears on that server's page (a **Home Assistant** tab, in amber) and in
 the Command center. The Home Assistant you had already set up is the first house, called "Home", with
 nothing to redo.
+
+## Updates
+
+The **Updates** card lists Home Assistant Core and every other update entity with installed and newest versions and, for Core, the release notes. HyperProx does not update Home Assistant: it has its own updater, which backs up first. The card says so and links to its Updates page.

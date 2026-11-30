@@ -135,3 +135,7 @@ before it runs (if the entry cannot be written, nothing runs), and runs one at a
 update, the signalling update, the database work, mail, two-factor enforcement and app updates are also
 confirmed on the page. Viewers see the health and the checks, but not the log, user names, paths, container or
 image names, or the confirm texts, and cannot ask for a fresh read. The page reads Nextcloud again every two minutes while it is open (a reading is kept 30 seconds).
+
+## Updates
+
+The **Updates** card shows the Nextcloud version, the newest release of the same major version and its changelog. **Update** writes a database dump next to the compose file first, refuses if the new image would skip a major version, then recreates the app. Nextcloud's own apps are updated inside Nextcloud.

@@ -15,6 +15,7 @@ import { BusyNote, Notice } from '@/components/vault/ui'
 import { HudHeader, Icon, Panel, Pill, styles as vs } from '@/components/visual/kit'
 import { PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import { modelSize, modelsBySize, ollamaState, plural, type Overview, type Problem } from './logic'
+import { PluginUpdatesLine } from '@/components/updates/PluginUpdates'
 
 const API = '/api/plugins/openwebui'
 
@@ -97,7 +98,7 @@ export function OpenWebuiPage() {
           <Panel title="Ollama" sub={o.version ? `Open WebUI ${o.version}` : undefined}>
             <p className="text-sm" role="status" style={{ margin: 0, color: st.tone === 'good' ? 'var(--good)' : st.tone === 'crit' ? 'var(--crit-soft)' : 'var(--warn-2)' }}><b>{st.text}.</b>{o.ollama.error ? ` ${o.ollama.error}` : ''}</p>
           </Panel>
-          <Panel title="What needs you"><ProblemList problems={o.problems} busy={busy} onFix={p => void fix(p)} /></Panel>
+          <Panel title="What needs you"><ProblemList problems={o.problems} busy={busy} onFix={p => void fix(p)} /><PluginUpdatesLine plugin="openwebui" /></Panel>
           <Panel title="Models available" sub={plural(o.models.length, 'model')}><Models models={o.models} /></Panel>
           <Panel title="Sign-up"><p className="text-sm" style={{ margin: 0, color: 'var(--text-soft)' }}>{o.signupOpen === null ? 'Open WebUI did not say.' : o.signupOpen ? <><Pill tone="bad">open</Pill> Anyone who can reach it can make an account.</> : <><Pill tone="good">closed</Pill> People are added by an administrator.</>}</p></Panel>
         </>

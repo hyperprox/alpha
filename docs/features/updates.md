@@ -88,3 +88,7 @@ never started, whatever else is set. In the file these are `update_while_stopped
 id, and `protected: true` under a node.
 
 Admin-only. See [docs/updates.md](../updates.md).
+
+## Updates inside plug-ins
+
+Every plug-in with software HyperProx can update has an Updates card, each update shows a changelog with breaking changes highlighted, and **Update all** runs a plug-in's waiting updates one at a time. Firmware (QNAP, RouterOS, ASUS) and Home Assistant are shown with their changelog and a link, never updated from here. See [Updates inside every plug-in](../updates.md#updates-inside-every-plug-in).

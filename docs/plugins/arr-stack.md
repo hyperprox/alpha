@@ -455,3 +455,7 @@ folder it belongs in, about a minute after it is added and usually before it dow
   its own folder. You see the list first; confirming it moves those shows, 20 a minute, and keeps graduating shows that
   finish later (checked every six hours) for as long as those two rules name the same folders. A show graduated once
   is never graduated again, so one you move back stays where you put it.
+
+## Updates
+
+The page has an **Updates** card for Sonarr, Radarr, Prowlarr, Lidarr, qBittorrent, gluetun, Seerr and FlareSolverr: installed version, newest version, the changelog (breaking changes highlighted) and an **Update** button per service. A service is updated alone: its new image is pulled first, the old image and the compose file are kept, then only that service is recreated and checked. gluetun's update also recreates what shares its connection (qBittorrent). **Update all** goes one service at a time and stops at the first failure. The Needs you section shows "N updates available". See [Updates inside every plug-in](../updates.md#updates-inside-every-plug-in).

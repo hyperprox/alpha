@@ -70,3 +70,7 @@ sizes), `qsmart.cgi?func=all_hd_data` (disks and SMART), `sysRequest.cgi?subfunc
 been checked against a QTS 5 NAS yet. The quick SMART test, restart and shut down calls have not been
 run against either firmware; when a NAS does not accept one, the page says so instead of claiming it
 worked.
+
+## Updates
+
+The **Updates** card shows each NAS's firmware version and whether an update is waiting, with a link to QNAP's release notes. NAS firmware is not updated from HyperProx: the NAS holds the backups and the media and restarts to install. Update it in the NAS's own Control Panel.

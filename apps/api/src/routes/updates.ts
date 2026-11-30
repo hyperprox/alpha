@@ -45,6 +45,9 @@ import { planHash, PLAN_HASH } from '../lib/updates/plan-hash'
 import { AUTO_INSTALL_TIME, withAutoInstall, type AutoInstallStore } from '../lib/updates/auto-install'
 import { buildSelectedPlan, parseTargetId, targetId, MAX_SELECTION, type GuardContext } from '../lib/updates/targets'
 import { buildAppPlanView, listAppEntries, pickEntry } from '../lib/updates/app-update'
+import { buildAllPlanView, buildCard, providerIdsOf, runnable } from '../lib/updates/plugin-card'
+import { PLUGINS } from '../plugins'
+import { appUpdateProviders, runPluginUpdateInfo, type ShownUpdate } from '../lib/plugin-host'
 import { jobLog } from '../lib/log-once'
 import { UpdatesRuntime, updatesRuntime } from '../lib/updates/runtime'
 import { addSubscriber, broadcast, closeAllSubscribers, removeSubscriber, subscriberCount } from '../lib/updates/broadcast'
@@ -364,6 +367,35 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
           policyNote: load.loaded ? undefined : `${load.error ?? 'No policy file'} — runs are refused until the policy file loads.`,
         })
         return { ...buildAppPlanView(entry, { ...plan, planHash: planHash(plan) }, approve, select), cluster: { ...s.ref } }
+      } catch (e) { return sendError(reply, e) }
+    })
+
+
+    // The Updates card of one plug-in: each program it can update (read from the guests, as the Updates page does) and
+    // each it only shows, with versions, notes and the time the guests were read. `plan=1` adds the plan for "Update all in
+    // this plug-in". Read-only; starting is POST /jobs with the plan's selection, approvals and hash.
+    fastify.get<{ Querystring: { plugin?: string; plan?: string; refresh?: string } }>('/plugin-apps', async (req, reply) => {
+      const q = req.query
+      const plugin = PLUGINS.find(p => p.manifest.id === q.plugin)
+      if (!plugin) return sendRefusal(reply, 404, 'not_found', 'No such plug-in')
+      try {
+        const s = svc()
+        if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
+        const ids = providerIdsOf(appUpdateProviders(PLUGINS), plugin.manifest.id)
+        let shown: ShownUpdate[] = []
+        if (plugin.updateInfo) shown = await runPluginUpdateInfo(plugin).catch(() => [])
+        if (!ids.length && !shown.length) return { cluster: { ...s.ref }, card: null }
+        const inv = await s.inventory(q.refresh === '1' || q.refresh === 'true')
+        const entries = ids.flatMap(id => listAppEntries(inv, { provider: id }))
+        const card = buildCard(plugin.manifest.id, entries, shown, inv.refreshedAt)
+        if (q.plan !== '1') return { cluster: { ...s.ref }, card }
+        const run = runnable(entries)
+        const select = run.map(e => e.targetId)
+        const approve = run.flatMap(e => (e.app.approvalId ? [e.app.approvalId] : []))
+        const { load, selfVmid, guards } = treeFor(s, inv, await guardsFor(s))
+        const plan = !select.length ? ({ steps: [], refused: [], warnings: [] } as any) : buildSelectedPlan(inv, load.policy, { ...guards, selection: select, approvals: approve, selfVmid,
+          policyNote: load.loaded ? undefined : `${load.error ?? 'No policy file'} — runs are refused until the policy file loads.` })
+        return { cluster: { ...s.ref }, card, all: buildAllPlanView(plugin.manifest.id, entries, { ...plan, planHash: planHash(plan) }, select, approve) }
       } catch (e) { return sendError(reply, e) }
     })
 
