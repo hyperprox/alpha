@@ -258,7 +258,7 @@ const NEXTCLOUD_ADMIN_READ = /^\/api\/plugins\/nextcloud\/(candidates|instances\
 // reads. Connecting, renaming or removing a cluster stores or deletes its credentials, and every action changes the
 // cluster: those are re-confirmed, which keeps API tokens out too.
 const K3S_ADMIN_READ = /^\/api\/plugins\/k3s\/(waiting|clusters\/[^/]+\/logs)$/
-const K3S_RECONFIRM = /^\/api\/plugins\/k3s\/clusters(\/[^/]+(\/actions\/[^/]+)?)?$/
+const K3S_RECONFIRM = /^\/api\/plugins\/k3s\/(clusters(\/[^/]+(\/actions\/[^/]+)?)?|waiting\/retry)$/
 const NEXTCLOUD_RECONFIRM = /^\/api\/plugins\/nextcloud\/instances(\/[^/]+(\/secure-actions\/[^/]+|\/jobs\/[^/]+\/stop-watching)?)?$/
 // Homepage (routes/homepage.ts): admin for every method, reads included (the preview maps every LAN address); its
 // gallery card (/api/plugins/homepage/data, the generic plug-in route) stays a viewer read. Turning

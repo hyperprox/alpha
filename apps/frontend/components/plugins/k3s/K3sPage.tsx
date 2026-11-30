@@ -294,6 +294,18 @@ export function K3sPage() {
   const [waiting, setWaiting] = useState<Waiting[]>([])
   const admin = atLeast(role, 'admin')
   const c = list?.find(i => i.id === sel) ?? list?.[0] ?? null
+  const [looking, setLooking] = useState(false)
+  const [lookNote, setLookNote] = useState<string | null>(null)
+  // "Read it from the guest": the same look inside the guest the scan found (read-only), made again now.
+  const lookAgain = async () => {
+    setLooking(true); setLookNote(null)
+    const r = await apiJson<{ data: { waiting: Waiting[] } }>(`${API}/waiting/retry`, 'POST', {})
+    setLooking(false)
+    if (!r.ok) { setLookNote(r.error ?? 'It did not work.'); return }
+    setWaiting(r.body!.data.waiting ?? [])
+    setLookNote(r.body!.data.waiting.length ? 'HyperProx looked inside again and still found no K3s login there. It may be another kind of Kubernetes, or an agent node: paste the kubeconfig instead.' : 'Connected.')
+    void reload()
+  }
 
   useEffect(() => {
     if (!admin) return
@@ -315,7 +327,13 @@ export function K3sPage() {
         {error && <Notice kind="error">{error}</Notice>}
         {!list && !error && <BusyNote>Reading…</BusyNote>}
         {admin && waiting.length > 0 && !adding && (
-          <Notice kind="warn">{waiting.length === 1 ? waiting[0].message : `${waiting.length} Kubernetes APIs were found that HyperProx could not read a K3s login from (${waiting.map(w => w.label).join(', ')}). Use "Connect a cluster" with each one's kubeconfig.`}</Notice>
+          <Notice kind="warn">
+            <span>
+              {waiting.length === 1 ? waiting[0].message : `${waiting.length} Kubernetes APIs were found that HyperProx could not read a K3s login from (${waiting.map(w => w.label).join(', ')}). Use "Connect a cluster" with each one's kubeconfig.`}
+              {' '}<GhostButton type="button" disabled={looking} onClick={() => void lookAgain()} style={{ height: 30, padding: '0 10px' }}>{looking ? 'Looking inside…' : 'Read it from the guest again'}</GhostButton>
+              {lookNote && <small style={{ display: 'block', marginTop: 4 }}>{lookNote}</small>}
+            </span>
+          </Notice>
         )}
         {admin && <AutoConnectPanel plugins={['k3s']} onChanged={() => void reload()} />}
         {adding && <ConnectForm waiting={waiting} onCancel={() => setAdding(false)} onSaved={() => { setAdding(false); void reload() }} />}

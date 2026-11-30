@@ -22,6 +22,7 @@ import { KubeconfigError } from '../lib/k3s/kubeconfig'
 import type { FixAction, ProblemPod, Reading } from '../lib/k3s/parse'
 import { actorOf } from '../lib/http/request-actor'
 import { sendRefusal } from '../lib/failure'
+import { autoConnect } from '../lib/auto-connect'
 
 const svc = () => k3sService()
 const isAdminReq = (req: FastifyRequest) => hasRole(req.session?.role ?? 'viewer', 'admin')
@@ -88,6 +89,17 @@ export const k3sRoutes: FastifyPluginAsync = async (fastify) => {
   // Found by the scan, but no K3s login could be read there (admin: it names guests).
   fastify.get('/waiting', async (_req, reply) => {
     try { return { success: true, data: svc().waiting() } } catch (e) { return fail(reply, e) }
+  })
+
+  // "Read it from the guest": look inside the guests the scan found (read-only, the guarded executor, never an excluded or
+  // stopped one) for K3s's admin login again, now instead of in an hour. Admin, confirmed; never an API token.
+  fastify.post('/waiting/retry', async (req, reply) => {
+    if (req.apiToken) return reply.status(403).send({ success: false, code: 'token_forbidden', error: 'API tokens cannot do this.' })
+    try {
+      const before = svc().forgetMisses()
+      const r = await autoConnect().run('person')
+      return { success: true, data: { looked: before, waiting: svc().waiting(), waited: r.waited } }
+    } catch (e) { return fail(reply, e) }
   })
 
   // A cluster that cannot be read is a normal state: 200 with ok:false and the reason.
