@@ -46,6 +46,19 @@ export function partialWhy(row: UpdatesCheckCluster | null): string {
   return ''
 }
 
+/**
+ * True when the check's numbers were read before the last update job finished (or while it runs): they describe
+ * machines that have since changed, so no count or "Update now" may be built on them.
+ */
+export function olderThanJob(readAt: string | null | undefined, job: Pick<UpdatesJob, 'status' | 'finishedAt' | 'trigger'> | null): boolean {
+  if (!job || job.trigger === 'dry-run' || !job.finishedAt) return false
+  const read = readAt ? Date.parse(readAt) : NaN
+  const done = Date.parse(job.finishedAt)
+  return Number.isFinite(done) && (!Number.isFinite(read) || read < done)
+}
+
+export const RECHECK_TEXT = 'Re-checking after the update…'
+
 export type StatusLine = { text: string; sub: string; tone: 'good' | 'warn' | 'crit' | 'muted' }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
@@ -64,7 +77,7 @@ export function progressOf(job: Pick<UpdatesJob, 'steps'> | null): ProgressRow[]
   })
 }
 
-export function statusLine(i: { row: UpdatesCheckCluster | null; checking: boolean; phase: string | null; job: UpdatesJob | null; loaded: boolean; now?: number }): StatusLine {
+export function statusLine(i: { row: UpdatesCheckCluster | null; checking: boolean; phase: string | null; job: UpdatesJob | null; loaded: boolean; now?: number; staleAfterJob?: boolean }): StatusLine {
   const now = i.now ?? Date.now()
   const last = i.row?.lastOkAt ? `Last full check ${ago(Date.parse(i.row.lastOkAt))}.` : 'No full check yet.'
   if (i.phase) return { text: i.phase, sub: '', tone: 'muted' }
@@ -77,6 +90,8 @@ export function statusLine(i: { row: UpdatesCheckCluster | null; checking: boole
   if (i.job?.status === 'awaiting-confirm') return { text: 'An update plan is waiting for your OK', sub: `${i.job.pauseReason ? `${i.job.pauseReason} ` : ''}It is cancelled by itself after a day if you do nothing.`, tone: 'warn' }
   if (i.checking) return { text: 'Checking…', sub: last, tone: 'muted' }
   if (!i.loaded) return { text: 'Reading the last check…', sub: '', tone: 'muted' }
+  // Read before the last update finished: never shown as a count, whatever the row says.
+  if (i.staleAfterJob && i.row) return { text: RECHECK_TEXT, sub: `The numbers from ${ago(Date.parse(i.row.at))} are from before the update, so they are not shown.`, tone: 'muted' }
   const f = freshness(i.row, now)
   if (!i.row || f === 'none') return { text: 'Not checked yet', sub: 'Press Update now and it will check first.', tone: 'muted' }
   if (f === 'partial') return { text: 'The last check could not read everything', sub: `${partialWhy(i.row)} ${last}`.trim(), tone: 'warn' }
@@ -86,14 +101,29 @@ export function statusLine(i: { row: UpdatesCheckCluster | null; checking: boole
   return { text: `${plural(machines, 'machine')} ${machines === 1 ? 'has' : 'have'} updates${sec ? ` (${sec} with security fixes)` : ''}`, sub: last, tone: sec ? 'crit' : 'warn' }
 }
 
+/**
+ * Machines updated and machines that failed. A job read from the list carries no steps, only its report, so the report is
+ * the source of truth: it is one record for the whole run, however many times it paused, resumed or restarted HyperProx.
+ * Steps are used only when there is no report.
+ */
+export function outcomeCounts(job: Pick<UpdatesJob, 'steps' | 'report'>): { ok: number; failed: number } {
+  const r = job.report
+  if (r && (r.items?.length || r.changed?.length)) {
+    const failed = (r.items ?? []).filter(i => i.status === 'failed').length
+    const names = new Set((r.changed ?? []).map(c => c.target))
+    // A node reboot, or a machine already current, is not a machine updated: only what the report lists as changed counts.
+    return { ok: names.size, failed }
+  }
+  const rows = progressOf(job)
+  return { ok: rows.filter(x => x.state === 'done').length, failed: rows.filter(x => x.state === 'failed').length }
+}
+
 /** One sentence for the finished run, in plain words. */
 export function finishedLine(job: UpdatesJob | null): string | null {
   if (!job || ['running', 'paused', 'awaiting-confirm', 'planned'].includes(job.status)) return null
   const when = job.finishedAt ? ` ${ago(Date.parse(job.finishedAt))}` : ''
   if (job.status === 'cancelled') return `The last update was cancelled${when}. ${job.pauseReason ? `${job.pauseReason.replace(/\.$/, '')}.` : 'Nothing more was changed.'}`
-  const rows = progressOf(job)
-  const failed = rows.filter(r => r.state === 'failed').length
-  const ok = rows.filter(r => r.state === 'done').length
+  const { ok, failed } = outcomeCounts(job)
   if (job.status === 'failed' || failed) return `The last update finished${when}: ${plural(ok, 'machine')} updated, ${failed || 1} need${failed === 1 || !failed ? 's' : ''} a look. Open Advanced for the details.`
   if (job.trigger === 'dry-run') return `The last dry run finished${when}. Nothing was changed.`
   return `The last update finished${when}: ${plural(ok, 'machine')} updated, nothing needs attention.`

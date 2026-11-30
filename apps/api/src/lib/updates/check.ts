@@ -42,6 +42,11 @@ export interface CheckState {
   keys: Record<string, string[]>
   /** What the last message covered, and when it went. */
   notified: { at: string | null; keys: string[] }
+  /**
+   * An Updates job ended at this time and no check has started since. Kept in the file so that a restart of HyperProx
+   * (a deploy, a self-update) cannot lose a check that was owed: the numbers from before the job are never trusted.
+   */
+  owedSince?: string | null
 }
 
 export interface CheckStateStore { load(): CheckState; save(s: CheckState): void }
@@ -275,7 +280,11 @@ export class UpdatesChecker {
   private stoppedForJob = false
   private lastStartedAt = 0
 
-  constructor(private deps: CheckDeps) { this.last = this.now() }
+  constructor(private deps: CheckDeps) {
+    this.last = this.now()
+    // A check owed when HyperProx last stopped is still owed now.
+    try { if (this.deps.state.load().owedSince) this.owed = true } catch { /* no state yet */ }
+  }
 
   private now(): Date { return this.deps.now ? this.deps.now() : new Date() }
   private sleep(ms: number): Promise<void> { return ms > 0 ? (this.deps.sleep ?? sleepReal)(ms) : Promise.resolve() }
@@ -322,13 +331,15 @@ export class UpdatesChecker {
   }
 
   /** A check is coming because a job ended (not while the job is still running). */
-  private get recheck(): boolean { return this.recheckAt !== null }
+  private get recheck(): boolean { return this.recheckAt !== null || this.owed }
 
   /** An Updates job reached done, failed or cancelled: look again shortly, once, unless a check has started since. */
   jobEnded(): void {
     const t = this.now().getTime()
     this.jobEndedAt = t
     this.recheckAt = t + (this.deps.afterJobMs ?? 30_000)
+    // Written down now, not when the check finishes: a restart in between must not lose it.
+    try { const st = this.deps.state.load(); st.owedSince = this.now().toISOString(); this.deps.state.save(st) } catch (e: any) { this.deps.log?.(`[updates] could not record the owed check: ${e?.message ?? e}`, 'warn') }
   }
 
   /** The stored result for one cluster, for the Command center. No machine is touched. */
@@ -348,6 +359,7 @@ export class UpdatesChecker {
     this.abortReason = null
     this.stoppedForJob = false
     this.lastStartedAt = this.now().getTime()
+    const startedAt = this.lastStartedAt
     const state = this.deps.state.load()
     const at = this.now().toISOString()
     const fileMissing = !!this.deps.loadPolicy().missing
@@ -378,6 +390,11 @@ export class UpdatesChecker {
     this.owed = this.stoppedForJob || fresh.some(r => r.result === 'skipped' && r.reason === JOB_SKIP)
     this.owedLocked = fresh.some(r => r.result === 'skipped' && r.reason === LOCKED_SKIP)
     await this.notify(state, fresh)
+    // The owed check is paid by a run that started after the job ended and read everything; a job that ended while this
+    // one ran (or one that stopped it early) leaves it owed.
+    const owedSince = this.deps.state.load().owedSince
+    const paid = !this.stoppedForJob && !fresh.some(r => r.result === 'skipped')
+    state.owedSince = owedSince && !(paid && Date.parse(owedSince) <= startedAt) ? owedSince : null
     this.deps.state.save(state)
     this.deps.log?.(`[updates] ${trigger} check finished`)
     return this.status()
