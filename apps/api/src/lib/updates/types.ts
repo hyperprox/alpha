@@ -139,7 +139,7 @@ export type UpdatesAppIssue = {
   /** A blocking issue keeps the update out of the plan until it is fixed (by hand, or by approving `fix`). */
   blocking: boolean
   fix?:     UpdatesAppFix
-  /** "Someone is using it right now": the dialog offers to wait until it is idle. */
+  /** "Someone is using it right now" (Plex streams): the dialog offers to wait until it is idle. */
   busy?:    boolean
 }
 

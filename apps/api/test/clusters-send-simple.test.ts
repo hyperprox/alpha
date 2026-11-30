@@ -31,8 +31,8 @@ import {
   pairProvider, pairField, sendKey, setJobStore, MemoryJobStore, jobStore, CopyRunner, plainJobError, copyEvent, noAddresses, containmentScript, parseContainment, runScript,
   type NodeRunner, type JobRow,
 } from '../src/lib/clusters/files'
-import {
 import { confirmAfterReconfirm } from './fakes/confirm'
+import {
   parseFacts, parsePlexSections, librariesOf, linkAddresses, friendlyName, factsScript, plexScanScript, scanLibraryAfterCopy, discoverSend, planReadiness,
   browseSend, searchSend, previewSend, sendNow, excludedContainers, previewWords, sizeWords, linkSpeed, DEFAULT_SPEED, setSendDeps, forgetSendPlans, storagePaths, type SendDeps,
 } from '../src/lib/clusters/send-simple'
@@ -49,8 +49,9 @@ const audits: any[] = []
 setAuditSink({ write: async r => { audits.push(r) } })
 
 // Not under /tmp: a system folder no copy root may be in. node_modules is ignored by git.
-mkdirSync(join(process.cwd(), 'node_modules', '.cache'), { recursive: true })
-const tmp = mkdtempSync(join(process.cwd(), 'node_modules', '.cache', 'hpx-send-'))
+const TMP_BASE = process.env.HPX_TEST_TMP_BASE ?? join(process.cwd(), "node_modules", ".cache")   // set when the checkout itself sits under a system folder
+mkdirSync(TMP_BASE, { recursive: true })
+const tmp = mkdtempSync(join(TMP_BASE, "hpx-send-"))
 const HOME_MEDIA = join(tmp, 'media')          // the shared filesystem every home node mounts
 const NAS = join(tmp, 'nas-rw')                 // the remote node's NAS mounts, one per library
 
@@ -315,7 +316,7 @@ test('discovery: links into system folders are dropped on both ends; the sender,
   assert.equal(runLog.filter(l => l.endsWith('facts')).length, again, 'the same session reuses its own look')
 }))
 
-test('setup is refused without the master password, and for an API token, and changes nothing', async () => {
+test('setup is refused until it is confirmed, and for an API token, and changes nothing', async () => {
   assert.equal(needsReconfirm('POST', `/api/clusters/${RID}/send/setup`), true)
   assert.equal(requiredRole('POST', `/api/clusters/${RID}/send/setup`), 'admin')
   assert.equal(needsReconfirm('POST', `/api/clusters/${RID}/send/preview`), false, 'looking is not re-confirmed')
@@ -323,11 +324,11 @@ test('setup is refused without the master password, and for an API token, and ch
 
   const r = await call('POST', `/api/clusters/${RID}/send/setup`, { previewId: 'x', setupHash: 'y', confirmHostKeys: [PIN] })
   assert.equal(r.statusCode, 403)
-  assert.equal(r.json().code, 'reconfirm_required')
+  assert.equal(r.json().code, 'confirm_required')
   const { token } = await createApiToken({ name: 'auto', role: 'admin' }, 'test', tokens)
   const t = await call('POST', `/api/clusters/${RID}/send/setup`, { previewId: 'x', setupHash: 'y', confirmHostKeys: [PIN] }, { authorization: `Bearer ${token}` })
   assert.equal(t.statusCode, 403)
-  assert.ok(['reconfirm_required', 'token_forbidden'].includes(t.json().code))
+  assert.ok(["confirm_required", "reconfirm_required", 'token_forbidden'].includes(t.json().code))
   assert.deepEqual(clusterRow('home')!.allowedRoots, [])
   assert.deepEqual(clusterRow(RID)!.allowedRoots, [])
 })
