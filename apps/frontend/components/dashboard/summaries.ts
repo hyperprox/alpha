@@ -16,7 +16,7 @@ export function formatBinary(bytes: number, decimals = 1): string {
 
 // ── Storage ──────────────────────────────────────────────────────────────────
 
-export interface StorageSummary { used: number; total: number; pct: number; count: number }
+export interface StorageSummary { used: number; total: number; pct: number; count: number; fullest: { name: string; pct: number } | null }
 
 /**
  * Capacity of the storages Proxmox itself manages (the sum of what Datacenter ->
@@ -31,6 +31,7 @@ export interface StorageSummary { used: number; total: number; pct: number; coun
 export function summarizeStorage(storage: unknown): StorageSummary {
   const seen = new Set<string>()
   let used = 0, total = 0
+  let fullest: { name: string; pct: number } | null = null
   for (const s of Array.isArray(storage) ? storage : []) {
     if (!s || typeof s.storage !== 'string') continue
     if (s.active === 0 || s.enabled === 0) continue
@@ -41,8 +42,11 @@ export function summarizeStorage(storage: unknown): StorageSummary {
     seen.add(key)
     total += t
     used += Number(s.used) || 0
+    // The biggest pool must not hide behind small ones: remember the fullest storage by name.
+    const p = Math.round(((Number(s.used) || 0) / t) * 100)
+    if (!fullest || p > fullest.pct) fullest = { name: s.storage, pct: p }
   }
-  return { used, total, pct: total > 0 ? Math.round((used / total) * 100) : 0, count: seen.size }
+  return { used, total, pct: total > 0 ? Math.round((used / total) * 100) : 0, count: seen.size, fullest }
 }
 
 // ── High availability ────────────────────────────────────────────────────────

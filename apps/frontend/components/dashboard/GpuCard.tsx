@@ -229,6 +229,11 @@ export function GPUPanel({ gpu, gpuStatus }: { gpu: GPUInfoFull | null; gpuStatu
           return <span key={n.node} className="text-xs font-mono px-2 py-1 rounded" style={{ background:`${alpha(color, 8)}`, color, border:`1px solid ${alpha(color, 19)}` }}>{n.node} — {TYPE_LABELS[gpu0.type] ?? gpu0.type}</span>
         })}
       </div>
+      <div className="mb-3 text-sm" style={{ color:'var(--text-soft)' }}>
+        HyperProx can install the GPU reader for you. <a href="/settings/setup-checklist" style={{ color:'var(--accent)' }}>Set up monitoring</a>
+      </div>
+      <details>
+      <summary className="text-xs font-mono mb-2 cursor-pointer" style={{ color:'var(--text-muted)' }}>Do it by hand instead</summary>
       {allSameSteps ? (
         <div className="space-y-1.5">
           <div className="text-sm text-gray-500 mb-1">Run on each Proxmox node:</div>
@@ -260,6 +265,7 @@ export function GPUPanel({ gpu, gpuStatus }: { gpu: GPUInfoFull | null; gpuStatu
           ))}
         </div>
       )}
+      </details>
     </section>
   )
 }
