@@ -43,6 +43,12 @@ know or do before they install. Newest entry at the top.
 - Jellyfin problem cards come with fix buttons: restart a server that stopped answering, stop and rescan a stuck library scan, and update with the changelog.
 - "Your media folders" can be remembered in HyperProx, so later installs start from them.
 
+## 2026-11-30 — Signed releases
+
+### New
+- **Release tags are now signed.** The signing key's fingerprint and a short guide to checking a tag are in the docs and on hyperprox.dev, so you can confirm a release really came from HyperProx.
+    - Technical: SSH signing key published in `.github/allowed_signers`; see docs/verifying-releases.md. v0.9.0-beta was re-tagged (same commit) with a signature.
+
 ## 2026-11-30 — HyperProx 0.9.0-beta
 
 ### New

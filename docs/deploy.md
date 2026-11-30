@@ -45,6 +45,18 @@ run `pnpm` in the install directory by hand.
 
 To go back by hand: `bash bin/hyperprox-release activate <older release id>` (the ids are the folders in `releases/`).
 
+## Release tags are signed
+
+Releases are tagged with an SSH signature, never unsigned. One-time setup in the repository's local config (not global):
+
+```
+git config gpg.format ssh
+git config user.signingkey <path to release_ed25519.pub>
+git config tag.gpgSign true
+```
+
+Then `git tag -a vX.Y.Z -m "..."` signs automatically; check it with `git tag -v vX.Y.Z` (needs `gpg.ssh.allowedSignersFile .github/allowed_signers`). The private key stays on the release machine and is never copied or committed. See [verifying-releases.md](verifying-releases.md).
+
 ## Building and testing
 
 Do not build or test inside the install directory, and do not run feature work on the production machine.

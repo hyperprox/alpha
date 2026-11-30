@@ -6,6 +6,7 @@ Start with the [README](../README.md) for the pitch and the one-line install.
 - [Install](install.md): bootstrap, installing on a machine you already have, HTTPS, first-run setup, updating HyperProx
 - [Doing it by hand](manual-setup.md)
 - [Troubleshooting](troubleshooting.md)
+- [Verifying a release](verifying-releases.md): the signing key and how to check a tag
 - [The demo](demo.md) and [screenshots](screenshots.md)
 
 ## Features

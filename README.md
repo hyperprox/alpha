@@ -76,6 +76,7 @@ Details, and what is not protected: [docs/security-model.md](docs/security-model
 ## More
 
 - [Documentation index](docs/README.md): features, plug-ins, the Catalogue, architecture, troubleshooting and how HyperProx compares
+- [Verifying a release](docs/verifying-releases.md): the release signing key and how to check a tag
 - [CHANGELOG.md](CHANGELOG.md): every change in plain English, newest first (also at [hyperprox.dev/changelog.html](https://hyperprox.dev/changelog.html), with an [RSS feed](https://hyperprox.dev/feed.xml))
 - [ROADMAP.md](ROADMAP.md): what is built, partly built and next
 
