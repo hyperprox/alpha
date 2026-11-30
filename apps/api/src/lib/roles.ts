@@ -77,6 +77,16 @@ const PUBLIC_AUTH = new Set([
   '/api/auth/join/totp',
 ])
 
+// Single sign-on (routes/sso.ts). Which buttons the sign-in page shows, the redirect to the identity provider and its
+// return, and the directory (LDAP) form are public: there is no session yet. Each one checks for itself and none of
+// them can unlock HyperProx (lib/sso/service.ts).
+const SSO_PUBLIC = /^\/api\/auth\/sso\/(providers|oidc\/start|oidc\/callback|ldap\/sign-in)$/
+// The settings page and its tests (routes/sso.ts): reading and testing are admin, saving is the owner's (and asks for the
+// master password: it decides who can sign in).
+const SSO_ADMIN = /^\/api\/sso(\/|$)/
+/** A test reads only (it checks the saved settings against the provider): admin, no master password. */
+const SSO_TEST = /^\/api\/sso\/test\/(oidc|ldap)$/
+
 /**
  * nginx's auth_request for /grafana/ (config/nginx/conf.d/hyperprox-routes.inc). It answers for itself:
  * 204 for a signed-in person while unlocked, 401 otherwise, locked included. It needs any session (viewer),
@@ -442,11 +452,12 @@ export function requiredRole(method: string, path: string): Role | null {
   if (p === '/health' || p.startsWith('/health/')) return null
   // The public liveness probe (routes/health.ts publicHealthRoute): status only, GET/HEAD, nothing else under it.
   if (p === '/api/health' && (m === 'GET' || m === 'HEAD')) return null
-  if (PUBLIC_AUTH.has(p)) return null
+  if (PUBLIC_AUTH.has(p) || SSO_PUBLIC.test(p)) return null
   // Authenticates itself with METRICS_TOKEN (a scraper has no session).
   if (p === '/api/plugins/metrics' && (m === 'GET' || m === 'HEAD')) return null
 
   if (ROLE_MGMT.test(p)) return 'owner'
+  if (SSO_ADMIN.test(p)) return m === 'GET' || m === 'HEAD' || SSO_TEST.test(p) ? 'admin' : 'owner'
 
   // Sign-out only clears the caller's own cookie, so it must work with a stale one.
   if (p === '/api/auth/sign-out') return null
@@ -531,6 +542,7 @@ export function requiredRole(method: string, path: string): Role | null {
  *   POST   /api/vpn/wg/peers/:id/reveal                          a WireGuard device's configuration and private key
  *   POST|PUT|DELETE /api/users/...                               invite, confirm, change a role, remove a person
  *   POST|PUT|DELETE /api/auth/tokens/...                         create or revoke an API token, or change what one may do
+ *   PUT|POST|DELETE /api/sso/... (not /test)                      single sign-on settings and "use this as the sign-in" (who may sign in)
  *   anything but GET under /api/roles and /api/auth/roles        role management (reserved)
  *   POST   /api/remote/machines/:id/(tailscale|netbird)/manual-key    a one-time join key
  *   POST   /api/remote/machines/:id/(tailscale|netbird)/login-url     a sign-in link that joins a machine
@@ -552,6 +564,8 @@ export function needsPassword(method: string, path: string): boolean {
   if (m !== 'GET' && m !== 'HEAD' && ROLE_MGMT.test(p)) return true
   if ((m === 'POST' || m === 'DELETE' || m === 'PUT') && TOKENS.test(p)) return true
   if (m !== 'GET' && m !== 'HEAD' && /^\/api\/users(\/|$)/.test(p)) return true
+  // Single sign-on settings: who may sign in through which provider, and as what role.
+  if (m !== 'GET' && m !== 'HEAD' && SSO_ADMIN.test(p) && !SSO_TEST.test(p)) return true
   for (const [am, re] of ACCESS_PASSWORD) if (m === am && re.test(p)) return true
   return false
 }

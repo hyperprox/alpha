@@ -12,7 +12,7 @@ import { auditCredentialUse } from './audit'
 
 export type SecurityAction =
   | 'sign_in_failed' | 'reconfirm_failed' | 'setup_key_refused' | 'api_token_invalid' | 'api_token_forbidden'
-  | 'role_denied' | 'unlock_failed'
+  | 'role_denied' | 'unlock_failed' | 'sso_sign_in_failed'
 
 /**
  * The same event (action, who, address, reason) is written at most once a minute: a script hammering a bad token or

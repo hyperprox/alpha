@@ -19,7 +19,7 @@ import { updateEnvFile } from './env-file'
 import { decrypt, mask } from './crypto'
 import { getBroker, type SecretItem } from './vault/broker'
 import { isUnlocked, cachedSecret, putCachedSecret, removeCachedSecret, onLock, onUnlock } from './vault/state'
-import { actingSid, currentContext, grantedPluginSettingsSid, isTokenContext } from './auth'
+import { actingSid, currentContext, grantedPluginSettingsSid, isSsoContext, isTokenContext } from './auth'
 import { appLog } from './log-once'
 
 export interface CredentialDef {
@@ -68,6 +68,11 @@ export const CREDENTIAL_DEFS: CredentialDef[] = [
   // Namecheap
   { category: 'dns', provider: 'namecheap', key: 'api_key',  label: 'API Key',  masked: true,  envKey: 'NAMECHEAP_API_KEY' },
   { category: 'dns', provider: 'namecheap', key: 'username', label: 'Username', masked: false, envKey: 'NAMECHEAP_USERNAME' },
+
+  // Single sign-on (lib/sso). The settings that are not secret travel as one JSON field; the two secrets are their own.
+  { category: 'auth', provider: 'sso', key: 'config',             label: 'Single sign-on settings (no secrets)', masked: false },
+  { category: 'auth', provider: 'sso', key: 'oidc_client_secret', label: 'Single sign-on client secret',        masked: true  },
+  { category: 'auth', provider: 'sso', key: 'ldap_bind_password', label: 'Directory (LDAP) bind password',      masked: true  },
 
   // Ollama / AI
   { category: 'ai', provider: 'ollama', key: 'url',   label: 'Ollama URL',     masked: false, envKey: 'OLLAMA_URL' },
@@ -168,12 +173,21 @@ export class TokenVaultWriteError extends Error {
   }
 }
 
+/** A vault write attempted for a single-sign-on session. Only a vault sign-in can write to the vault (lib/auth.ts actingSid). */
+export class SsoVaultWriteError extends Error {
+  constructor(message = 'You signed in with single sign-on, and that cannot change what HyperProx keeps in its vault. Sign in with the vault account to make this change.') {
+    super(message)
+    this.name = 'SsoVaultWriteError'
+  }
+}
+
 /**
  * The session to write with. `target` is the item a write goes to: an API token's write is refused unless it is
  * an owner-granted plug-in settings save to that plug-in's own item (lib/auth.ts grantedPluginSettingsSid).
  */
 function requireSid(target?: { category: string; provider: string }): string {
   requireUnlocked()
+  if (isSsoContext()) throw new SsoVaultWriteError()
   if (isTokenContext()) {
     const granted = target ? grantedPluginSettingsSid(target.category, target.provider) : null
     if (granted) return granted
