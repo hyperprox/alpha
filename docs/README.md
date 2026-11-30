@@ -22,6 +22,7 @@ Start with the [README](../README.md) for the pitch and the one-line install.
 
 ## Plug-ins
 - [Overview](plugins/overview.md)
+- [Ollama](plugins/ollama.md)
 - [Arr Stack](plugins/arr-stack.md) · [Plex](plugins/plex.md) · [Home Assistant](plugins/home-assistant.md) · [Pi-hole and AdGuard Home](plugins/pihole-adguard.md)
 - [QNAP](plugins/qnap.md) · [ASUS routers](plugins/asus-routers.md) · [Proxmox Backup Server](plugins/proxmox-backup-server.md) · [Nextcloud](plugins/nextcloud.md)
 - [HAProxy](plugins/haproxy.md) · [Homepage](plugins/homepage.md) · [3proxy](plugins/3proxy.md) · [K3s](plugins/k3s.md) · [Package cache](plugins/package-cache.md)

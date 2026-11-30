@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
-import { GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
+import { DangerButton, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
 import { ReconfirmModal } from '@/components/vault/ReconfirmModal'
 import { Details, Feed, HudHeader, Page, Panel, Pill, styles as ks, type FeedTone, type PillTone, type StatChip } from '@/components/visual/kit'
 import ss from '../settings.module.css'
@@ -42,7 +42,7 @@ const KINDS: Record<Kind, { label: string; help: string; urlHint?: string; selfH
   ntfy:     { label: 'ntfy (phone push)', help: 'The topic address, e.g. https://ntfy.sh/your-own-topic. Add an access token if the topic is protected.', urlHint: 'https://ntfy.sh/your-topic', selfHost: true, lockedOk: true },
   gotify:   { label: 'Gotify', help: "Your Gotify server's /message address and an application token.", urlHint: 'https://gotify.example.com/message', selfHost: true, lockedOk: true },
   telegram: { label: 'Telegram', help: 'A bot token from @BotFather, and the chat to post to (a number like -1001234567890, or @channelname).', selfHost: false, lockedOk: true },
-  webhook:  { label: 'Generic webhook', help: 'HyperProx POSTs a small JSON message (see docs/notifications.md). A signing secret adds an HMAC signature you can check.', urlHint: 'https://example.com/hooks/hyperprox', selfHost: true, lockedOk: true },
+  webhook:  { label: 'Generic webhook', help: 'HyperProx sends your address a small JSON message with a title, a severity (info, warning or critical), the lines of the message and the time, plus ready-made text and content fields so Discord- and Slack-style receivers work as they are. A signing secret adds a signature you can check.', urlHint: 'https://example.com/hooks/hyperprox', selfHost: true, lockedOk: true },
 }
 
 const FAMILY_LABEL: Record<Family, string> = {
@@ -64,6 +64,13 @@ function detectKind(url: string): Kind | null {
   if (/\/message\/?$/.test(u.pathname)) return 'gotify'
   if (h.includes('ntfy')) return 'ntfy'
   return 'webhook'
+}
+
+/** Every time zone the browser knows, plus the saved one if it is not in that list. */
+function zoneNames(current: string): string[] {
+  let names: string[] = []
+  try { names = (Intl as any).supportedValuesOf('timeZone') as string[] } catch { /* older browser: the saved one only */ }
+  return current && !names.includes(current) ? [current, ...names] : names
 }
 
 function fmt(s: string | null) {
@@ -230,7 +237,7 @@ function ChannelModal({ editing, meta, onSaved, onClose }: {
         ) : (
           <>
             <div><label htmlFor="n-url" style={LABEL}>Address</label>
-              <input id="n-url" type="password" autoComplete="off" value={f.url} onChange={e => onUrl(e.target.value)}
+              <input id="n-url" type={needSecret ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={f.url} onChange={e => onUrl(e.target.value)}
                      placeholder={needSecret ? k.urlHint : `Saved (${editing?.mask}); leave blank to keep`} style={{ ...INPUT, fontFamily: 'var(--font-mono)' }} />
               <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>Saved in the vault. HyperProx never shows it again, only the end of it.</p></div>
             {(f.kind === 'ntfy' || f.kind === 'gotify') && (
@@ -277,10 +284,13 @@ function ChannelModal({ editing, meta, onSaved, onClose }: {
           <Toggle id="n-quiet" checked={f.quiet} onChange={v => set('quiet', v)} label="Hold messages during quiet hours, and send one summary when they end" />
           {f.quiet && (
             <div className="space-y-2 pl-6">
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div><label htmlFor="n-qs" style={LABEL}>From</label><input id="n-qs" type="time" value={f.qStart} onChange={e => set('qStart', e.target.value)} style={INPUT} /></div>
                 <div><label htmlFor="n-qe" style={LABEL}>Until</label><input id="n-qe" type="time" value={f.qEnd} onChange={e => set('qEnd', e.target.value)} style={INPUT} /></div>
-                <div><label htmlFor="n-qtz" style={LABEL}>Time zone</label><input id="n-qtz" value={f.qTz} onChange={e => set('qTz', e.target.value)} placeholder="server's" style={INPUT} /></div>
+                <div><label htmlFor="n-qtz" style={LABEL}>Time zone</label><select id="n-qtz" value={f.qTz} onChange={e => set('qTz', e.target.value)} style={{ ...INPUT, cursor: 'pointer' }}>
+                    <option value="">The HyperProx machine&apos;s</option>
+                    {zoneNames(f.qTz).map(z => <option key={z} value={z}>{z}</option>)}
+                  </select></div>
               </div>
               <div className="flex flex-wrap gap-3">
                 {DAY.map((d, i) => (
@@ -341,7 +351,7 @@ function DeleteModal({ c, onConfirm, onClose }: { c: Channel; onConfirm: () => v
         </p>
         <div className="flex gap-2 justify-end">
           <GhostButton type="button" onClick={onClose}>Cancel</GhostButton>
-          <PrimaryButton onClick={onConfirm} style={{ background: 'var(--crit)', color: 'var(--accent-ink)' }}>Delete</PrimaryButton>
+          <DangerButton onClick={onConfirm}>Delete</DangerButton>
         </div>
       </div>
     </Modal>
@@ -398,6 +408,12 @@ export default function NotificationsPage() {
     else flash('error', r.error ?? 'Could not send the test')
     setJustMade(null)
     load()
+  }
+
+  async function setEnabled(c: Channel, enabled: boolean) {
+    const r = await apiJson(`/api/settings/notifications/channels/${encodeURIComponent(c.id)}`, 'PUT', { enabled })
+    if (r.ok) { flash('info', `${enabled ? 'Resumed' : 'Paused'} "${c.name}".`); load() }
+    else flash('error', r.error ?? 'Could not change the channel')
   }
 
   async function remove(c: Channel) {
@@ -479,19 +495,23 @@ export default function NotificationsPage() {
                     {c.usableWhileLocked && <Tag tone="accent">Works while locked</Tag>}
                     {c.lanOverride && <Tag tone="warn">Self-hosted</Tag>}
                     {c.private && <Tag tone="good">Private</Tag>}
-                    {c.failingSince && <Tag tone="bad">Failing since {fmt(c.failingSince)}</Tag>}
                   </div>
                   <p className={ss.meta}>{c.secretReadable ? c.mask : 'Saved in the vault'}</p>
                   <p className={ss.said}>
                     {SEVERITY_LABEL[c.minSeverity]} · {eventsText(c.eventFilter)}{quietText(c.quietHours) ? ` · ${quietText(c.quietHours)}` : ''}
                   </p>
                   <p className={ss.meta} style={{ color: c.lastResult && !c.lastResult.ok ? 'var(--crit-soft)' : undefined }} title={exact(c.lastResult?.at)}>
-                    {c.lastResult ? `Last: ${c.lastResult.text}, ${inWords(c.lastResult.at) ?? fmt(c.lastResult.at)}` : 'Nothing sent yet'}
+                    {c.failingSince ? `Failing since ${fmt(c.failingSince)}${c.lastResult && !c.lastResult.ok ? `: ${c.lastResult.text}` : ''}`
+                      : c.lastResult ? `Last: ${c.lastResult.text}, ${inWords(c.lastResult.at) ?? fmt(c.lastResult.at)}` : 'Nothing sent yet'}
                   </p>
                   {canUse && (
                     <div className={ss.acts}>
                       <button type="button" onClick={() => test(c)} disabled={testing === c.id || !c.secretReadable} className={ss.mini} data-tone="accent"
-                              aria-label={`Send a test to ${c.name}`}>{testing === c.id ? 'Sending...' : 'Send test'}</button>
+                              aria-label={`Send a test to ${c.name}`}
+                              title={c.secretReadable ? undefined : 'This channel\'s address was saved while HyperProx was locked, so HyperProx cannot read it now. Unlock HyperProx, or edit the channel and enter the address again.'}>
+                        {testing === c.id ? 'Sending...' : c.failingSince ? 'Retry now' : 'Send test'}</button>
+                      <button type="button" onClick={() => setEnabled(c, !c.enabled)} className={ss.mini}
+                              aria-label={`${c.enabled ? 'Pause' : 'Resume'} ${c.name}`}>{c.enabled ? 'Pause' : 'Resume'}</button>
                       <button type="button" onClick={() => setEditing(c)} className={ss.mini} aria-label={`Edit ${c.name}`}>Edit</button>
                       <button type="button" onClick={() => setDeleting(c)} className={ss.mini} data-tone="bad" aria-label={`Delete ${c.name}`}>Delete</button>
                     </div>
