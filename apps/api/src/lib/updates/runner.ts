@@ -1079,7 +1079,7 @@ export class UpdatesRunner {
             snapshot = name
             return { status: 'ok', output: `snapshot ${name}` }
           }
-          case 'apt':    return this.guestApt(guest, policy, log, snapshot)
+          case 'apt':    return (step.detail ?? '').startsWith(DETAIL.stoppedApt) ? this.guestStoppedApt(guest, policy, log, snapshot) : this.guestApt(guest, policy, log, snapshot)
           case 'apt-packages': return this.guestPackages(guest, policy, packagesOf(step.detail), log, snapshot)
           case 'docker': {
             // A chosen compose project: only that one, by its name and every config file Docker lists for it now
@@ -1334,6 +1334,52 @@ export class UpdatesRunner {
     const reboot = await this.rebootGuest(guest, log)
     if (!reboot.ok) return { status: 'failed', reason: `upgraded, but the reboot failed: ${reboot.reason}`, output: tail(r.output) }
     return { status: 'ok', output: tail(r.output) + '\nrebooted: ' + reboot.reason }
+  }
+
+  /**
+   * "Update while stopped": start the guest, upgrade it, shut it down again. The policy is checked again now: a guest
+   * that is "never start", or no longer opted in, is not started. A guest found running is upgraded and left running.
+   * HA guests go through ha-manager (its desired state returns to stopped), others through pct/qm. The shutdown is
+   * attempted even when the upgrade failed, and a guest that cannot be shut down is reported loudly.
+   */
+  private async guestStoppedApt(guest: GuestListing, policy: Policy, log: LineSink, snapshot: string | null): Promise<Outcome> {
+    const pol = guestPolicy(policy, guest.vmid)
+    if (pol.neverStart) return { status: 'skipped', reason: 'the policy says never start this guest' }
+    if (!pol.updateWhileStopped) return { status: 'skipped', reason: 'the policy no longer allows updating this guest while it is stopped' }
+    const noReboot: Policy = { ...policy, guests: { ...policy.guests, [String(guest.vmid)]: { ...policy.guests[String(guest.vmid)], reboot: 'never' } } }
+    const now = (await this.exec.listGuests()).find(g => g.vmid === guest.vmid)
+    if (!now) return { status: 'failed', reason: `guest ${guest.vmid} is no longer in the cluster` }
+    if (now.running) {
+      log('it is running now: updated in place and left running')
+      await this.exec.guestExec(now, GUEST_REFRESH_SCRIPT, undefined, 10 * 60_000).catch(() => undefined)
+      return this.guestApt(now, noReboot, log, snapshot)
+    }
+    const sid = `${now.type === 'lxc' ? 'ct' : 'vm'}:${now.vmid}`
+    const ha = (await this.exec.haResources()).includes(sid)
+    const isUp = async () => (await this.exec.listGuests()).some(g => g.vmid === now.vmid && g.running)
+    log(`starting ${sid}${ha ? ' through ha-manager' : ''}`)
+    await this.mustExec(now.node, ha ? haSetState(sid, 'started') : `${now.type === 'qemu' ? 'qm' : 'pct'} start ${now.vmid}`, log)
+    let result: Outcome
+    try {
+      const up = await this.waitFor(async () => (await this.exec.guestExec(now, 'true', undefined, 30_000).catch(() => ({ code: 1 }))).code === 0, this.timing.guestBootMs)
+      if (!up) result = { status: 'failed', reason: `${sid} was started but did not answer in time${now.type === 'qemu' ? ' (is its guest agent installed?)' : ''}; it is being shut down again` }
+      else {
+        const r = await this.exec.guestExec(now, GUEST_REFRESH_SCRIPT, undefined, 10 * 60_000).catch((e: any) => ({ code: -1, output: String(e?.message ?? e), timedOut: false }))
+        if (r.code !== 0) log(`apt update failed (${tail(r.output, 200).trim()}); upgrading from the lists it has`)
+        result = await this.guestApt(now, noReboot, log, snapshot)
+      }
+    } catch (e: any) {
+      result = { status: 'failed', reason: `${e?.message ?? e}` }
+    }
+    log(`shutting ${sid} down again`)
+    let down = false
+    try {
+      if (ha) await this.mustExec(now.node, haSetState(sid, 'stopped'), log)
+      else await this.mustExec(now.node, `${now.type === 'qemu' ? 'qm' : 'pct'} shutdown ${now.vmid} --timeout 180`, log)
+      down = await this.waitFor(async () => !(await isUp()), this.timing.guestBootMs)
+    } catch { down = false }
+    if (!down) return { status: 'failed', reason: `${result.status === 'ok' ? 'updated, but ' : ''}${sid} could NOT be shut down again and is still running: stop it by hand`, output: result.output }
+    return result.status === 'ok' ? { ...result, output: `${result.output ?? ''}\nshut down again` } : result
   }
 
   /** HA-managed guests go through ha-manager, never qm/pct: the HA stack owns their state. */
