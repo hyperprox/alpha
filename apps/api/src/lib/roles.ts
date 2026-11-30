@@ -278,6 +278,10 @@ const FWDPROXY_RECONFIRM = /^\/api\/plugins\/3proxy\/proxies\/[^/]+\/(users(\/[^
 // The package cache (routes/aptcache.ts): admin for every method, reads included (a reading names the guests that use
 // it); its gallery card (/api/plugins/apt-cacher-ng/data) stays a viewer read. Who may use it, Updates' "Use the package
 // cache" and writing or removing the setting on every guest are also re-confirmed.
+// Templates (routes/templates.ts): admin for every method, reads included (the wizard names addresses and IDs). Every
+// change is confirmed on the page and refused to API tokens. No master password: the login it makes goes to the vault.
+const TEMPLATES = /^\/api\/templates(\/|$)/
+const TEMPLATES_RECONFIRM = /^\/api\/templates\/(ct\/download|download|volumes\/delete|vm\/convert|create\/apply|cloud\/apply)$/
 const APTCACHE = /^\/api\/plugins\/apt-cacher-ng\/(caches|use|guests)(\/|$)/
 // Immich, Open WebUI, Ollama, LLDAP, Authelia and Authentik (routes/immich.ts, routes/openwebui.ts, routes/ollama-plugin.ts, routes/lldap-plugin.ts, ...): admin for every method, reads included (the overview names
 // Immich's users and what each stores); each gallery card (/api/plugins/<id>/data) stays a viewer read. Every fix is
@@ -476,6 +480,7 @@ export function requiredRole(method: string, path: string): Role | null {
   if (FWDPROXY.test(p)) return 'admin'
   if ((m === 'GET' || m === 'HEAD') && FWDPROXY_ADMIN_READ.test(p)) return 'admin'
   if (APTCACHE.test(p)) return 'admin'
+  if (TEMPLATES.test(p)) return 'admin'
   if (APP_PLUGINS.test(p)) return 'admin'
   if (AUTO_CONNECT.test(p)) return 'admin'
   if (REMOVED_GUESTS.test(p)) return 'admin'
@@ -609,6 +614,7 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
   if (HOMEPAGE_RECONFIRM.test(p)) return true
   if (FWDPROXY_RECONFIRM.test(p)) return true
   if (APTCACHE_RECONFIRM.test(p)) return true
+  if (m === 'POST' && TEMPLATES_RECONFIRM.test(p)) return true
   if (APP_PLUGINS_FIX.test(p)) return true
   if (m === 'PUT' && PLUGIN_SETTINGS.test(p)) return true
   // Disconnecting a plug-in deletes its vault item (every key it had).

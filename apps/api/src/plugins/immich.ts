@@ -14,6 +14,8 @@
 
 import type { Plugin, PluginContext, PluginDetail, PluginTileData } from '../lib/plugin-host'
 import { readOverview, type ImmichOverview } from '../lib/immich/service'
+import { composeProvider } from '../lib/app-updates/compose-app'
+import { IMMICH_APP } from '../lib/app-updates/app-sources'
 
 export function size(bytes: number): string {
   if (bytes >= 1024 ** 4) return `${(bytes / 1024 ** 4).toFixed(1)} TB`
@@ -59,11 +61,12 @@ export function detailOf(o: ImmichOverview): PluginDetail {
 }
 
 export const immichPlugin: Plugin = {
+  appUpdates: [composeProvider(IMMICH_APP)],
   manifest: {
     id: 'immich',
     name: 'Immich',
-    about: 'Shows your photo library at a glance: how many photos and videos, who uses how much space, whether an update is waiting, and every job queue. A paused queue or failed jobs get a fix button.',
-    description: 'Your photo library: how many photos and videos, who uses how much, the version and whether an update exists, and every job queue. A paused queue or failed jobs get a fix button.',
+    about: 'Shows your photo library at a glance: how many photos and videos, who uses how much space, whether an update is waiting, and every job queue. You can resume a paused queue or clear failed jobs from the page.',
+    description: 'Your photo library: how many photos and videos, who uses how much, the version and whether an update exists, and every job queue. You can resume a paused queue or clear failed jobs from the page.',
     kind: 'device',
     icon: '🖼️',
     baseUrlSetting: 'url',

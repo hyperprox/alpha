@@ -27,6 +27,7 @@ import { hasRole } from '../lib/roles'
 import { onLock } from '../lib/vault/state'
 import { trackSocket } from '../lib/session-sockets'
 import { requireConfirm } from '../lib/confirm'
+import { editorView, editPolicy, checkOp, precheck, PolicyEditError } from '../lib/updates/policy-edit'
 import { policyStatus, unmatchedSections, sectionKeyFor, type PolicyLoad } from '../lib/updates/policy'
 import { type UpdatesExecutor } from '../lib/updates/executor'
 import { annotatePlanSafety } from '../lib/updates/ceph-checks'
@@ -42,7 +43,11 @@ import { listClusters } from '../lib/clusters/registry'
 import { selfVmidOf } from '../lib/updates/inventory'
 import { planHash, PLAN_HASH } from '../lib/updates/plan-hash'
 import { AUTO_INSTALL_TIME, withAutoInstall, type AutoInstallStore } from '../lib/updates/auto-install'
-import { buildSelectedPlan, parseTargetId, MAX_SELECTION, type GuardContext } from '../lib/updates/targets'
+import { buildSelectedPlan, parseTargetId, targetId, MAX_SELECTION, type GuardContext } from '../lib/updates/targets'
+import { buildAppPlanView, listAppEntries, pickEntry } from '../lib/updates/app-update'
+import { buildAllPlanView, buildCard, providerIdsOf, runnable } from '../lib/updates/plugin-card'
+import { PLUGINS } from '../plugins'
+import { appUpdateProviders, runPluginUpdateInfo, type ShownUpdate } from '../lib/plugin-host'
 import { jobLog } from '../lib/log-once'
 import { UpdatesRuntime, updatesRuntime } from '../lib/updates/runtime'
 import { addSubscriber, broadcast, closeAllSubscribers, removeSubscriber, subscriberCount } from '../lib/updates/broadcast'
@@ -63,6 +68,8 @@ export interface UpdatesRouteDeps {
   remoteExec?: (clusterId: string) => UpdatesExecutor
   /** The policy file; its top level is home's, `clusters:` holds the remotes'. */
   loadPolicy?: () => PolicyLoad
+  /** Where the Policy editor reads and writes (tests); default the policy file's path. */
+  policyFile?: string
   /** Where the daily check keeps its result. Default data/updates-check.json. */
   checkState?: CheckStateStore
   /** The daily check's pauses between machines. */
@@ -141,6 +148,7 @@ function selectionFrom(raw: unknown): string[] | null {
   return raw.every(x => typeof x === 'string' && parseTargetId(x)) ? [...new Set(raw as string[])] : null
 }
 
+const APP_PROVIDER = /^[a-z0-9][a-z0-9-]{0,40}$/
 const EMPTY_SELECTION = 'Pick at least one machine, or run Check now first.'
 const CHECK_BUSY = 'The daily updates check is reading machines right now. Try again when it has finished (its card on this page shows it); it never takes longer than a few minutes per cluster.'
 
@@ -186,6 +194,42 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     const treeFor = (s: ClusterUpdates, inv: Parameters<UpdatesRuntime['treeFor']>[1], guards?: GuardContext) => rt.treeFor(s, inv, guards)
 
     fastify.addHook('preHandler', adminOnly)
+
+    // --- The Policy editor: admin only, home only, every change confirmed on the page and audited. Never an API token. ---
+    const editorRefusal = (reply: FastifyReply, e: unknown) => {
+      if (!(e instanceof PolicyEditError)) return sendError(reply, e)
+      if (e.code === 'stale') return sendRefusal(reply, 409, 'policy_changed', e.message)
+      if (e.code === 'typed') return sendRefusal(reply, 400, 'typed_required', e.message)
+      if (e.code === 'unreadable') return sendRefusal(reply, 409, 'policy_unreadable', e.message)
+      return sendRefusal(reply, 400, 'invalid_request', e.message)
+    }
+    fastify.get('/policy/editor', async (req, reply) => {
+      if (isTokenSession(req)) return sendRefusal(reply, 403, 'token_refused', 'An API token cannot open the policy editor. Sign in to edit the policy.')
+      if (svc().remote) return sendRefusal(reply, 400, 'not_available', "A remote cluster's policy is edited in config/updates.yaml.")
+      try { return editorView(deps.policyFile) } catch (e) { return editorRefusal(reply, e) }
+    })
+    fastify.put<{ Body: { op?: unknown; etag?: unknown; typed?: unknown } }>('/policy/editor', async (req, reply) => {
+      const s = svc()
+      if (isTokenSession(req)) return sendRefusal(reply, 403, 'token_refused', 'An API token cannot change the updates policy. Sign in to edit it.')
+      if (s.remote) return sendRefusal(reply, 400, 'not_available', "A remote cluster's policy is edited in config/updates.yaml.")
+      const { etag, typed } = req.body ?? {}
+      if (typeof etag !== 'string' || !etag) return sendRefusal(reply, 400, 'invalid_request', 'etag is what the editor was showing')
+      if (typed !== undefined && typeof typed !== 'string') return sendRefusal(reply, 400, 'invalid_request', 'typed is text')
+      let op
+      try {
+        op = checkOp(req.body?.op)
+        // Stale file and the typed confirmation are checked before the in-page confirmation is spent.
+        precheck({ op, etag, typed, file: deps.policyFile })
+      } catch (e) { return editorRefusal(reply, e) }
+      if (!(await confirmed(req, reply))) return reply
+      try {
+        const r = await editPolicy({
+          op, etag, typed, file: deps.policyFile, by: req.session?.email ?? 'an admin',
+          audit: async i => { await s.store.audit('updates.policy.edit', s.ref.id, { ...i, ...auditBy(actorOf(req)) }) },
+        })
+        return r.view
+      } catch (e) { return editorRefusal(reply, e) }
+    })
 
     fastify.get('/policy', async () => {
       const s = svc()
@@ -283,6 +327,78 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
       } catch (e) { return sendError(reply, e) }
     })
 
+    // --- One app: "Update <app> to <version>" ----------------------------------------------------------------
+    // The apps the inventory found (optionally one guest's, or one provider's), each with the target id that selects it.
+    // Read-only. `refresh=1` reads the guests again first.
+    fastify.get<{ Querystring: { vmid?: string; provider?: string; refresh?: string } }>('/apps', async (req, reply) => {
+      const q = req.query
+      if (q.vmid !== undefined && !/^\d{1,9}$/.test(q.vmid)) return sendRefusal(reply, 400, 'invalid_request', 'vmid is a guest id')
+      if (q.provider !== undefined && !APP_PROVIDER.test(q.provider)) return sendRefusal(reply, 400, 'invalid_request', 'provider is an app id such as ollama')
+      try {
+        const s = svc()
+        if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
+        const inv = await s.inventory(q.refresh === '1' || q.refresh === 'true')
+        return { refreshedAt: inv.refreshedAt, cluster: { ...s.ref }, apps: listAppEntries(inv, { vmid: q.vmid === undefined ? undefined : Number(q.vmid), provider: q.provider }) }
+      } catch (e) { return sendError(reply, e) }
+    })
+
+    // What "Update this app" would do, read-only: the planner's plan for that one app (and any config changes named in
+    // `fix`), in words, with the selection and approvals to send to POST /jobs. Nothing is started here.
+    fastify.get<{ Querystring: { vmid?: string; provider?: string; key?: string; fix?: string; refresh?: string } }>('/apps/plan', async (req, reply) => {
+      const q = req.query
+      if (!/^\d{1,9}$/.test(q.vmid ?? '') || !APP_PROVIDER.test(q.provider ?? '')) return sendRefusal(reply, 400, 'invalid_request', 'vmid and provider are needed')
+      if (q.key !== undefined && !/^[a-f0-9]{6,64}$/.test(q.key)) return sendRefusal(reply, 400, 'invalid_request', 'key is an app key from /apps')
+      const fixes = approvalsFrom(q.fix)
+      if (!fixes || !fixes.every(f => f.startsWith('fix:'))) return sendRefusal(reply, 400, 'invalid_request', 'fix is a comma-separated list of config-change ids from /apps')
+      try {
+        const s = svc()
+        if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
+        const inv = await s.inventory(q.refresh === '1' || q.refresh === 'true')
+        const { entry, why } = pickEntry(listAppEntries(inv, { vmid: Number(q.vmid), provider: q.provider, key: q.key }))
+        if (!entry) return sendRefusal(reply, 404, 'not_found', why ?? 'No such app')
+        // Only config changes this app really offers.
+        const offered = new Set(entry.app.issues.flatMap(i => (i.fix ? [i.fix.id] : [])))
+        const fixIds = fixes.filter(f => offered.has(f))
+        const select = [entry.targetId, ...fixIds.map(f => targetId.fix(entry.vmid, f))]
+        const approve = [...(entry.app.approvalId ? [entry.app.approvalId] : []), ...fixIds]
+        const { load, selfVmid, guards } = treeFor(s, inv, await guardsFor(s))
+        const plan = buildSelectedPlan(inv, load.policy, {
+          ...guards, selection: select, approvals: approve, selfVmid,
+          policyNote: load.loaded ? undefined : `${load.error ?? 'No policy file'} — runs are refused until the policy file loads.`,
+        })
+        return { ...buildAppPlanView(entry, { ...plan, planHash: planHash(plan) }, approve, select), cluster: { ...s.ref } }
+      } catch (e) { return sendError(reply, e) }
+    })
+
+
+    // The Updates card of one plug-in: each program it can update (read from the guests, as the Updates page does) and
+    // each it only shows, with versions, notes and the time the guests were read. `plan=1` adds the plan for "Update all in
+    // this plug-in". Read-only; starting is POST /jobs with the plan's selection, approvals and hash.
+    fastify.get<{ Querystring: { plugin?: string; plan?: string; refresh?: string } }>('/plugin-apps', async (req, reply) => {
+      const q = req.query
+      const plugin = PLUGINS.find(p => p.manifest.id === q.plugin)
+      if (!plugin) return sendRefusal(reply, 404, 'not_found', 'No such plug-in')
+      try {
+        const s = svc()
+        if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
+        const ids = providerIdsOf(appUpdateProviders(PLUGINS), plugin.manifest.id)
+        let shown: ShownUpdate[] = []
+        if (plugin.updateInfo) shown = await runPluginUpdateInfo(plugin).catch(() => [])
+        if (!ids.length && !shown.length) return { cluster: { ...s.ref }, card: null }
+        const inv = await s.inventory(q.refresh === '1' || q.refresh === 'true')
+        const entries = ids.flatMap(id => listAppEntries(inv, { provider: id }))
+        const card = buildCard(plugin.manifest.id, entries, shown, inv.refreshedAt)
+        if (q.plan !== '1') return { cluster: { ...s.ref }, card }
+        const run = runnable(entries)
+        const select = run.map(e => e.targetId)
+        const approve = run.flatMap(e => (e.app.approvalId ? [e.app.approvalId] : []))
+        const { load, selfVmid, guards } = treeFor(s, inv, await guardsFor(s))
+        const plan = !select.length ? ({ steps: [], refused: [], warnings: [] } as any) : buildSelectedPlan(inv, load.policy, { ...guards, selection: select, approvals: approve, selfVmid,
+          policyNote: load.loaded ? undefined : `${load.error ?? 'No policy file'} — runs are refused until the policy file loads.` })
+        return { cluster: { ...s.ref }, card, all: buildAllPlanView(plugin.manifest.id, entries, { ...plan, planHash: planHash(plan) }, select, approve) }
+      } catch (e) { return sendError(reply, e) }
+    })
+
     fastify.post<{ Body: { mode?: string; scope?: string; approve?: unknown; select?: unknown; autoReboot?: unknown; planHash?: unknown } }>('/jobs', async (req, reply) => {
       const mode = req.body?.mode
       if (mode !== 'run' && mode !== 'dry-run') return sendRefusal(reply, 400, 'invalid_request', "mode must be 'run' or 'dry-run'")
@@ -364,8 +480,10 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
       const target = req.body?.target
       if (typeof target !== 'string' || !/^\d{1,9}$/.test(target)) return sendRefusal(reply, 400, 'invalid_request', 'target must be a guest id')
       const s = svc()
-      if (s.remote && !(await confirmed(req, reply))) return reply
       if (checker.running) return sendRefusal(reply, 409, 'check_busy', CHECK_BUSY)
+      if (!(await s.store.getJob(req.params.id).catch(() => null))) return sendRefusal(reply, 404, 'not_found', `No job ${req.params.id}`)
+      // Always confirmed on the page (never an API token): it restores a guest from a snapshot and drops what changed since.
+      if (!(await confirmed(req, reply))) return reply
       try {
         const job = await s.runner.rollbackGuest(req.params.id, target, req.session?.email)
         return reply.status(202).send({ job: jobView(job, await s.store.getSteps(job.id)) })
@@ -475,6 +593,15 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     let lastManual = 0
     const manualAfter = () => (lastManual ? new Date(lastManual + manualGap).toISOString() : null)
     fastify.get('/check', async () => ({ ...checker.status(), manualAfter: manualAfter() }))
+    // "Skip and finish without it": a machine that is taking too long is left out of this check (it is listed as not read).
+    fastify.post<{ Body: { key?: string } }>('/check/skip', async (req, reply) => {
+      if (isTokenSession(req)) return sendRefusal(reply, 403, 'token_refused', 'An API token cannot change a running check. Sign in to do this.')
+      const key = typeof req.body?.key === 'string' ? req.body.key : ''
+      if (!/^(node:[A-Za-z0-9._-]{1,64}|guest:\d{1,9})$/.test(key)) return sendRefusal(reply, 400, 'invalid_request', 'key must be node:<name> or guest:<id>')
+      if (!checker.skip(key)) return sendRefusal(reply, 409, 'not_reading', 'That machine is not being read right now.')
+      await store.audit('updates.check.skip', 'check', { ...auditBy(actorOf(req)), key })
+      return reply.status(202).send({ ...checker.status(), manualAfter: manualAfter() })
+    })
     fastify.post('/check', async (req, reply) => {
       if (isTokenSession(req)) return sendRefusal(reply, 403, 'token_refused', 'An API token cannot start the updates check. Sign in to start one.')
       if (checker.running) return sendRefusal(reply, 409, 'check_running', 'A check is already running.', { status: checker.status() })

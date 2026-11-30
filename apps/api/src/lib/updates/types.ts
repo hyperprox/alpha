@@ -112,6 +112,12 @@ export type UpdatesGuest = {
   lastBackup?:      { at: string; ok: boolean; thisGuest: boolean } | null
   /** Compose projects in the guest and their images (home cluster). */
   compose?:         UpdatesComposeProject[]
+  /** Stopped, and the policy lets a run start it, update it and shut it down again ("update while stopped"). */
+  stoppedUpdate?:   boolean
+  /** The policy says Updates must never start this guest. */
+  neverStart?:      boolean
+  /** The note the policy carries for this guest (why it is excluded, say). */
+  policyNote?:      string
   error?:           string
 }
 
@@ -133,9 +139,16 @@ export type UpdatesAppIssue = {
   /** A blocking issue keeps the update out of the plan until it is fixed (by hand, or by approving `fix`). */
   blocking: boolean
   fix?:     UpdatesAppFix
+  /** "Someone is using it right now": the dialog offers to wait until it is idle. */
+  busy?:    boolean
 }
 
-export type UpdatesAppNote = { version: string; url?: string; text: string }
+export type UpdatesAppNote = {
+  version: string; url?: string; text: string
+  /** A line of the notes talks about a breaking change, a migration or a deprecation. */
+  breaking?: boolean
+  breakingLines?: string[]
+}
 
 export type UpdatesApp = {
   provider:       string            // provider id, e.g. "meshcentral"
@@ -152,11 +165,46 @@ export type UpdatesApp = {
   isSecurity:     boolean
   securityNote?:  string            // the line or advisory that made it a security update
   notes:          UpdatesAppNote[]  // release notes between installed and latest, newest first, trimmed
+  notesUrl?:      string
+  notesMissing?:  boolean
   issues:         UpdatesAppIssue[]
   rollback:       string            // how to undo an update, in words
   /** Send this id to approve the update to `latest` for one run; null when there is nothing to approve. */
   approvalId:     string | null
   error?:         string
+}
+
+// --- "Update this app": one app's plan, for the button wherever it appears --------------
+
+/** An app the inventory found, with the guest it is in and the Updates target id that selects it. */
+export type UpdatesAppEntry = {
+  vmid:            number
+  guestName:       string
+  node:            string
+  guestType:       'lxc' | 'qemu'
+  snapshotCapable: boolean
+  targetId:        string
+  updateAvailable: boolean
+  app:             UpdatesApp
+}
+
+/** What "Update <app> to <version>" will do, in words, and what to send to start it (POST /api/updates/jobs). */
+export type UpdatesAppPlan = {
+  app:      { provider: string; name: string; key: string; installed: string; latest: string | null; isSecurity: boolean; mode: UpdatesAppMode }
+  guest:    { vmid: number; name: string; node: string; type: 'lxc' | 'qemu' }
+  select:   string[]
+  approve:  string[]
+  planHash?: string
+  steps:    { action: string; words: string }[]
+  snapshot: { taken: boolean; words: string }
+  issues:   { message: string; blocking: boolean; fix?: UpdatesAppFix; busy?: boolean }[]
+  notes:    UpdatesAppNote[]
+  notesUrl?: string
+  notesMissing?: boolean
+  rollback: string
+  confirm:  string
+  canStart: boolean
+  blocked:  string | null
 }
 
 export type UpdatesInventory = { refreshedAt: string; nodes: UpdatesNode[]; guests: UpdatesGuest[]; cluster?: UpdatesClusterRef
@@ -379,6 +427,25 @@ export type UpdatesJob = {
   steps:        UpdatesStep[]
 }
 
+/** What the Policy editor shows and changes (GET/PUT /api/updates/policy/editor). */
+export type UpdatesPolicyEditMeta = { by: string; at: string; summary: string }
+export type UpdatesPolicyEditor = {
+  path: string
+  /** Sent back with every change; a change made against an older file is refused. */
+  etag: string
+  guests: { vmid: number; excluded: boolean; note?: string; updateWhileStopped: boolean; neverStart: boolean }[]
+  nodes: { node: string; upgrade: 'upgrade' | 'dist-upgrade'; reboot: 'auto' | 'manual'; requireHolds: string[]; requirePin?: string; protected: boolean; explicit: boolean }[]
+  acceptedWarnings: string[]
+  schedule: { enabled: boolean; cron: string; windowHours: number }
+  edited: UpdatesPolicyEditMeta | null
+  history: UpdatesPolicyEditMeta[]
+}
+export type UpdatesPolicyOp =
+  | { kind: 'guest'; vmid: number; include?: boolean; note?: string | null; updateWhileStopped?: boolean; neverStart?: boolean }
+  | { kind: 'node'; node: string; upgrade?: 'upgrade' | 'dist-upgrade'; addHold?: string; removeHold?: string; requirePin?: string | null; protected?: boolean }
+  | { kind: 'warnings'; accepted: string[] }
+  | { kind: 'schedule'; enabled?: boolean; cron?: string; windowHours?: number }
+
 export type UpdatesPolicyStatus = {
   loaded:   boolean
   path:     string
@@ -443,8 +510,36 @@ export type UpdatesCheckCluster = {
   security:  number
 }
 
+/** One machine in a running check. `key` is `node:<name>` or `guest:<vmid>`. */
+export type UpdatesCheckProgressItem = {
+  key:     string
+  kind:    'node' | 'guest'
+  name:    string
+  /** waiting: nothing yet. refreshing: apt update (read-only). reading: working out what is pending. */
+  state:   'waiting' | 'refreshing' | 'reading' | 'done' | 'failed' | 'skipped'
+  /** Whether its package lists were refreshed (na: not applicable, e.g. a guest left alone or stopped). */
+  lists:   'todo' | 'doing' | 'done' | 'na'
+  /** When the current state began, for "taking longer than usual". */
+  since?:  string
+  packages?: number
+  security?: boolean
+  reason?:   string
+}
+
+/** Live progress of the running check, for the cluster it is reading now. */
+export type UpdatesCheckProgress = {
+  cluster:   UpdatesClusterRef
+  startedAt: string
+  /** What it is doing right now, in plain words. */
+  phase:     'listing' | 'refreshing' | 'reading'
+  note:      string
+  items:     UpdatesCheckProgressItem[]
+}
+
 export type UpdatesCheckStatus = {
   running:   boolean
+  /** Present only while a check runs. */
+  progress?: UpdatesCheckProgress | null
   lastRun:   string | null
   nextRun:   string | null
   clusters:  UpdatesCheckCluster[]
@@ -461,3 +556,55 @@ export type UpdatesWsPayload =
   | { kind: 'job';  job: Omit<UpdatesJob, 'steps'> }
   | { kind: 'step'; jobId: string; step: UpdatesStep }
   | { kind: 'log';  jobId: string; stepId: string; line: string }
+
+// --- The Updates card inside a plug-in ----------------------------------------------------------------------
+
+/** One program on a plug-in's Updates card: updatable here (an entry the inventory found) or shown only. */
+export type UpdatesCardProgram = {
+  /** `update`: HyperProx can update it. `show`: it only shows the version and notes. */
+  kind:            'update' | 'show'
+  name:            string
+  where?:          string                // the guest, for programs HyperProx updates
+  installed:       string | null
+  latest:          string | null
+  updateAvailable: boolean
+  notes:           UpdatesAppNote[]
+  notesUrl:        string | null
+  /** Shown for `update` programs. */
+  ref?:            { vmid: number; provider: string; key: string }
+  /** Why it cannot be updated from here right now (a blocking issue), or null. */
+  blocked:         string | null
+  /** The program says an update is waiting, but could not say which version (`show` programs). */
+  unknown?:        string
+  /** Shown for `show` programs: where to update it, why HyperProx does not, and a link when there is a page. */
+  updateWhere?:    string
+  why?:            string
+  updateUrl?:      string | null
+  updateLabel?:    string
+  error?:          string
+}
+
+export type UpdatesCard = {
+  plugin:       string
+  /** When the guests were last read (the inventory's own time). */
+  checkedAt:    string | null
+  programs:     UpdatesCardProgram[]
+  /** How many can be updated from here right now. */
+  updatable:    number
+  /** The ids "Update all in this plug-in" would run, for the plan. */
+  updateAll:    boolean
+}
+
+/** The plan for "Update all in this plug-in": every program with an update waiting, one at a time. */
+export type UpdatesAllPlan = {
+  plugin:   string
+  programs: { name: string; guest: string; installed: string; latest: string; notes: UpdatesAppNote[]; notesUrl?: string }[]
+  skipped:  { name: string; why: string }[]
+  select:   string[]
+  approve:  string[]
+  planHash?: string
+  snapshots: string
+  confirm:  string
+  canStart: boolean
+  blocked:  string | null
+}

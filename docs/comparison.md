@@ -5,6 +5,8 @@ projects were last checked against their own documentation, sites, repositories 
 interface and Portainer, are described as of writing, from their documentation). Sources are listed under every product. Tools change quickly: if a cell is out of date, open an issue with a link and it
 will be corrected.
 
+The table covers the core platform. Features that belong to one plug-in (routers, NAS, Kubernetes, Proxmox Backup Server and so on) are on the [Plug-ins page](plugins/overview.md), not here.
+
 **Key:** ✅ yes · ◐ partly (the note says which part) · — no · ? not confirmed either way
 
 ## The short version
@@ -27,7 +29,7 @@ Many people run HyperProx next to one of these, not instead of it.
 | | HyperProx | Proxmox web UI | PDM | PegaProx | ProxMenux | Pulse | Helper-Scripts | Coolify | Dokploy | Runtipi | Portainer | Homepage | Homarr | Cockpit |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Licence | AGPL-3.0 | AGPL-3.0 | AGPL-3.0 | AGPL-3.0 | GPL-3.0 | MIT (paid Pro tiers) | MIT | Apache-2.0 | Apache-2.0 + proprietary dir | GPL-3.0 | zlib (CE) + paid Business | GPL-3.0 | Apache-2.0 | LGPL-2.1+ |
-| Proxmox guests: create, power, migrate | ✅ create, power, snapshot, migrate within a cluster, edit settings | ✅ everything, incl. templates, clones, cloud-init | ◐ power, migrate; create planned | ✅ incl. cross-cluster | ◐ creates VMs | — read-only | ◐ creates guests | — | — | — | — | — | — | — |
+| Proxmox guests: create, power, migrate | ✅ create, power, snapshot, migrate within a cluster, edit settings, templates, clones and cloud-init images | ✅ everything, incl. templates, clones, cloud-init | ◐ power, migrate; create planned | ✅ incl. cross-cluster | ◐ creates VMs | — read-only | ◐ creates guests | — | — | — | — | — | — | — |
 | Several clusters in one place | ✅ view and control (Command center) | — one cluster | ✅ | ✅ | — | ◐ view only | — | — | — | — | — | ◐ widgets | ? | — |
 | Installs apps | ✅ 30 guided installs (about 25 apps, the rest workers and website kinds), a Home Assistant VM, and an AI wizard; the Arr stack wired together | — (container templates only) | — | ◐ cloud-init templates | ✅ | — | ✅ 700+ scripts | ✅ 360+ | ✅ 600+ | ✅ 266 | ✅ Docker app templates | — | — | — |
 | Reverse proxy | ✅ NPM, Traefik, Caddy, HAProxy, Pangolin, NGINX in one table; installs NGINX, Caddy, Envoy, HAProxy | — | — | — | — | — | — | ✅ | ✅ | ✅ | — | — | — | — |
@@ -36,14 +38,10 @@ Many people run HyperProx next to one of these, not instead of it.
 | Certificates | ✅ issue, deploy, watch | ◐ ACME for its own nodes | ◐ own cert | ◐ own UI cert | — | ◐ expiry warnings | — | ✅ | ✅ | ✅ | — | — | — | — |
 | Monitoring and alerts | ✅ Prometheus + Grafana, per-site traffic, hardware alerts (GPU not responding, hot CPU or GPU, stuck fan); Discord, Slack, Teams, ntfy, Gotify, Telegram, webhook | ◐ graphs and notification targets (incl. email, Gotify, webhook) | ◐ metrics; alerts planned | ✅ | ✅ | ✅ | — | ✅ | ✅ | ? | ◐ | ◐ status only | ◐ status only | ◐ metrics only |
 | Updates for hosts and guests | ✅ policy file, holds and kernel pin respected, Ceph-safe, automatic install and reboots (opt-in), choose single guests, packages or apps; updates itself | ◐ apt per node | ✅ hosts | ◐ rolling host updates | ✅ | ◐ alerts | ◐ per script | ◐ OS checks | ? | ◐ per app | ◐ image updates | — | — | ◐ own host |
-| Backups (PBS) | ✅ plug-in: datastores, stale guests, jobs, optional Verify; opt-in delete, prune, clean up. No restore, restore tests or backup-job creation | ✅ full: jobs, restore, PBS storage | ✅ PBS remotes | ✅ | ◐ host config | ✅ visibility + alerts | — | ◐ to S3 | ◐ to S3 | ◐ per app | — | ◐ widget | ? | — |
 | Secrets vault | ✅ zero-knowledge Vaultwarden | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Sign-in and roles | ✅ owner, admin, operator, viewer; 2FA; API tokens; OIDC and LDAP sign-in with groups mapped to roles (never unlocks the vault) | ✅ realms: LDAP, AD, OIDC, 2FA, fine-grained ACLs | ✅ + LDAP/AD/OIDC | ✅ + LDAP/OIDC, 2FA | ◐ one login + 2FA | ◐ Pro only | — | ✅ | ✅ | ? | ◐ RBAC in Business | — | ✅ + OIDC/LDAP | ◐ system accounts |
 | Browser terminal | ✅ persistent tmux sessions, splits, saved layouts (SSH only: no noVNC console yet) | ✅ noVNC, xterm.js | ? | ◐ consoles | ✅ | — | — | ✅ | ✅ | ? | ✅ container console | — | ? | ✅ |
-| App control panels | ✅ 26 plug-ins (Home Assistant, Plex, Arr Stack, Unmanic, Immich, Open WebUI, Ollama, Nextcloud, K3s, Pi-hole, AdGuard Home, MikroTik, ASUS, QNAP, PBS and more) | — | — | ◐ plug-in system | — | — | — | — | — | — | — | ✅ 100+ read-only widgets | ✅ 91+ integrations | ◐ add-on apps |
-| Router management | ✅ MikroTik: forwards, fixed addresses, per-device block; each change self-undoes in 90 s unless confirmed, with history and Undo. ASUS: AiMesh nodes | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| NAS | ✅ QNAP plug-in, NAS on cluster cards | ◐ NFS/CIFS storage | ? | — | ✅ NAS VMs, shares | ◐ TrueNAS monitoring | — | — | — | — | — | ◐ widgets | ? | ◐ 45Drives add-on |
-| Kubernetes | ◐ K3s install and plug-in | — | — | — | — | ✅ monitoring | — | ? | ? | — | ✅ | — | — | ? |
+| Plug-ins for the apps you run | ✅ 26, each with its own page (see [Plug-ins](plugins/overview.md)); not compared here | — | — | ◐ plug-in system | — | — | — | — | — | — | — | ✅ 100+ read-only widgets | ✅ 91+ integrations | ◐ add-on apps |
 | Websites | ✅ wizard (static, WordPress, Ghost): DNS, proxy, certificate; traffic with bots apart | — | — | — | — | — | — | ✅ | ✅ | ✅ | — | — | — | — |
 | VPN / remote access | ✅ WireGuard, Tailscale, NetBird | — | — | — | ? | — | ◐ Tailscale add-on | — | — | ◐ Tailscale app | — | — | — | — |
 | AI assistant | ✅ local model first, then Haiku, Sonnet, Opus with a spend cap; answers and prepares actions, nothing runs unconfirmed | — | — | — | ◐ rewrites alerts | ✅ Patrol + MCP | — | ◐ MCP | ✅ | — | — | — | ? | — |
@@ -56,7 +54,7 @@ Being fair matters more than winning a table.
 
 - **Proxmox web interface:** it is the hypervisor's own interface. It manages everything on a cluster,
   including templates, clones, cloud-init, SDN, firewall, Ceph, backup jobs and restores, and signs in through
-  LDAP, AD and OIDC. HyperProx edits guest settings but does not yet do templates, clones, restores or SDN.
+  LDAP, AD and OIDC. HyperProx edits guest settings and handles templates, clones and cloud-init images, but does not yet do restores or SDN.
 - **PDM:** it is Proxmox's own product with enterprise support, and it does live migration between clusters. It also adds Proxmox Backup Server as a remote, which goes further than HyperProx's plug-in.
   It also manages SDN/EVPN across clusters and sign-in through LDAP, AD and OIDC.
 - **PegaProx:** load balancing and affinity rules across clusters, import from ESXi, vCenter and XCP-ng,
@@ -79,7 +77,7 @@ Being fair matters more than winning a table.
 - Notifications cannot go out by email yet.
 - DNS works with GoDaddy and Cloudflare only.
 - Guests can move between nodes of one cluster, but not to another cluster.
-- Guest settings (cores, memory, disks, network cards, mount points) are edited in HyperProx, but templates, clones and a cloud-init editor are not built yet.
+- Guest settings (cores, memory, disks, network cards, mount points) are edited in HyperProx, and templates, clones and cloud-init images are handled on the Templates page; bulk clones and a cloud-init editor for existing VMs are not built yet.
 - Proxmox Backup Server is read and cleaned up, not driven: no restores, no automatic restore tests and no creating backup jobs.
 - The browser terminal reaches guests over SSH only: no noVNC console for a VM with no network, and no Ceph management pages.
 - HyperProx is in alpha and installs whatever `main` is; versioned releases are planned.

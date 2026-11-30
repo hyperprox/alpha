@@ -11,14 +11,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { alpha } from '@/lib/theme'
 import { Pill, styles } from '@/components/visual/kit'
-import { groupByCategory, matchesFilter, oneLine, requirementsLine } from './browse'
+import { groupByCategory, matchesFilter, requirementsLine } from './browse'
 import type { WizardRecipe } from './InstallWizard'
+import { AppUpdates } from './AppUpdates'
+import Link from 'next/link'
+import { allLinks, cardSummary, pluginHref, quickLinks, type AppInfo } from './app-info'
 
 export interface BrowseRecipe extends WizardRecipe { installedAt: string | null }
 export interface BrowseRunning {
   guest: { vmid: number; name: string; node: string; type: 'lxc' | 'qemu' } | null
   target: string; publicUrl: string | null; domains: string[]; version: string | null; service?: string; url?: string
 }
+
+const DOT = ' · '
+const sizeText = (x: { cores: number; memoryMb: number; diskGb: number }) => `${x.cores} ${x.cores === 1 ? 'core' : 'cores'}${DOT}${x.memoryMb >= 1024 && x.memoryMb % 1024 === 0 ? `${x.memoryMb / 1024} GB` : `${x.memoryMb} MB`} RAM${DOT}${x.diskGb} GB disk`
 
 const openUrl = (x: BrowseRunning) => x.publicUrl ?? x.url ?? (x.target ? `http://${x.target}` : null)
 
@@ -78,6 +84,7 @@ export function RecipeBrowser(p: {
         @media (min-width:1100px){.cat-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
         @media (max-width:640px){.cat-row{grid-template-columns:44px minmax(0,1fr)}.cat-row .cat-act{grid-row:auto;grid-column:1 / -1;justify-content:flex-end}.cat-row .cat-act button{flex:1}}
         .cat-main{all:unset;cursor:pointer;display:block;grid-column:2;min-width:0;box-sizing:border-box}
+        .cat-link{color:var(--accent);text-decoration:underline;display:inline-block;padding:4px 2px}
         .cat-main:focus-visible .cat-name{outline:2px solid var(--accent);outline-offset:2px}
       `}</style>
 
@@ -116,11 +123,12 @@ export function RecipeBrowser(p: {
                         <span className="cat-name font-display" style={{ fontSize: 18, fontWeight: 600, color: 'var(--text-bright)' }}>{r.name}</span>
                         <Pill tone={here ? 'good' : undefined}>{state(r)}</Pill>
                       </span>
-                      <span style={{ display: 'block', fontSize: 13, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{oneLine(r.summary)}</span>
+                      <span style={{ display: 'block', fontSize: 13, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cardSummary(r)}</span>
                     </span>
                   </button>
                   <span className="cat-req font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                     {p.filter !== 'all' && <>{p.categoryLabel(r)} · </>}{requirementsLine(r)}{r.needsDocker ? ' · docker' : ''}{r.vm ? ' · VM' : ''}
+                    {quickLinks(r.info).map(l => <span key={l.label}> · <a className="cat-link" href={l.url} target="_blank" rel="noreferrer noopener" onClick={e => e.stopPropagation()}>{l.label}</a></span>)}
                   </span>
                   <span className="cat-act">
                     {act(r)}
@@ -149,10 +157,13 @@ export function RecipeBrowser(p: {
               </div>
               <button ref={closeRef} type="button" onClick={() => setOpen(null)} className={styles.btn} style={{ minHeight: 44, minWidth: 44 }} aria-label="Close details">Close</button>
             </div>
-            <p style={{ margin: '0 0 14px', fontSize: 15, lineHeight: 1.6, color: 'var(--text-soft)' }}>{current.summary}</p>
-            <p className="font-mono" style={{ margin: '0 0 14px', fontSize: 12, color: 'var(--text-dim)' }}>
-              A fresh install gets {requirementsLine(current)}. The wizard warns below {current.minimum.cores} {current.minimum.cores === 1 ? 'core' : 'cores'} · {current.minimum.memoryMb} MB · {current.minimum.diskGb} GB.
-            </p>
+            <p style={{ margin: '0 0 14px', fontSize: 15, lineHeight: 1.6, color: 'var(--text-soft)' }}>{current.info?.description ?? current.summary}</p>
+            {current.info && <Details info={current.info} name={current.name} />}
+            {!current.info && (
+              <p className="font-mono" style={{ margin: '0 0 14px', fontSize: 12, color: 'var(--text-dim)' }}>
+                A fresh install gets {requirementsLine(current)}. The wizard warns below {current.minimum.cores} {current.minimum.cores === 1 ? 'core' : 'cores'} · {current.minimum.memoryMb} MB · {current.minimum.diskGb} GB.
+              </p>
+            )}
             {current.notes.length > 0 && (
               <ul style={{ margin: '0 0 14px', padding: 0, listStyle: 'none', display: 'grid', gap: 4 }}>
                 {current.notes.map((n, i) => <li key={i} style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--text-dim)' }}>· {n}</li>)}
@@ -175,6 +186,7 @@ export function RecipeBrowser(p: {
                 ))}
               </ul>
             )}
+            {hereOf(current).some(x => x.guest) && <AppUpdates recipe={current} vmids={[...new Set(hereOf(current).flatMap(x => (x.guest ? [x.guest.vmid] : [])))]} />}
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               {act(current)}
               {current.installedAt && <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>{current.installedAt}</span>}
@@ -183,6 +195,36 @@ export function RecipeBrowser(p: {
           </aside>
         </div>
       )}
+    </div>
+  )
+}
+
+/** The drawer's facts about an app: links, licence, what HyperProx sets up, its plug-in and how it is updated. */
+function Details({ info, name }: { info: AppInfo; name: string }) {
+  const h = { margin: '0 0 6px', fontSize: 12, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 } as const
+  const plug = pluginHref(info)
+  return (
+    <div style={{ display: 'grid', gap: 14, marginBottom: 14 }}>
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }} aria-label={`${name} links`}>
+        {allLinks(info).map(l => <a key={l.label} href={l.url} target="_blank" rel="noreferrer noopener" style={{ color: 'var(--accent)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>{l.label} ↗</a>)}
+        {plug && <Link href={plug} style={{ color: 'var(--accent)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>{name} plug-in →</Link>}
+      </div>
+      <section aria-label="What HyperProx sets up">
+        <h3 className="font-display" style={h}>What HyperProx sets up</h3>
+        <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 4 }}>
+          {info.whatHyperProxSetsUp.map((l, i) => <li key={i} style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--text-soft)' }}>· {l}</li>)}
+        </ul>
+      </section>
+      <section aria-label="Requirements">
+        <h3 className="font-display" style={h}>Requirements</h3>
+        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--text-soft)' }}>
+          {sizeText(info.requirements)}. Smallest without a warning: {sizeText(info.requirements.minimum)}.{info.requirements.note ? ` ${info.requirements.note}` : ''}
+        </p>
+      </section>
+      <section aria-label="Updates">
+        <h3 className="font-display" style={h}>Updates</h3>
+        <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--text-soft)' }}>{info.updates}</p>
+      </section>
     </div>
   )
 }

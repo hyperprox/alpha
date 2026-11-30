@@ -46,6 +46,7 @@ import { ArrRouter } from '@/components/plugins/arr/Router'
 import { ArrRequests } from '@/components/plugins/arr/Requests'
 import { ArrLiveTv } from '@/components/plugins/arr/LiveTv'
 import { ArrView, MeshView, PlexView, RouterView, UnmanicView, plexChips, routerChips, unmanicChips, type Stuck } from '@/components/plugins/visual/views'
+import { PluginUpdates } from '@/components/updates/PluginUpdates'
 
 interface Column { key: string; label: string; align?: 'left' | 'right' }
 interface Table  { title: string; columns: Column[]; rows: Array<Record<string, any>>; empty?: string; total?: number }
@@ -583,5 +584,5 @@ function PluginBody(props: { params: Promise<{ id: string }> }) {
 
 export default function PluginPage(props: { params: Promise<{ id: string }> }) {
   const { id } = use(props.params)
-  return <><PluginIntro id={id} /><PluginBody {...props} /></>
+  return <><PluginIntro id={id} /><PluginUpdates plugin={id} /><PluginBody {...props} /></>
 }

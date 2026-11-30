@@ -19,6 +19,7 @@
 // =============================================================================
 
 import { DETECT, type Fingerprint } from './catalogue-detect'
+import { buildInfo, type CatalogueInfo } from './catalogue-info'
 import { ARR_RECIPE } from './arr/recipe'
 import { TRANSCODE_RECIPES } from './transcode/recipes'
 import { WEB_PROXY_RECIPES } from './webproxy/recipes'
@@ -198,6 +199,8 @@ export interface CatalogueRecipe {
    * HyperProx's own sign-in. Nothing is turned on by the install.
    */
   ssoApp?: 'lldap' | 'authelia' | 'authentik'
+  /** Words, links, sizes and what the install sets up (lib/catalogue-info.ts), added to every recipe below. */
+  info?: CatalogueInfo
 }
 
 // ── Web hosting scripts ─────────────────────────────────────────────────────
@@ -1054,6 +1057,8 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
   AUTHELIA_RECIPE,
   AUTHENTIK_RECIPE,
 ]
+
+for (const r of CATALOGUE) r.info = buildInfo(r)
 
 /** The category names the pages show. */
 export const CATEGORY_LABELS: Record<RecipeCategory, string> = {

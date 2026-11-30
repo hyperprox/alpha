@@ -1139,8 +1139,7 @@ function wizardDeps(over: Partial<WizardDeps> = {}): WizardDeps {
       const host = await nodeAddress(pve(), node).catch(() => '')
       if (!host) return null
       // A device that drops pings still answers ARP, so after the ping the node's neighbour table is asked too.
-      const command = `if ping -c 2 -W 1 ${ip} >/dev/null 2>&1; then echo up; ` +
-        `elif ip neigh show ${ip} 2>/dev/null | grep -q lladdr && ! ip neigh show ${ip} | grep -Eq 'FAILED|INCOMPLETE'; then echo up; else echo down; fi`
+      const command = addressProbeCommand(ip)
       const r = await execOnNode({ host, cred, command, timeoutMs: 15_000 })
         .catch(() => null)
       if (!r) return null
@@ -2447,4 +2446,16 @@ async function removeConnection(job: InstallJob, deps: WizardDeps): Promise<stri
   } catch (e: any) {
     return ` The plug-in connection this install made could not be removed: ${e.message}`
   }
+}
+
+/**
+ * The shell command that says whether something answers on an address (`up` or `down`), run on a node. A device that
+ * drops pings still answers ARP, so the neighbour table is asked too. A guest that was destroyed a moment ago leaves
+ * a STALE neighbour entry behind, which used to read as "something answers here": so the entry is flushed and the
+ * address pinged once more, which makes the node ask who has it right now. Only a live ARP answer counts.
+ */
+export function addressProbeCommand(ip: string): string {
+  return `if ping -c 2 -W 1 ${ip} >/dev/null 2>&1; then echo up; ` +
+    `else ip neigh flush to ${ip} >/dev/null 2>&1; ping -c 1 -W 1 ${ip} >/dev/null 2>&1; ` +
+    `if ip neigh show ${ip} 2>/dev/null | grep -q lladdr && ! ip neigh show ${ip} | grep -Eq 'FAILED|INCOMPLETE|STALE'; then echo up; else echo down; fi; fi`
 }

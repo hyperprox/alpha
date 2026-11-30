@@ -27,7 +27,13 @@ export interface QuietStatus {
 }
 
 export interface BusyHours { days: number[]; start: string; end: string; label?: string }
+export type PinMode = 'keep' | 'never' | 'avoid' | 'prefer'
+export interface GuestPin { mode: PinMode; nodes: string[]; note?: string }
+export type NodeRoleKind = 'normal' | 'infrastructure' | 'nofill'
+export interface NodeRole { role: NodeRoleKind; reservedMemGiB?: number }
+export interface NotSuggested { sid: string; name: string; from: string; to: string | null; kind: 'headroom' | 'gain' | 'worse' | 'pin' | 'role'; gain: number | null; why: string }
 export interface PlacementSettings {
+  destMemMax: number; destCpuMax: number; pins: Record<string, GuestPin>; nodeRoles: Record<string, NodeRole>
   avoidBackups: boolean; backupHours: number; backupMarginMin: number; busyHours: BusyHours[]; bwlimitKiB: number; linkMbps: number
   cpuAbove: number; memAbove: number; minHours: number; windowHours: number
   balanceGoal: BalanceGoal; unevenAbove: number; minGain: number; maxPlanMoves: number
@@ -86,6 +92,7 @@ export interface BalanceSuggestion { kind: 'edit-rule' | 'ha-move'; sid: string;
 export interface BalancePlan {
   goal: BalanceGoal; score: BalanceScore; target: BalanceScore; steps: PlanStep[]; suggestions: BalanceSuggestion[]
   nodesAfter: Array<{ node: string; cpu: number; mem: number }>; needSec: number; left: string[]; words: string[]
+  notSuggested?: NotSuggested[]
 }
 export type PlanStatus = 'scheduled' | 'running' | 'done' | 'stopped' | 'failed' | 'cancelled' | 'skipped'
 export interface PlanStepRecord {

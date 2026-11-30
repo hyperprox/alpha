@@ -4,12 +4,14 @@
 
 import { useState } from 'react'
 import type { UpdatesGuest, UpdatesTarget } from '@hyperprox/types'
-import { isNoLoginText, unmanagedWords } from '@/lib/node-login'
+import { isNoLoginText } from '@/lib/node-login'
+import { skipReason } from '@/lib/skip-reasons'
 import { guestChips, guestOrder, guestSelection, guestsByNode, guestSummary, pkgSummary } from '@/lib/updates-overview'
-import { Badge, Btn, Chevron, REASONS } from './ui'
+import { Badge, Btn, Chevron } from './ui'
 import { PkgSummary } from './PkgList'
+import { AppUpdateButton } from './AppUpdateDialog'
 
-function GuestRow({ g, targets, disabled, onUpdate }: { g: UpdatesGuest; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void }) {
+function GuestRow({ g, targets, disabled, onUpdate, onAppUpdated }: { g: UpdatesGuest; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void; onAppUpdated?: () => void }) {
   const [all, setAll] = useState(false)
   const { head, more } = pkgSummary(g.pending)
   const sel = targets ? guestSelection(targets, g.vmid) : { ids: [], blocked: 'Still reading what can be updated.' }
@@ -54,7 +56,14 @@ function GuestRow({ g, targets, disabled, onUpdate }: { g: UpdatesGuest; targets
         )}
         {apps.length > 0 && (
           <ul className="space-y-0.5 font-mono text-xs" aria-label="Apps">
-            {apps.map(a => <li key={a.key} className="truncate"><span style={{ color: 'var(--text-bright)' }}>{a.name}</span> <span style={{ color: 'var(--text-dim)' }}>{a.installed} → </span><span style={{ color: 'var(--accent)' }}>{a.latest}</span></li>)}
+            {apps.map(a => (
+              <li key={a.key} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 truncate"><span style={{ color: 'var(--text-bright)' }}>{a.name}</span> <span style={{ color: 'var(--text-dim)' }}>{a.installed} → </span><span style={{ color: 'var(--accent)' }}>{a.latest}</span></span>
+                {a.mode !== 'off' && (
+                  <AppUpdateButton app={{ vmid: g.vmid, provider: a.provider, appKey: a.key }} small disabled={disabled} label="Update just this app" ariaLabel={`Update ${a.name} in ${g.name} to ${a.latest}`} onChanged={onAppUpdated} />
+                )}
+              </li>
+            ))}
           </ul>
         )}
         <div className="pt-1">
@@ -67,7 +76,13 @@ function GuestRow({ g, targets, disabled, onUpdate }: { g: UpdatesGuest; targets
   )
 }
 
-export function GuestRows({ guests, targets, disabled, onUpdate }: { guests: UpdatesGuest[]; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void }) {
+export function GuestRows({ guests, targets, disabled, onUpdate, onAppUpdated, onEditPolicy, onStoppedChoice }: {
+  guests: UpdatesGuest[]; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void; onAppUpdated?: () => void
+  /** Open the Policy editor at this guest. */
+  onEditPolicy?: (vmid: number) => void
+  /** Turn "update while stopped" on or off for a stopped guest. */
+  onStoppedChoice?: (vmid: number, on: boolean) => void
+}) {
   const managed = guests.filter(g => g.managed).sort(guestOrder)
   const skipped = guests.filter(g => !g.managed).sort((a, b) => a.node.localeCompare(b.node) || a.vmid - b.vmid)
   return (
@@ -77,7 +92,7 @@ export function GuestRows({ guests, targets, disabled, onUpdate }: { guests: Upd
         <section key={grp.node} aria-label={`Guests on ${grp.node}`} className="mb-3">
           <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{grp.node} <span className="font-mono">{grp.guests.length}</span></h3>
           <div className="grid gap-1 md:grid-cols-2">
-            {grp.guests.map(g => <GuestRow key={g.vmid} g={g} targets={targets} disabled={disabled} onUpdate={onUpdate} />)}
+            {grp.guests.map(g => <GuestRow key={g.vmid} g={g} targets={targets} disabled={disabled} onUpdate={onUpdate} onAppUpdated={onAppUpdated} />)}
           </div>
         </section>
       ))}
@@ -85,12 +100,31 @@ export function GuestRows({ guests, targets, disabled, onUpdate }: { guests: Upd
         <details className="border-t pt-1" style={{ borderColor: 'var(--hx-line)' }}>
           <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>Skipped ({skipped.length})</summary>
           <ul className="space-y-2 pb-2">
-            {skipped.map(g => (
-              <li key={g.vmid} className="flex flex-wrap items-baseline justify-between gap-2 text-sm" style={{ opacity: 0.8 }}>
-                <span><b style={{ color: 'var(--text-bright)' }}>{g.name}</b> <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{g.type === 'lxc' ? 'ct' : 'vm'} {g.vmid}</span></span>
-                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{unmanagedWords(g, REASONS)}</span>
-              </li>
-            ))}
+            {skipped.map(g => {
+              const r = skipReason(g)
+              const fix = r.fix
+              return (
+                <li key={g.vmid} className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                  <span><b style={{ color: 'var(--text-bright)' }}>{g.name}</b> <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{g.type === 'lxc' ? 'ct' : 'vm'} {g.vmid}</span></span>
+                  <span className="flex flex-wrap items-center gap-x-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    <span>{r.text}{r.note ? ` (${r.note})` : ''}</span>
+                    {fix?.kind === 'policy' && onEditPolicy && (
+                      <button type="button" className="underline" style={{ color: 'var(--accent)' }} onClick={() => onEditPolicy(g.vmid)} aria-label={`${fix.label} the policy for ${g.name}`}>{fix.label}</button>
+                    )}
+                    {fix?.kind === 'stopped-choice' && onStoppedChoice && (
+                      <button type="button" className="underline" style={{ color: 'var(--accent)' }} disabled={disabled} onClick={() => onStoppedChoice(g.vmid, fix.kind === 'stopped-choice' && fix.on)}
+                              aria-label={`${fix.on ? 'Update' : 'Stop updating'} ${g.name} while stopped`}>
+                        {fix.on ? 'Update while stopped?' : 'Turn off'}
+                      </button>
+                    )}
+                    {r.hint && <span>{r.hint}</span>}
+                    {fix?.kind === 'stopped-choice' && onEditPolicy && (
+                      <button type="button" className="underline" style={{ color: 'var(--accent)' }} onClick={() => onEditPolicy(g.vmid)}>Policy</button>
+                    )}
+                  </span>
+                </li>
+              )
+            })}
           </ul>
         </details>
       )}

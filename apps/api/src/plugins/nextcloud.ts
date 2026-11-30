@@ -20,6 +20,7 @@ import type { TileRow } from '../lib/nextcloud'
 import { stripAddresses } from '../lib/redact-addresses'
 import { asOfText, clockAt } from '../lib/ai/when'
 import '../lib/nextcloud'
+import { nextcloudProvider } from '../lib/app-updates/nextcloud-app'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 export function tileOf(rows: TileRow[]): PluginTileData {
@@ -49,10 +50,11 @@ export function detailOf(rows: TileRow[]): PluginDetail {
 }
 
 export const nextcloudPlugin: Plugin = {
+  appUpdates: [nextcloudProvider],
   manifest: {
     id: 'nextcloud',
     name: 'Nextcloud',
-    about: "Shows each Nextcloud's version and available update and groups its setup warnings by how serious they are, with a fix or a guided step for each.",
+    about: "Shows each Nextcloud's version and available update and groups its setup warnings by how serious they are, with a one-click change or a guided step for each.",
     description: 'Each Nextcloud: version and update, the setup warnings grouped by severity with a fix, a guided step or an honest "optional" for each, background jobs, Talk signalling and Client Push, PHP, database, users and the log. Updates a Docker Compose install with a database dump first, after a confirm step.',
     kind: 'device',
     icon: '☁️',

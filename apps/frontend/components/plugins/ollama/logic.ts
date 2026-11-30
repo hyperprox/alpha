@@ -17,6 +17,8 @@ export interface Problem {
   id: string; severity: 'bad' | 'warn'; title: string; detail: string
   fix: { action: FixAction; model?: string; label: string; confirm: string } | null
   help: { label: string; href: string } | null
+  /** The Update button: the guest and the version it goes to. The Updates machinery does the work (AppUpdateDialog). */
+  app?: { provider: string; vmid: number; version: string; label: string } | null
 }
 export interface Overview {
   answering: boolean; error: string | null; version: string | null; latestVersion: string | null; updateAvailable: boolean | null

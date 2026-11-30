@@ -6,11 +6,19 @@ to confirm HyperProx's proxy helper is there, and records it. A guest tagged `hy
 exclusion list or in an excluded subnet is never connected, and **Disconnect** is remembered. The plug-in's card and
 its Details show totals and refusals only, never a user name or a client address.
 
+**What it can do**
+- Add or remove users; each password is made for you and kept in the vault.
+- Show a user's password through the vault, or give them a new one.
+- Choose which networks may use the proxy, and whether it may reach your own.
+- Turn per-user and per-device figures on or off.
+- Run a check that proves the proxy is locked down.
+- Start it again, or restart it.
+
 - **How to use this proxy**: its address and port for each protocol, with copy buttons, and where to put them
   on Windows, macOS, iPhone and Android, Firefox, apps with a SOCKS setting and the command line.
 - **Locked down**: a shield with the rules in force, and **Prove it now**, which runs the install's self-check
   again from the proxy with a user's password from the vault (it never leaves HyperProx).
-- **Health**: each problem with its fix button: **Start it again** when it stopped, **Block my network again** when
+- **Health**: each problem with its button: **Start it again** when it stopped, **Block my network again** when
   you had allowed it, and **New password** for a user whose password is not in the vault, or whose password change
   did not finish in time (the proxy may still have the old one).
 - **Traffic**: a trace of requests a minute and bytes over 15 minutes to a day, open connections per protocol,

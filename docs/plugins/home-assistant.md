@@ -12,6 +12,14 @@ audio** send the same per-device actions one by one, and leave security devices 
 at a time. Offline devices are listed at the bottom. A switch named like another switch plus " LED"
 (the status light some smart switches add) is hidden.
 
+**What it can do**
+- Switch lights, switches and fans on and off, and set brightness, colour temperature and fan speed.
+- Open, close and position blinds and covers, and set the climate target and mode.
+- Play, pause and set the volume of media players, run scenes and scripts, press buttons and start vacuums.
+- Lock and unlock doors, arm and disarm alarm panels, each after a confirmation.
+- Turn all lights off, or pause all audio, in one tap.
+- Add as many houses as you like.
+
 | Kind | Controls |
 |---|---|
 | Lights | on, off, brightness, colour temperature |
@@ -70,3 +78,7 @@ controls stop until you pin its certificate or give it a LAN, Tailscale or `http
 remote server and it also appears on that server's page (a **Home Assistant** tab, in amber) and in
 the Command center. The Home Assistant you had already set up is the first house, called "Home", with
 nothing to redo.
+
+## Updates
+
+The **Updates** card lists Home Assistant Core and every other update entity with installed and newest versions and, for Core, the release notes. HyperProx does not update Home Assistant: it has its own updater, which backs up first. The card says so and links to its Updates page.

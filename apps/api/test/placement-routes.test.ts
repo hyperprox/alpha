@@ -425,6 +425,26 @@ test('settings: the master password is needed to save; checked field by field, u
   assert.ok(audits.some(a => a.action === 'placement.settings'))
 })
 
+test('pins and node roles: admin only, checked, saved, audited; a pin is cleared with DELETE', async () => {
+  reset()
+  assert.equal(requiredRole('PUT', `${B}/guests/qemu/341/pin`), 'admin')
+  assert.equal(requiredRole('DELETE', `${B}/nodes/n1/role`), 'admin')
+  const cookie = await admin()
+  const bad = await app.inject({ method: 'PUT', url: `${B}/guests/qemu/341/pin`, headers: { cookie }, payload: { mode: 'keep', nodes: [] } })
+  assert.equal(bad.statusCode, 400)
+  const ok = await app.inject({ method: 'PUT', url: `${B}/guests/qemu/341/pin`, headers: { cookie }, payload: { mode: 'keep', nodes: ['n1'] } })
+  assert.equal(ok.statusCode, 200, ok.body)
+  assert.deepEqual((await store.settings()).pins['vm:341'], { mode: 'keep', nodes: ['n1'] })
+  assert.ok(audits.some(a => a.action === 'placement.pin'))
+  const role = await app.inject({ method: 'PUT', url: `${B}/nodes/n1/role`, headers: { cookie }, payload: { role: 'infrastructure', reservedMemGiB: 2 } })
+  assert.equal(role.statusCode, 200, role.body)
+  assert.deepEqual((await store.settings()).nodeRoles.n1, { role: 'infrastructure', reservedMemGiB: 2 })
+  const badRole = await app.inject({ method: 'PUT', url: `${B}/nodes/n1/role`, headers: { cookie }, payload: { role: 'boss' } })
+  assert.equal(badRole.statusCode, 400)
+  await app.inject({ method: 'DELETE', url: `${B}/guests/qemu/341/pin`, headers: { cookie } })
+  assert.equal((await store.settings()).pins['vm:341'], undefined)
+})
+
 test('migrate parameters: a running VM moves online with its local disks; a stopped one offline', () => {
   assert.equal(migrateParams({ type: 'qemu', status: 'running', local: true }, 'n2', 20480).toString(), 'target=n2&online=1&with-local-disks=1&bwlimit=20480')
   assert.equal(migrateParams({ type: 'qemu', status: 'stopped' }, 'n2', null).toString(), 'target=n2')

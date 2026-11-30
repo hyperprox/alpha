@@ -9,6 +9,13 @@ HyperProx creates its two service accounts and three admission policies in every
 but no K3s login it can read (another Kubernetes, or a cluster outside your Proxmox) does the page ask: **Connect a
 cluster** takes that cluster's kubeconfig, and the join token if you want the Catalogue to add agents to it.
 
+**What it can do**
+- Restart a workload or scale it, and restart or delete a crashing pod.
+- Roll a bad image back to the previous version.
+- Cordon, uncordon or drain a node, after a preview of what will move.
+- Read a pod's last log lines.
+- Connect a cluster with its kubeconfig, or remove one from HyperProx.
+
 The page opens with the cluster's nodes ready, pods running, pods in trouble and the version, then:
 
 - **Pods in trouble**, each as a card that says what is wrong in words: a crash loop with its exit code, an image that

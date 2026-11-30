@@ -227,7 +227,7 @@ export function buildPlexClearoutRoutes(deps: {
     })
 
     fastify.get('/library', async (req, reply) => {
-      try { const d = await lib().list(); return { success: true, data: { ...d, rows: forRole(d.rows, req.session?.role) } } } catch (e) { return fail(reply, e) }
+      try { const d = await lib().list(hasRole(req.session?.role ?? 'viewer', 'operator')); return { success: true, data: { ...d, rows: forRole(d.rows, req.session?.role) } } } catch (e) { return fail(reply, e) }
     })
     fastify.get<{ Params: { key: string } }>('/library/show/:key', async (req, reply) => {
       if (!showLimiter.allow(req.session?.sid ?? 'anonymous')) return reply.status(429).send({ success: false, code: 'slow_down', error: 'Too many shows opened at once. Try again in a minute.' })
@@ -238,6 +238,8 @@ export function buildPlexClearoutRoutes(deps: {
     })
     fastify.post<{ Body: Record<string, unknown> }>('/library/preview', async (req, reply) => {
       if (!hasRole(req.session?.role ?? 'viewer', 'operator')) return reply.status(403).send({ success: false, code: 'forbidden', error: 'This needs the operator role.' })
+      // Removing one copy of a duplicated film deletes a file of the person's choosing: administrators only.
+      if (req.body?.kind === 'copy' && !hasRole(req.session?.role ?? 'viewer', 'admin')) return reply.status(403).send({ success: false, code: 'forbidden', error: 'Removing a copy needs the administrator role.' })
       try { return { success: true, data: await lib().preview(req.body ?? {}, req.session!.sid) } } catch (e) { return fail(reply, e) }
     })
     fastify.post<{ Body: { previewId?: unknown } }>('/library/remove', async (req, reply) => {

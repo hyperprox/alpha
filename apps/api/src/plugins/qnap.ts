@@ -16,6 +16,9 @@ import type { Plugin, PluginContext, PluginDetail, PluginTileData } from '../lib
 import { detailOf } from '../lib/qnap'
 import type { QnapReading } from '../lib/qnap/parse'
 import { PluginNotConfigured } from '../lib/plugin-host'
+import { fetchJson, httpGet } from '../lib/app-updates/net'
+import type { Fetchers } from '../lib/app-updates/show-only'
+import { qnapUpdates } from '../lib/app-updates/show-only'
 
 type Row = { id: string; name: string; remote: boolean; reading: QnapReading | null; error: string | null }
 
@@ -32,6 +35,10 @@ function trouble(r: QnapReading): string[] {
 }
 
 export const qnapPlugin: Plugin = {
+  async updateInfo(ctx: PluginContext) {
+    const rows: Row[] = await ctx.get('/readings')
+    return qnapUpdates(Array.isArray(rows) ? rows : [])
+  },
   manifest: {
     id: 'qnap',
     name: 'QNAP',

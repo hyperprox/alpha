@@ -4,6 +4,10 @@ Open **Plug-ins, QNAP** and press **Add a NAS** (admins; it asks you to confirm,
 login is being stored). Each NAS you add gets its own tab. Its page opens with a header ring for how
 full it is and four readings: health, used of total, temperature and uptime. Under it:
 
+**What it can do**
+- Restart the NAS, or shut it down.
+- Alert you about a failing disk, a degraded or nearly full volume, heat or a stopped fan.
+
 - **Drive bays**: one tile per disk with its bay, model, size, temperature and SMART word. The tile
   glows green, amber or red with the disk's health (and says it in words). Tap one for its serial,
   firmware and last self-test, and (operators and above) **Quick SMART test**.
@@ -66,3 +70,7 @@ sizes), `qsmart.cgi?func=all_hd_data` (disks and SMART), `sysRequest.cgi?subfunc
 been checked against a QTS 5 NAS yet. The quick SMART test, restart and shut down calls have not been
 run against either firmware; when a NAS does not accept one, the page says so instead of claiming it
 worked.
+
+## Updates
+
+The **Updates** card shows each NAS's firmware version and whether an update is waiting, with a link to QNAP's release notes. NAS firmware is not updated from HyperProx: the NAS holds the backups and the media and restarts to install. Update it in the NAS's own Control Panel.

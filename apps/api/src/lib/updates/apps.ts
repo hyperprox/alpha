@@ -31,6 +31,7 @@ import type { GuestRef, LineSink, UpdatesExecutor } from './executor'
 import { type Policy, appMode } from './policy'
 import { compareVersions, isVersion } from '../app-updates/versions'
 import { tail } from './commands'
+import { annotateNotes, majorOf } from '../app-updates/changelog'
 
 export interface AppProxyHost { domains: string[]; forwardHost: string; forwardPort: number; ssl: boolean; enabled: boolean }
 
@@ -120,17 +121,23 @@ export async function readGuestApps(env: AppEnv, exec: UpdatesExecutor, policy: 
       try {
         const rel = await p.latest(install, ctx)
         row.latest = rel.latest
-        row.notes = rel.notes.slice(0, 15)
+        row.notes = annotateNotes(rel.notes.slice(0, 15))
+        if (rel.notesUrl) row.notesUrl = rel.notesUrl
         row.isSecurity = rel.isSecurity
         if (rel.securityNote) row.securityNote = rel.securityNote
         if (rel.latest && isVersion(rel.latest) && isVersion(install.installed) && compareVersions(rel.latest, install.installed) > 0) target = rel.latest
       } catch (e: any) { row.error = `latest version could not be read: ${e.message}` }
       try {
         row.issues = (await p.preflight(install, target, ctx)).map(i => ({
-          message: i.message, blocking: i.blocking,
+          message: i.message, blocking: i.blocking, ...(i.busy ? { busy: true } : {}),
           ...(i.fix ? { fix: { ...i.fix, id: fixApprovalId(guest.vmid, p.id, install.key, i.fix.id) } } : {}),
         }))
       } catch (e: any) { row.issues = [{ message: `pre-flight could not run: ${e.message}`, blocking: true }] }
+      // A new major version is where the breaking changes are: say so even when no note's wording does.
+      if (target && isVersion(install.installed) && majorOf(target) > majorOf(install.installed)) {
+        row.issues.push({ message: `${target} is a new major version (${install.installed} is ${majorOf(install.installed)}.x). Read the notes for breaking changes before updating.`, blocking: false })
+      }
+      if (target && !row.notes.length) row.notesMissing = true
       if (target && mode !== 'off') row.approvalId = updateApprovalId(guest.vmid, p.id, install.key, target)
       apps.push(row)
     }

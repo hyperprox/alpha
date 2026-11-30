@@ -21,6 +21,7 @@ import { ClearoutRefusal, blockedBy, planContext, wholeItemPlan, type PlanContex
 import { RULE_LABEL, watcherNames } from '../plex-clearout/logic'
 import { OWNER_ACCOUNT, addViews, mergeViews, type ViewMap } from '../plex-clearout/watchers'
 import { artRef } from '../plex-art'
+import { groupRows, type GroupedRow } from './copies'
 import { PLEX_NOTE, executePlan, type ItemResult, type Plan, type PlanItem } from '../plex-remove/engine'
 import {
   episodeWatch, mapEpisodes, nextUpFor, playsByEpisode, plexEpisodes, seriesByTvdb, showPlays, versionsOf,
@@ -76,10 +77,16 @@ export class LibraryService {
     return list
   }
 
-  async list(): Promise<{ rows: Gathered['library']; sections: Gathered['report']['sections']; arr: Gathered['report']['arr']; plexDeletes: boolean | null; historySince: number | null; watchState: Gathered['report']['watchState'] }> {
+  /**
+   * Every film and show once: the same file in several libraries is one row (with "In: …" chips), and different
+   * files for one title are one row listing its copies. File paths only for operators and up.
+   */
+  async list(withPaths = true): Promise<{ rows: GroupedRow[]; sections: Gathered['report']['sections']; arr: Gathered['report']['arr']; plexDeletes: boolean | null; historySince: number | null; watchState: Gathered['report']['watchState'] }> {
     const g = await this.clearout.report()
     const ctx = await planContext(this.d)
-    return { rows: g.library, sections: g.report.sections, arr: g.report.arr, plexDeletes: ctx.plexDeletes, historySince: g.report.historySince, watchState: g.report.watchState }
+    const grouped = groupRows(g.library, g.meta, await this.d.option('preferred_folders').catch(() => undefined))
+    const rows = withPaths ? grouped : grouped.map(r => ({ ...r, copies: r.copies.map(c => ({ ...c, files: [], folder: null })) }))
+    return { rows, sections: g.report.sections, arr: g.report.arr, plexDeletes: ctx.plexDeletes, historySince: g.report.historySince, watchState: g.report.watchState }
   }
 
   private async showData(ratingKey: string): Promise<{ g: Gathered; s: ShowData }> {
@@ -170,6 +177,8 @@ export class LibraryService {
     const keepMonitored = body?.keepMonitored === true
     const ctx = await planContext(this.d)
     const g = await this.clearout.report()
+
+    if (kind === 'copy') return this.copyPreview(rk, String(body?.filePath ?? ''), owner, ctx, g)
 
     if (kind === 'movie' || kind === 'show') {
       const m = g.meta.get(`${kind}:${rk}`)
@@ -310,6 +319,51 @@ export class LibraryService {
       }
     }
     return this.clearout.previews.put(owner, items, skipped, 'library')
+  }
+
+  /**
+   * One copy of a film that exists as several. Only ever the file asked for, and only through Radarr when Radarr
+   * owns that very file (its path is the one Plex shows); never through Plex, which can delete re-pointed parts.
+   * A copy nothing owns is shown as blocked with its path, so a person removes it by hand.
+   */
+  private async copyPreview(rk: string, filePath: string, owner: string, ctx: PlanContext, g: Gathered): Promise<Plan> {
+    const m = g.meta.get(`movie:${rk}`)
+    if (!m) throw new ClearoutRefusal('That film is not in Plex any more. Read the library again.', 404, 'not_found')
+    const group = groupRows(g.library.filter(r => r.kind === 'movie'), g.meta, await this.d.option('preferred_folders').catch(() => undefined))
+      .find(r => r.duplicate && r.copies.some(c => c.ratingKey === rk))
+    const copy = group?.copies.find(c => c.ratingKey === rk)
+    if (!group || !copy) throw new ClearoutRefusal('This film has no other copy any more, so nothing is removed. Read the library again.')
+    if (copy.files.length !== 1 || copy.files[0] !== filePath) throw new ClearoutRefusal('That file is not this copy’s file any more. Read the library again.')
+    const title = `${m.item.title}${m.item.year ? ` (${m.item.year})` : ''}`
+    const where = copy.libraries.map(l => l.title).join(', ')
+    const keys = [...new Set([...copy.libraries.map(l => l.ratingKey), rk])]
+    const warnings: string[] = []
+    const others = group.copies.filter(c => c !== copy)
+    warnings.push(`Kept: ${others.map(c => c.files[0] ?? c.folder ?? c.libraries[0]?.title).join(', ')}.`)
+    if (copy.preferred) warnings.push('This copy is in a folder you marked preferred.')
+    if (copy.libraries.length > 1) warnings.push(`The same file is in ${copy.libraries.length} libraries (${where}): it goes from all of them.`)
+    const base = { id: `copy:${rk}`.slice(0, 200), title: `${title}: the copy in ${where}`, files: [{ path: filePath, sizeBytes: copy.sizeBytes }], sizeBytes: copy.sizeBytes ?? 0, warnings, keptBy: null, plex: { keys, section: copy.libraries[0].section, folder: m.folder } }
+    const NOT_OWNED = `Radarr does not own this file, and HyperProx never deletes through Plex. Remove it on the server: ${filePath}`
+    let file: any = null
+    if (m.managed?.service === 'radarr') {
+      const radarr = await this.d.radarr()
+      if (!radarr) throw new ClearoutRefusal('Radarr is not set up any more.')
+      const list = await radarr.get(`/api/v3/moviefile?movieId=${m.managed.arrId}`, SLOW).catch(() => null)
+      if (!Array.isArray(list)) throw new ClearoutRefusal("Radarr didn't answer, try again.")
+      file = list.find(f => f?.path === filePath) ?? null
+    }
+    if (!file || !m.managed) {
+      return this.clearout.previews.put(owner, [{
+        ...base, via: 'plex', step: { kind: 'plex-item', ratingKey: rk, expect: { type: 'movie', title: m.item.title } },
+        note: NOT_OWNED, blocked: NOT_OWNED,
+      }], [], 'library')
+    }
+    return this.clearout.previews.put(owner, [{
+      ...base, via: 'radarr',
+      step: { kind: 'arr-moviefile', arrId: m.managed.arrId, fileId: Number(file.id), path: filePath, unmonitor: true },
+      note: 'Only this file is deleted, in Radarr. The film is set to unmonitored in Radarr so it does not download another copy.',
+      blocked: blockedBy(ctx, keys, 'radarr'),
+    }], [], 'library')
   }
 
   async remove(previewId: unknown, owner: string, by = owner): Promise<{ preview: Plan; results: ItemResult[]; rescanned: number }> {

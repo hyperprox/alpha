@@ -84,7 +84,7 @@ test('guest rows: behind first, skipped guests collapsed with their reason, Upda
   const targets: any[] = [{ id: 'guest:3', kind: 'guest', vmid: 3, selectable: true, everything: true }]
   const html = renderToStaticMarkup(<GuestRows guests={guests} targets={targets} disabled={false} onUpdate={() => {}} />)
   assert.ok(html.indexOf('g3') < html.indexOf('g2') && html.indexOf('g2') < html.indexOf('g1'))
-  assert.match(html, /Skipped \(1\)/); assert.match(html, /excluded by policy/)
+  assert.match(html, /Skipped \(1\)/); assert.match(html, /Excluded by policy/)
   assert.equal((html.match(/Update just this/g) ?? []).length, 3)
   assert.match(html, /snap ✓/)
 })

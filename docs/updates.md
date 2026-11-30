@@ -540,7 +540,7 @@ both while it sits a year behind, security releases included. Plug-ins can contr
 **app-update provider** that finds such an app in a guest and updates it; the Updates
 feature treats it as a third kind of update, with the same run order, snapshot, gates,
 policy excludes, dry run and one-job-at-a-time lock as apt and docker. Bundled today:
-**MeshCentral**.
+**MeshCentral**, **Ollama** and (read-only) **Tunarr**.
 
 **What the Updates page shows.** An **Apps** panel lists every install a provider found:
 guest, app, installed → latest version, a red **security update** badge when the update is
@@ -624,6 +624,80 @@ afterwards; and `mesherrors.txt` gained nothing since the update started. The pu
 the plug-in's `public_url` setting, or else the proxy hosts HyperProx manages that forward to
 the guest's MeshCentral port (matched against the addresses the guest reports for itself, so
 set `public_url` where that matters). The page check follows redirects on the same host only.
+
+## Updating one app
+
+Every app HyperProx can update has a button that updates just that app, to the version shown, and nothing else in
+its guest. The same button and the same steps appear in three places:
+
+- on a plug-in's problem card: the Ollama card's *Ollama 0.40.19 is available* now has **Update to 0.40.19**;
+- on the Updates page, in a guest's row, beside each app that is behind: **Update just this app**;
+- in the Catalogue, in the detail drawer of an app that is installed and behind: **Update to <version>**.
+
+**What the button shows first.** The plan for that one app, read again from the guest just then: from and to
+versions, a **security update** badge when it is one, the steps in order, whether a snapshot of the guest is taken
+first, and how to undo it. A guest that cannot be snapshotted (bind-mounted storage) is said so in the dialog and in
+the confirmation, and the job then says how to undo the update by hand. A blocking pre-flight finding keeps the
+**Update** button off, with the exact config change offered where there is one. An app the policy sets to `off`, one
+already at the newest version, and HyperProx's own guest are refused with the reason.
+
+**Starting it.** The button is the confirmation: it shows what will happen and the one button starts the Updates job for
+that one app (`POST /api/updates/jobs` with the app's target id, bound to the plan's hash, so a plan that changed
+asks again). Admin only; confirmed in the page and never by an API token; written to the audit log; one job at a time,
+so it is refused while another update job is running, and says so. If a plug-in is in the middle of a long job in that guest (a Nextcloud update, say), the guest is left alone and the step says why.
+
+**While it runs.** The dialog follows the job live: the steps (snapshot, update, check) and the output of each.
+
+**When it succeeds.** The version and the app's own health check are verified, and the dialog says so.
+
+**When it fails.** The job pauses (it does not finish looking as if nothing happened), the dialog shows the reason,
+and **nothing is rolled back on its own**. If a snapshot was taken, **Roll back to the snapshot** is offered and asks
+again before it puts the whole guest back, which drops anything changed in it since. Otherwise it says how to undo it
+by hand. **Leave it as it is** ends the job.
+
+**Which apps update with one click**
+
+| App | How it is updated | Verified by |
+|---|---|---|
+| MeshCentral | `npm install` the exact version as the install's owner, unit stopped first | files on disk, steady service, no crash log, a sign-in probe through its public address |
+| Ollama | the vendor's install script, downloaded and checked first, pinned to the exact version, service stopped around it; models and settings are kept | the program, the service and its API all report the new version, and every model that was installed still lists |
+
+Not one click yet: **Tunarr** (listed on the Updates page, but it runs in Docker, so its image is updated by the
+guest's Docker update, below) and every other Catalogue app. Docker apps are already covered by the compose project's
+own step; apps installed from a package are covered by the guest's apt update. What is missing for the rest is a
+definition of how to read their version and verify them. A definition says three things: how to read the installed
+version, how to find the newest, and how to upgrade it (the install method: apt package, vendor script, a GitHub
+release binary with its checksum verified, or compose pull and up; `lib/app-updates/upgrade-spec.ts`), plus how to
+check afterwards. Adding an app means adding that definition to its plug-in.
+
+## Updates inside every plug-in
+
+Each plug-in whose software HyperProx can update, or at least read the version of, has an **Updates** card at the top of its page (admins only). It lists every program with the installed version, the newest version, **Up to date** or **Update available**, and when the guests were last read. **Check now** reads them again.
+
+| Plug-in | Programs | How they update |
+|---|---|---|
+| Arr Stack | Sonarr, Radarr, Prowlarr, Lidarr, qBittorrent, gluetun, Seerr, FlareSolverr | One compose service at a time: pull the image, recreate that service, check it. The old image and its digest are kept. |
+| Plex | Plex Media Server | The one package, pinned, from the Plex repository or the vendor .deb with its checksum. Warns if anyone is streaming. |
+| Immich | Immich (server and machine learning together) | The version written in the compose file or `.env`, then both services recreated. |
+| Nextcloud | Nextcloud | Database dump first, then rebuild or pull and recreate. One major version at a time. |
+| Open WebUI | Open WebUI | The compose service, as for Arr Stack. |
+| Unmanic | Unmanic | Shows the version and notes. Workers started with `docker run` cannot be recreated safely, so the card says to update them in the guest. |
+| Ollama, MeshCentral | as before | The vendor installer, or npm. |
+| Home Assistant, QNAP, MikroTik RouterOS, ASUS | the version and the changelog | **Show only.** There is no one-click update from HyperProx: router and NAS firmware are too risky to update over the network they run, and Home Assistant has an updater of its own that backs up first. The row says so and links to where you update it. |
+
+### What changed
+
+Every update shows its changelog before you confirm: the notes of each version between the installed one and the newest, newest first, grouped by version. Lines that mention a **breaking** change, a **migration** or a **deprecation** are picked out at the top and their version is opened and marked. A new major version is flagged too. If the notes cannot be read, the dialog says **No changelog available** and still links to the full notes. Notes come from the project's GitHub releases (for container images, the project the image is built from), plex.tv for Plex, upgrade.mikrotik.com for RouterOS and Home Assistant's own release notes. They are kept for an hour, and the last good copy is shown if the source is down.
+
+### Update all in this plug-in
+
+When two or more programs of one plug-in have an update waiting, **Update all** runs them one at a time, in the order shown, with one confirmation. It stops at the first failure; the ones after it are not touched. A snapshot is taken first of each guest that can have one, and a failed step offers the roll back as it does for a single app.
+
+### Update when idle (Plex)
+
+If people are streaming, the dialog says how many and offers **Update anyway** or **Update when idle**. Waiting for idle needs the window to stay open: HyperProx looks again every minute and starts the update when nobody is watching, and gives up after six hours. The update never touches the NVIDIA driver: it refuses to run if the package manager would change anything but Plex, and the check afterwards compares the guest's NVIDIA packages before and after.
+
+The same gates apply as to every update: admin only, never an API token, a confirmation in the page, audited, one job at a time, and refused while a check is running. The plug-in's **What needs you** section shows "N updates available" with the button beside it.
 
 ## When something fails
 

@@ -12,6 +12,7 @@ import type { Plugin, PluginContext, PluginTileData, PluginDetail, PluginMetric 
 import type { PlexVisual } from '../lib/plugin-visual-types'
 import { artRef } from '../lib/plex-art'
 import { accountNames, historyStats, librarySections, plexSessions, sectionCount, withTautulliQuality } from '../lib/plex-direct'
+import { plexProvider } from '../lib/app-updates/plex-app'
 
 function mbps(kbps: number): string {
   if (!kbps) return '0 Mbps'
@@ -397,10 +398,11 @@ async function plexVisual(ctx: PluginContext): Promise<PlexVisual> {
 }
 
 export const plexPlugin: Plugin = {
+  appUpdates: [plexProvider],
   manifest: {
     id:   'plex',
     name: 'Plex activity',
-    about: 'Shows who is watching right now, what is transcoding and what nobody watches, with the tools to clear out what is never played and to manage Live TV channels.',
+    about: 'Shows who is watching right now, what is transcoding and what nobody watches,, with a tool to clear out what is never played.',
     description: 'Who is watching right now, what they are watching, what is transcoding, and what nobody watches.',
     kind: 'tile',
     icon: '🎬',
@@ -425,6 +427,8 @@ export const plexPlugin: Plugin = {
         hint: 'Tautulli → Settings → Web Interface → API key.' },
       { key: 'notify_new', label: 'Tell me when something new is added', type: 'toggle', required: false, section: 'Notifications',
         hint: 'Off by default. Sends one message per batch to your notification channels that take "Plex: new in the library". If Tautulli already tells you, you will get these twice.' },
+      { key: 'preferred_folders',   label: 'Preferred folders for duplicate copies', type: 'text', required: false, section: 'Duplicate copies',
+        hint: 'Folder names or paths, comma-separated. When a film exists as several copies, the one in a preferred folder is suggested to keep. Nothing is removed unless you choose it.' },
       // Clear-out keep rules. Blank uses the default shown; "none" turns a rule off.
       { key: 'keep_before_year',    label: 'Keep anything released before', type: 'text', required: false, section: 'Clear-out keep rules',
         hint: 'A year. Default 2000.' },

@@ -12,6 +12,13 @@ the clean-up) always need a password HyperProx makes and keeps in the vault. The
 container (it listens only where it should, refuses other networks, fetches a Debian index through itself, passes
 HTTPS through, and keeps its actions behind the password), and the plug-in then connects by itself.
 
+**What it can do**
+- Start the cache again, and run its clean-up.
+- Grow its disk, with a preview first.
+- Choose whether Updates uses it: automatically, always or never.
+- Repair the setting on every guest, or remove it from all of them.
+- Change which networks may use the cache, and whether Proxmox nodes use it too.
+
 **What it caches.** The plain-HTTP Debian and Ubuntu archives that a stock guest uses: `deb.debian.org`, Debian's
 security updates, `archive.ubuntu.com` and their mirrors. HTTPS repositories (Docker, NodeSource and the like) cannot
 be cached; guests keep fetching those directly. Any other plain-HTTP repository goes direct too: the cache serves only
@@ -35,7 +42,7 @@ guest you told HyperProx to leave alone is never entered.
 **The page** shows how much came from the cache (by bytes and by requests) as a flow from the internet through the
 cache to your guests, hour by hour over the last 6 hours to 30 days, the cache disk, the busiest packages (by name),
 traffic per repository, which guests use it (by guest name; addresses are added up inside the container and never
-shown), and when the daily clean-up last ran. Every problem has a fix button: start it again, run the clean-up, grow
+shown), and when the daily clean-up last ran. Every problem has a button: start it again, run the clean-up, grow
 its disk (through the same guest settings change as elsewhere in HyperProx, with a preview first), and **Repair guests'
 setting**, which writes the setting again everywhere and checks each guest can reach the cache. Everything is admin
 only; changing who may use it, the Updates setting and the actions on every guest also ask you to confirm,

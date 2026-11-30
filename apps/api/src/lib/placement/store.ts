@@ -12,13 +12,14 @@
 
 import { busyHoursProblems } from './windows'
 import { DEFAULT_BWLIMIT_KIB } from './network'
-import type { AutoApproval, AutoConfig, AutoSettings, AutoState, BalanceGoal, BusyHours, CorosyncCount, MoveRecord, MoveSnapshot, MoveStatus, PlacementSettings, PlanRecord, PlanSnapshot, PlanStatus, PlanStepRecord } from './types'
+import type { GuestPin, NodeRole, PinMode, NodeRoleKind, AutoApproval, AutoConfig, AutoSettings, AutoState, BalanceGoal, BusyHours, CorosyncCount, MoveRecord, MoveSnapshot, MoveStatus, PlacementSettings, PlanRecord, PlanSnapshot, PlanStatus, PlanStepRecord } from './types'
 
 export const DEFAULT_SETTINGS: PlacementSettings = {
   avoidBackups: true, backupHours: 3, backupMarginMin: 30, busyHours: [],
   bwlimitKiB: DEFAULT_BWLIMIT_KIB, linkMbps: 1000,
   cpuAbove: 0.8, memAbove: 0.9, minHours: 6, windowHours: 72,
   balanceGoal: 'both', unevenAbove: 0.25, minGain: 3, maxPlanMoves: 5,
+  destMemMax: 0.75, destCpuMax: 0.7, pins: {}, nodeRoles: {},
 }
 
 /** Automatic balancing is off until someone turns it on, and only notifies until "apply automatically" is re-confirmed. */
@@ -47,6 +48,25 @@ const num = (v: unknown, lo: number, hi: number, name: string, problems: string[
   return n
 }
 
+const SID = /^[a-z]{2,4}:\d{1,10}$/
+const NODE = /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/
+const PIN_MODES: PinMode[] = ['keep', 'never', 'avoid', 'prefer']
+const ROLES: NodeRoleKind[] = ['normal', 'infrastructure', 'nofill']
+
+/** One pin, checked; the problem is returned, not thrown. */
+export function checkPin(sid: string, v: unknown): { pin?: GuestPin; problem?: string } {
+  if (!SID.test(sid)) return { problem: `${sid} is not a guest id (like ct:100 or vm:200).` }
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  if (!PIN_MODES.includes(o.mode as PinMode)) return { problem: `Pin for ${sid}: mode must be keep, never, avoid or prefer.` }
+  const mode = o.mode as PinMode
+  const raw = o.nodes === undefined ? [] : o.nodes
+  if (!Array.isArray(raw) || raw.length > 32 || raw.some(n => typeof n !== 'string' || !NODE.test(n))) return { problem: `Pin for ${sid}: nodes must be a list of node names.` }
+  const nodes = [...new Set(raw as string[])]
+  if (mode !== 'never' && !nodes.length) return { problem: `Pin for ${sid}: "${mode}" needs at least one node.` }
+  if (mode === 'keep' && nodes.length !== 1) return { problem: `Pin for ${sid}: "keep" takes exactly one node.` }
+  return { pin: { mode, nodes: mode === 'never' ? [] : nodes, ...(o.note ? { note: String(o.note).slice(0, 120) } : {}) } }
+}
+
 /** A partial update checked field by field; unknown fields are refused, not ignored. */
 export function mergeSettings(cur: PlacementSettings, body: unknown): { settings: PlacementSettings; problems: string[] } {
   const problems: string[] = []
@@ -70,6 +90,34 @@ export function mergeSettings(cur: PlacementSettings, body: unknown): { settings
   }
   set('unevenAbove', num(b.unevenAbove, 0.05, 0.9, 'Uneven above (spread)', problems))
   set('minGain', num(b.minGain, 0.5, 50, 'Smallest gain worth a move (points)', problems))
+  set('destMemMax', num(b.destMemMax, 0.3, 0.99, 'Memory ceiling for a destination', problems))
+  set('destCpuMax', num(b.destCpuMax, 0.3, 0.99, 'CPU ceiling for a destination', problems))
+  if (b.pins !== undefined) {
+    const o = b.pins
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).length > 500) problems.push('Pins must be an object keyed by guest id (at most 500).')
+    else {
+      const pins: Record<string, GuestPin> = {}
+      for (const [sid, v] of Object.entries(o)) { const r = checkPin(sid, v); if (r.problem) problems.push(r.problem); else pins[sid] = r.pin! }
+      next.pins = pins
+    }
+  }
+  if (b.nodeRoles !== undefined) {
+    const o = b.nodeRoles
+    if (!o || typeof o !== 'object' || Array.isArray(o) || Object.keys(o).length > 64) problems.push('Node roles must be an object keyed by node name.')
+    else {
+      const roles: Record<string, NodeRole> = {}
+      for (const [n, v] of Object.entries(o)) {
+        const r = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+        if (!NODE.test(n)) { problems.push(`${n} is not a node name.`); continue }
+        if (!ROLES.includes(r.role as NodeRoleKind)) { problems.push(`Role for ${n} must be normal, infrastructure or nofill.`); continue }
+        const gib = r.reservedMemGiB === undefined ? undefined : num(r.reservedMemGiB, 0, 4096, `Reserved memory for ${n} (GiB)`, problems)
+        if (r.reservedMemGiB !== undefined && gib === undefined) continue
+        if (r.role === 'normal' && !gib) continue
+        roles[n] = { role: r.role as NodeRoleKind, ...(gib ? { reservedMemGiB: gib } : {}) }
+      }
+      next.nodeRoles = roles
+    }
+  }
   const moves = num(b.maxPlanMoves, 1, 10, 'Moves in one plan', problems)
   if (moves !== undefined) next.maxPlanMoves = Math.round(moves)
   if (b.busyHours !== undefined) {
@@ -105,6 +153,8 @@ export function stricterSettings(approved: Partial<PlacementSettings> | undefine
     linkMbps: Math.min(a.linkMbps, current.linkMbps),
     cpuAbove: Math.min(a.cpuAbove, current.cpuAbove),
     memAbove: Math.min(a.memAbove, current.memAbove),
+    destMemMax: Math.min(a.destMemMax, current.destMemMax),
+    destCpuMax: Math.min(a.destCpuMax, current.destCpuMax),
     minGain: Math.max(a.minGain, current.minGain),
     maxPlanMoves: Math.min(a.maxPlanMoves, current.maxPlanMoves),
     unevenAbove: Math.max(a.unevenAbove, current.unevenAbove),
