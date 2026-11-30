@@ -9,6 +9,23 @@ extra for when you want a reading right away. Behind the page, HyperProx reads t
 with every open page for 3 seconds after it finishes (a slow reading is shared while it runs, and given up after 45
 seconds), so extra tabs do not cost Sonarr and Radarr extra requests. The page remembers the tab you last used.
 
+**What it can do**
+- Find another copy of a stuck or failed download: blocklist the release and search again.
+- Retry a blocked import, and match files by name when they carry no season or episode.
+- Swap single episodes for a season pack.
+- Fix every stalled download at once.
+- Clear a finished download from the list, or clear all the finished ones.
+- Move a download to the top of the queue.
+- Remove a download and say why: try a different copy, stop looking for it, or just remove the download.
+- Remove downloads in qBittorrent that none of your apps own.
+- Find a better or faster copy, or download a release anyway when it was refused.
+- Approve or decline Seerr requests.
+- Sort new requests, and your existing library, into your own folders, with a preview and an undo.
+- Search weekly for missing TV, films and music, and give up after a number of weeks you choose.
+- Refresh the Live TV guide, or restart a failed channel stream.
+- Put the VPN's forwarded port into qBittorrent, reconnect the VPN, or restart qBittorrent.
+- Alert you when the VPN has been down, or its port wrong, for ten minutes, and again when it is fixed.
+
 - **One summary, in plain words.** For example: "56 shows · 3 films · 15 downloading now · 9.2 MB/s · 1 stuck". It counts
   shows, films and (with Lidarr) artists, never episodes, queue rows or torrents: a season pack, or twenty single
   episodes of one show, is one show. "Downloading now" is the shows, films and artists that are moving right now, the
@@ -438,3 +455,7 @@ folder it belongs in, about a minute after it is added and usually before it dow
   its own folder. You see the list first; confirming it moves those shows, 20 a minute, and keeps graduating shows that
   finish later (checked every six hours) for as long as those two rules name the same folders. A show graduated once
   is never graduated again, so one you move back stays where you put it.
+
+## Updates
+
+The page has an **Updates** card for Sonarr, Radarr, Prowlarr, Lidarr, qBittorrent, gluetun, Seerr and FlareSolverr: installed version, newest version, the changelog (breaking changes highlighted) and an **Update** button per service. A service is updated alone: its new image is pulled first, the old image and the compose file are kept, then only that service is recreated and checked. gluetun's update also recreates what shares its connection (qBittorrent). **Update all** goes one service at a time and stops at the first failure. The Needs you section shows "N updates available". See [Updates inside every plug-in](../updates.md#updates-inside-every-plug-in).

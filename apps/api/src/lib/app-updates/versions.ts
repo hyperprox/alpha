@@ -9,8 +9,9 @@ import { shq } from '../shell'
 //  second line of defence, not the first.
 // =============================================================================
 
-// Semantic versions only: what npm publishes. Build metadata is allowed, nothing else.
-const SEMVER = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
+// Semantic versions: what npm publishes, with build metadata. A fourth number (`1.43.5.11079`, `4.0.20.3014`, the build
+// counter Plex and the Arr apps add) is allowed too; it ranks after the patch number, and a version without one ranks first.
+const SEMVER = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})(?:\.(\d{1,9}))?(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/
 
 // npm's own rules for a package name: lowercase, URL-safe, optionally scoped, at most 214 characters.
 const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/
@@ -20,7 +21,7 @@ export function isVersion(v: unknown): v is string {
 }
 
 export function isStableVersion(v: unknown): v is string {
-  return isVersion(v) && !SEMVER.exec(v)![4]
+  return isVersion(v) && !SEMVER.exec(v)![5]
 }
 
 export function isNpmName(n: unknown): n is string {
@@ -35,7 +36,9 @@ export function compareVersions(a: string, b: string): number {
     const d = Number(ma[i]) - Number(mb[i])
     if (d) return d < 0 ? -1 : 1
   }
-  const pa = ma[4], pb = mb[4]
+  const ba = Number(ma[4] ?? 0), bb = Number(mb[4] ?? 0)
+  if (ba !== bb) return ba < bb ? -1 : 1
+  const pa = ma[5], pb = mb[5]
   if (!pa && !pb) return 0
   if (!pa) return 1          // a release outranks its pre-releases
   if (!pb) return -1

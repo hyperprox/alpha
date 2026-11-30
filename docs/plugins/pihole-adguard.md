@@ -3,6 +3,14 @@
 Both are network-wide DNS ad and tracker blockers: your devices ask them for a name, and they answer "no such
 place" for the names on their block lists. Install either from the **Catalogue** (category *DNS and network*).
 
+**What it can do**
+- Pause blocking for 5, 30 or 60 minutes, or turn it back on.
+- Update the block lists now.
+- Allow a domain that a block has broken.
+- Switch to upstream servers that answer (the working ones, or Cloudflare, Quad9 or Google).
+- Restart it.
+- Put it first in the DNS list that new guests get.
+
 **The install.** The container is made, the blocker installed and started, and its admin password generated and
 kept in the vault; it is shown once on the result page and never written anywhere else. Pi-hole runs from its official
 image, pinned by tag and digest. AdGuard Home runs from one release tarball, checked against the SHA-256 the project

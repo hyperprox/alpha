@@ -12,7 +12,7 @@ you run it, and it is checked again right before a reboot. If a restart fails, `
 you get an urgent notification, so Ceph never starts moving data because of it. A node update never upgrades Ceph by itself: HyperProx tries the update first without installing anything, and if any Ceph package would change, it stops and leaves Ceph to its own careful step. Rules
 such as "this node only gets `apt upgrade`" or "check these package holds" go in
 `config/updates.yaml` (copy `config/updates.example.yaml`). Without a policy file you get dry runs only.
-Plug-ins can add app updates for software installed outside apt and Docker; MeshCentral is bundled. Tunarr, when it runs in Docker, is also listed there: the Updates page shows when it is behind the newest release, and says that its image is updated by the guest's normal Docker update (HyperProx does not update Tunarr in any other way).
+Plug-ins can add app updates for software installed outside apt and Docker; MeshCentral and Ollama are bundled, and each app that is behind has an **Update just this app** button (on the Updates page, on a plug-in's problem card and in the Catalogue's detail drawer) that snapshots its guest, asks once, shows the job live, checks the version and health afterwards, and offers a one-click roll back to the snapshot if the check fails. Tunarr, when it runs in Docker, is also listed there: the Updates page shows when it is behind the newest release, and says that its image is updated by the guest's normal Docker update (HyperProx does not update Tunarr in any other way).
 
 The page opens with one card per cluster: one line saying how things stand, three numbers (machines behind, machines with security fixes, and when the next automatic install is), a **Held by policy** note and a **Reboots needed** note when they apply, and one **Update now** button. Update now checks first when the last check is old or partial, says what it is doing while it reads the machines and works out the order, shows exactly what it will do in one question, then runs it in the safe order; if the plan changes before it starts, it asks again. While it runs, the live output sits right under the progress steps (press a machine's name to see only its output), and the run is one table with a row per machine and a column per stage, failures first and finished machines folded. A Ceph warning that clears by itself after a reboot (a monitor clock catching up, say) is re-checked every 30 seconds for up to five minutes before the run pauses. Below it are your **Nodes** (one row each; open a row to see what is pending and, quietly, its reboot, which still asks first), your **Guests** (one slim line each, grouped under their node with a summary on top; open a row to see its packages and apps and press **Update just this**), and one **Schedule** card that says when HyperProx checks, installs, reboots and updates itself. **Edit schedule…** holds the **Install updates automatically** switch (every morning at 08:00, off until you turn it on) and the reboot window; **Check now** reads the machines again on demand. Everything else (Everything or Guests only, Dry run, the policy file, choosing individual packages, the full history, HyperProx's own update, rolling reboots and finding compose projects) is under **Advanced**, closed every time you open the page. A daily check that was skipped while HyperProx was locked runs by itself after you sign in, and a plan you never confirm is cancelled after a day.
 
@@ -65,4 +65,30 @@ center panel shows the last check's count. The check stops for an Updates job, g
 A node seen with held packages or a pinned kernel always gets `apt-get upgrade`, never `dist-upgrade`,
 unless its policy names it for `dist-upgrade` by name, on every cluster.
 
+**Policy editor.** **Policy** (under Guests, and from every "Excluded by policy" link in the Skipped list) opens a drawer
+that edits `config/updates.yaml` for you:
+
+- **Guests:** an Included / Excluded switch with a reason note, **Update while stopped** and **Never start**.
+- **Nodes:** upgrade only or full, the package holds a node must keep (add or remove), and the kernel pin it requires.
+  A node that names holds or a pin is *protected*: removing a hold, removing or changing the pin, turning protection off or
+  giving it `dist-upgrade` asks you to type the node's name first, with a warning.
+- **Health warnings:** the Ceph warnings a run does not stop for. `OSDMAP_FLAGS` can never be accepted.
+- **Schedule:** on or off, when, and how long the window is.
+
+Every change is confirmed on the page, admin-only, never done by an API token, audited, and checked by the same loader a run
+uses before anything is written. The old file is copied to `updates.yaml.bak-<time>` (the newest 20 are kept), the new one is
+written atomically with its comments intact, and the drawer shows who edited it and when. If the file changed since you opened
+the drawer, the change is refused and you reload. The home cluster only; a remote cluster's policy is still its file.
+
+**Skipped guests.** Each skipped guest says why and what to do: *Excluded by policy* (Edit), *Stopped* (**Update while
+stopped?**, or start it yourself and Check again), *Stopped, never start* (Edit) and *Not updated by HyperProx (Windows)*.
+With **Update while stopped** on, a full run snapshots the guest, starts it (through HA when HA manages it), refreshes and
+upgrades it, then shuts it down again; one that cannot be shut down is reported as a failure. A guest marked **Never start** is
+never started, whatever else is set. In the file these are `update_while_stopped`, `never_start` and `note` under the guest's
+id, and `protected: true` under a node.
+
 Admin-only. See [docs/updates.md](../updates.md).
+
+## Updates inside plug-ins
+
+Every plug-in with software HyperProx can update has an Updates card, each update shows a changelog with breaking changes highlighted, and **Update all** runs a plug-in's waiting updates one at a time. Firmware (QNAP, RouterOS, ASUS) and Home Assistant are shown with their changelog and a link, never updated from here. See [Updates inside every plug-in](../updates.md#updates-inside-every-plug-in).

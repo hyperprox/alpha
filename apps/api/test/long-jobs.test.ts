@@ -47,5 +47,5 @@ test('deploy.sh refuses to restart anything while a long job runs, names it, and
   // The guard comes before anything that changes the install (the vault check, builds, migrations, restarts).
   const src = fs.readFileSync(path.join(root, 'deploy.sh'), 'utf8')
   assert.ok(src.indexOf('BUSY_DIR=') < src.indexOf('VAULT_ADMIN_TOKEN_HASH'))
-  assert.ok(src.indexOf('BUSY_DIR=') < src.indexOf('systemctl restart hyperprox-api'))
+  assert.ok(src.indexOf('BUSY_DIR=') < src.indexOf("hyperprox-release activate"))
 }))

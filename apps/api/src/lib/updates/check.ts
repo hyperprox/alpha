@@ -23,7 +23,7 @@ import { hasIgnoreTag } from '../guest-guard'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import type { UpdatesCheckCluster, UpdatesCheckStatus, UpdatesCheckTarget, UpdatesClusterRef, UpdatesInventory } from './types'
+import type { UpdatesCheckCluster, UpdatesCheckProgress, UpdatesCheckProgressItem, UpdatesCheckStatus, UpdatesCheckTarget, UpdatesClusterRef, UpdatesInventory } from './types'
 import type { UpdatesExecutor } from './executor'
 import { type PolicyLoad, type Policy, guestPolicy } from './policy'
 import { readInventory } from './inventory'
@@ -130,20 +130,30 @@ function unreadOf(inv: UpdatesInventory): string[] {
 export { stripAddresses, shortReason }
 
 /** Guests worth refreshing lists in: running, not excluded, apt on, and (VMs) Linux with the agent. */
-async function refreshGuests(exec: UpdatesExecutor, policy: Policy, gap: () => Promise<void>, stop: () => Promise<string | null>): Promise<void> {
+export interface RefreshHooks {
+  /** A guest's lists: starting, finished, or not applicable (left alone, stopped, not Linux with the agent). */
+  guest?: (vmid: number, s: 'doing' | 'done' | 'na') => void
+  /** Run `work` unless a person skips this machine first. */
+  guarded?: <T>(key: string, work: Promise<T>) => Promise<T | undefined>
+}
+
+async function refreshGuests(exec: UpdatesExecutor, policy: Policy, gap: () => Promise<void>, stop: () => Promise<string | null>, hooks: RefreshHooks = {}): Promise<void> {
   const guests = (await exec.listGuests()).filter(g => g.running && !g.template).sort((a, b) => a.vmid - b.vmid)
   // Remote access's "never look inside" list (home): a guest on it, or every guest when it cannot be read, is skipped.
   const lookInside = guests.length ? await lookInsideList(exec) : undefined
   for (const g of guests) {
     if (await stop()) return
     const pol = guestPolicy(policy, g.vmid)
-    if (pol.excluded || !pol.apt || hasIgnoreTag(g.tags) || lookInsideReason(lookInside, g)) continue
+    if (pol.excluded || !pol.apt || hasIgnoreTag(g.tags) || lookInsideReason(lookInside, g)) { hooks.guest?.(g.vmid, 'na'); continue }
     if (g.type === 'qemu') {
       const cfg = await exec.guestConfig(g).catch(() => null)
-      if (!cfg || /^(win|w2k|wxp|wvista)/.test(String(cfg.ostype ?? '')) || !/^(1|enabled=1)/.test(String(cfg.agent ?? ''))) continue
+      if (!cfg || /^(win|w2k|wxp|wvista)/.test(String(cfg.ostype ?? '')) || !/^(1|enabled=1)/.test(String(cfg.agent ?? ''))) { hooks.guest?.(g.vmid, 'na'); continue }
     }
     // A guest whose lists did not refresh is still read; it is simply read from older lists.
-    await exec.guestExec(g, GUEST_REFRESH_SCRIPT, undefined, 10 * 60_000).catch(() => undefined)
+    hooks.guest?.(g.vmid, 'doing')
+    const work = exec.guestExec(g, GUEST_REFRESH_SCRIPT, undefined, 10 * 60_000).catch(() => undefined)
+    await (hooks.guarded ? hooks.guarded(`guest:${g.vmid}`, work) : work)
+    hooks.guest?.(g.vmid, 'done')
     await gap()
   }
 }
@@ -274,6 +284,11 @@ export class UpdatesChecker {
   /** When the check after a job may run (ms); null when none is waiting. */
   private recheckAt: number | null = null
   private jobEndedAt: number | null = null
+  /** The running check, machine by machine (null when none runs). */
+  private progress: UpdatesCheckProgress | null = null
+  /** Machines a person chose to finish without, waiting on their slow step. */
+  private skips = new Map<string, () => void>()
+  private skipped = new Set<string>()
   /** A check was skipped because HyperProx was locked: it is owed shortly after unlock (debounced). */
   private owedLocked = false
   /** The running check was stopped early by a job or a person's run, so it is owed once that is over. */
@@ -307,6 +322,24 @@ export class UpdatesChecker {
     return (await this.deps.activeJob())?.status === 'awaiting-confirm'
   }
 
+  /** Finish the running check without this machine (`node:<name>` / `guest:<vmid>`). False when it is not being read. */
+  skip(key: string): boolean {
+    const it = this.progress?.items.find(i => i.key === key)
+    if (!it || !['refreshing', 'reading'].includes(it.state)) return false
+    this.skipped.add(key)
+    this.skips.get(key)?.()
+    return true
+  }
+
+  private skipSignal(key: string): Promise<void> {
+    return new Promise(res => { if (this.skipped.has(key)) res(); else this.skips.set(key, res) })
+  }
+
+  private setItem(key: string, patch: Partial<UpdatesCheckProgressItem>): void {
+    const it = this.progress?.items.find(i => i.key === key)
+    if (it) Object.assign(it, patch, patch.state ? { since: this.now().toISOString() } : {})
+  }
+
   /** Stop the running check at the next machine (an Updates job is starting). What was read is kept. */
   abort(reason: string): void { if (this.current) this.abortReason = reason }
 
@@ -325,7 +358,7 @@ export class UpdatesChecker {
     const clusters = Object.values(s.clusters)
       .filter(c => order.includes(c.cluster.id))
       .sort((a, b) => order.indexOf(a.cluster.id) - order.indexOf(b.cluster.id))
-    const out: UpdatesCheckStatus = { running: this.running, lastRun: s.lastRun, nextRun: next, clusters: this.recheck ? clusters.map(c => ({ ...c, recheck: true })) : clusters, lastNotified: s.notified.at, blocked }
+    const out: UpdatesCheckStatus = { running: this.running, progress: this.running ? this.progress : null, lastRun: s.lastRun, nextRun: next, clusters: this.recheck ? clusters.map(c => ({ ...c, recheck: true })) : clusters, lastNotified: s.notified.at, blocked }
     if (this.recheck) out.recheck = true
     return out
   }
@@ -351,7 +384,7 @@ export class UpdatesChecker {
   /** One check of every cluster. A second call while one runs gets the same run. */
   run(trigger: 'schedule' | 'manual'): Promise<UpdatesCheckStatus> {
     if (this.current) return this.current
-    this.current = this.runOnce(trigger).finally(() => { this.current = null })
+    this.current = this.runOnce(trigger).finally(() => { this.current = null; this.progress = null; this.skips.clear(); this.skipped.clear() })
     return this.current
   }
 
@@ -427,16 +460,39 @@ export class UpdatesChecker {
       if (running) return skip('a backup is running on it')
     }
     const policy = load.policy
+    // The machines of this check, in the order they are read, so the page can show each one.
+    const listed = fileMissing ? [] : (await exec.listGuests().catch(() => [])).filter(g => !g.template).sort((a, b) => a.vmid - b.vmid)
+    const now0 = this.now().toISOString()
+    this.progress = {
+      cluster: { ...h.ref }, startedAt: now0, phase: 'refreshing',
+      note: 'Refreshing package lists (apt update). Read-only: nothing is installed.',
+      items: [
+        ...reach.s.nodes.map(n => ({ key: `node:${n.name}`, kind: 'node' as const, name: n.name, state: 'waiting' as const, lists: n.online ? 'todo' as const : 'na' as const, since: now0 })),
+        ...listed.map(g => ({ key: `guest:${g.vmid}`, kind: 'guest' as const, name: g.name || String(g.vmid), state: 'waiting' as const, lists: 'todo' as const, since: now0 })),
+      ],
+    }
+    const guarded = async <T>(key: string, work: Promise<T>): Promise<T | undefined> => {
+      this.setItem(key, { state: 'refreshing' })
+      return Promise.race([work, this.skipSignal(key).then(() => undefined)])
+    }
     for (const n of reach.s.nodes.filter(x => x.online)) {
       if (await stop()) break
-      await exec.nodeAptRefresh(n.name).catch(e => this.deps.log?.(`[updates] check: apt update on ${n.name} failed: ${e.message}`, 'warn'))
+      this.setItem(`node:${n.name}`, { lists: 'doing' })
+      await guarded(`node:${n.name}`, exec.nodeAptRefresh(n.name).catch(e => this.deps.log?.(`[updates] check: apt update on ${n.name} failed: ${e.message}`, 'warn')))
+      this.setItem(`node:${n.name}`, { lists: 'done', state: 'waiting' })
       await gap()
     }
     // Without a policy file nothing says which guests to leave alone, so no guest is touched or read.
-    if (!fileMissing) await refreshGuests(exec, policy, gap, stop)
+    if (!fileMissing) await refreshGuests(exec, policy, gap, stop, {
+      guest: (vmid, s) => this.setItem(`guest:${vmid}`, s === 'doing' ? { lists: 'doing' } : s === 'done' ? { lists: 'done', state: 'waiting' } : { lists: 'na' }),
+      guarded,
+    })
+    if (this.progress) { this.progress.phase = 'reading'; this.progress.note = 'Working out what each machine has pending (read-only, using the refreshed lists).' }
     const inv = (await readInventory(exec, policy, {
       nodePreview: 'apt-simulation', nodeBatch: 1, guestBatch: 1, gap,
       noSelf: h.remote, rebootPending: new Set(), noGuests: fileMissing, stopCheck: stop,
+      onItem: e => this.setItem(e.key, { state: e.state, packages: e.packages, security: e.security, reason: e.reason ? shortReason(e.reason) : undefined }),
+      skipSignal: key => this.skipSignal(key),
     })).inventory
     const targets = targetsOf(inv)
     const unread = unreadOf(inv)

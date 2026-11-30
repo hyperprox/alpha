@@ -18,6 +18,18 @@
 // =============================================================================
 
 import type { Plugin, PluginContext, PluginTileData, PluginDetail, PluginMetric } from '../lib/plugin-host'
+import { fetchJson, httpGet } from '../lib/app-updates/net'
+import type { Fetchers } from '../lib/app-updates/show-only'
+import { homeAssistantUpdates } from '../lib/app-updates/show-only'
+
+const fetchers: Fetchers = {
+  json: fetchJson,
+  async text(url) {
+    const r = await httpGet(url, { timeoutMs: 15_000 })
+    if (r.status !== 200) throw new Error(`${new URL(url).host} answered HTTP ${r.status}`)
+    return r.body
+  },
+}
 
 export interface HAState {
   entity_id:    string
@@ -209,6 +221,10 @@ export function buildHealthDetail(states: unknown, config: any, log: unknown, wa
 }
 
 export const homeAssistantPlugin: Plugin = {
+  async updateInfo(ctx: PluginContext) {
+    const states = await ctx.get('/api/states', { timeoutMs: 20_000 })
+    return homeAssistantUpdates(states, ctx.option('url') ?? null, fetchers)
+  },
   manifest: {
     id:   'home-assistant',
     name: 'Home Assistant',

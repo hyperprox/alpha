@@ -30,6 +30,18 @@ interface Row {
   via: Via; keptBy: string | null
   /** Why it cannot be removed (Sonarr or Radarr did not answer, a title matched without an id), or null. */
   refused: string | null
+  /** Every library the title is in. */
+  sections: string[]
+  /** Library names, when it is the same file in more than one library, or the libraries its copies are in. */
+  inLibraries: string[]
+  /** Different files for this one title: `copies` lists them. */
+  duplicate: boolean
+  copies: Copy[]
+  wastedBytes: number
+}
+interface Copy {
+  ratingKey: string; libraries: Array<{ section: string; title: string; ratingKey: string }>; files: string[]; folder: string | null
+  sizeBytes: number | null; via: Via; preferred: boolean; keep: boolean
 }
 interface ListData { rows: Row[]; sections: Array<{ key: string; title: string; kind: Kind }>; arr: { sonarr: boolean; radarr: boolean }; plexDeletes: boolean | null; historySince: number | null; watchState?: WatchState }
 interface Version { mediaId: string; label: string; sizeBytes: number | null; files: string[] }
@@ -44,7 +56,7 @@ interface ShowView {
   seasons: Array<{ season: number; title: string; episodes: Episode[] }>
   plexDeletes: boolean | null
 }
-type Target = { kind: 'movie' | 'show' | 'season' | 'episodes'; ratingKey: string; season?: number; episodes?: string[]; mediaIds?: Record<string, string>; mediaId?: string }
+type Target = { kind: 'movie' | 'show' | 'season' | 'episodes' | 'copy'; filePath?: string; ratingKey: string; season?: number; episodes?: string[]; mediaIds?: Record<string, string>; mediaId?: string }
 
 const PAGE = 60
 const day = (ms: number | null) => (ms ? new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -54,6 +66,7 @@ const PLEX_OFF = 'Plex is not allowing deletions, so anything Sonarr and Radarr 
 export function PlexLibrary() {
   const { role } = useSession()
   const canRemove = atLeast(role, 'operator')
+  const isAdmin = atLeast(role, 'admin')
   const [data, setData] = useState<ListData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<Kind>('show')
@@ -90,7 +103,7 @@ export function PlexLibrary() {
   const rows = useMemo(() => {
     if (!data) return []
     const needle = q.trim().toLowerCase()
-    const out = data.rows.filter(r => r.kind === tab && (section === 'all' || r.section === section) && (!needle || r.title.toLowerCase().includes(needle)))
+    const out = data.rows.filter(r => r.kind === tab && (section === 'all' || r.sections.includes(section)) && (!needle || r.title.toLowerCase().includes(needle)))
     if (sort === 'added') out.sort((a, b) => b.addedAt - a.addedAt)
     else if (sort === 'played') out.sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0))
     else out.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
@@ -284,13 +297,31 @@ export function PlexLibrary() {
                 </div>
                 <div className={c.meter} aria-hidden><i style={{ width: `${Math.max(2, ((r.sizeBytes ?? 0) / biggest) * 100)}%` }} /></div>
                 <div className={c.meta}>
-                  {watchedText(r)} · last watched {r.lastPlayed ? day(r.lastPlayed) : 'never'} · added {day(r.addedAt)} · {r.sectionTitle}
+                  {watchedText(r)} · last watched {r.lastPlayed ? day(r.lastPlayed) : 'never'} · added {day(r.addedAt)}{r.inLibraries.length > 1 ? '' : ` · ${r.sectionTitle}`}
                 </div>
                 <div className={c.bar}>
                   {r.kind === 'show' && <button className={c.btn} onClick={() => setOpen(r.ratingKey)}>Seasons and episodes</button>}
+                  {r.duplicate && <Pill tone="warn" title="Different files for the same title. Nothing is removed unless you choose a copy.">Duplicate copies ({r.copies.length}){r.kind === 'movie' ? ` · ${size(r.sizeBytes)}` : ''}</Pill>}
+                  {!r.duplicate && r.inLibraries.length > 1 && <span className={c.meta}>In: {r.inLibraries.map(l => <Pill key={l}>{l}</Pill>)}</span>}
                   {r.refused && <span className={c.meta} style={{ color: 'var(--warn)' }}>Cannot be removed: {r.refused}</span>}
-                  {r.kind === 'movie' && canRemove && !r.refused && <button className={`${c.btn} ${c.btnDanger}`} onClick={() => void askPreview({ kind: 'movie', ratingKey: r.ratingKey })}>Remove…</button>}
+                  {r.kind === 'movie' && canRemove && !r.refused && !r.duplicate && <button className={`${c.btn} ${c.btnDanger}`} onClick={() => void askPreview({ kind: 'movie', ratingKey: r.ratingKey })}>Remove…</button>}
                 </div>
+                {r.duplicate && (
+                  <ul className={c.rows} aria-label={`Copies of ${r.title}`} style={{ marginTop: 6 }}>
+                    {r.copies.map(cp => (
+                      <li key={cp.ratingKey} className={c.meta} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                        <span style={{ wordBreak: 'break-all' }}>{cp.files[0] ?? cp.folder ?? 'path hidden'}</span>
+                        <span>{cp.libraries.map(l => l.title).join(', ')} · {size(cp.sizeBytes)}</span>
+                        {cp.preferred && <Pill tone="good">preferred folder</Pill>}
+                        {cp.keep && <Pill tone="accent">suggested to keep</Pill>}
+                        {r.kind === 'movie' && !cp.keep && isAdmin && cp.files[0] && (
+                          <button className={`${c.btn} ${c.btnDanger}`} onClick={() => void askPreview({ kind: 'copy', ratingKey: cp.ratingKey, filePath: cp.files[0] })}>Remove this copy…</button>
+                        )}
+                      </li>
+                    ))}
+                    {r.kind === 'movie' && r.wastedBytes > 0 && <li className={c.meta}>The extra {r.copies.length - 1 === 1 ? 'copy takes' : 'copies take'} {size(r.wastedBytes)}. Removing is your choice; Radarr deletes only that file.</li>}
+                  </ul>
+                )}
               </div>
             </li>
           ))}

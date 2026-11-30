@@ -12,6 +12,7 @@ import { Btn, ConfirmDialog, Empty, Notice, Panel, fmtTime } from '@/components/
 import { PolicyStrip } from '@/components/updates/PolicyStrip'
 import { NodeRows } from '@/components/updates/NodeRows'
 import { GuestRows } from '@/components/updates/GuestRows'
+import { PolicyEditor } from '@/components/updates/PolicyEditor'
 import { ScheduleCard } from '@/components/updates/ScheduleCard'
 import { UpdatesHero } from '@/components/updates/UpdatesHero'
 import { PlanList } from '@/components/updates/PlanList'
@@ -31,6 +32,7 @@ import { RebootsCard } from '@/components/updates/RebootsCard'
 import { nodeWaitText, rebootLikely } from '@/lib/auto-reboots'
 import { imageNewer } from '@/lib/updates-overview'
 import { heldBanner, heroNumbers, nextRunText, rebootBanner, scheduleLines } from '@/lib/updates-overview'
+import { summarize } from '@/lib/updates-progress'
 import { RECHECK_TEXT, CHECKING_NOW_TEXT, planFacts, EMPTY_SELECTION_TEXT, UP_TO_DATE_TEXT, autoInstallLine, confirmSentence, freshness, olderThanJob, plainRefusal, rowFor, statusLine, updateNow } from '@/lib/updates-simple'
 
 const ACTIVE = ['running', 'paused', 'awaiting-confirm']
@@ -100,6 +102,8 @@ export default function UpdatesPage() {
   const invStale = !!inv && olderThanJob(inv.refreshedAt, lastDone)
   // Collapsed on every visit; the one link that points inside it (#hyperprox) opens it.
   const [advanced, setAdvanced] = useState(false)
+  // The Policy editor drawer; `vmid` is the guest it was opened from (a skipped row's link).
+  const [policyOpen, setPolicyOpen] = useState<{ vmid: number | null } | null>(null)
   useEffect(() => { if (typeof window !== 'undefined' && window.location.hash === '#hyperprox') setAdvanced(true) }, [])
 
   // The socket handlers outlive any one render, so they read the active job through a ref.
@@ -199,7 +203,7 @@ export default function UpdatesPage() {
   // While a check runs, or one is owed because an update just ended, follow it.
   useEffect(() => {
     if (!check?.running && !check?.recheck && !afterJobStale) return
-    const t = setInterval(loadCheck, 5000)
+    const t = setInterval(loadCheck, check?.running ? 2000 : 5000)
     return () => clearInterval(t)
   }, [check?.running, check?.recheck, afterJobStale, loadCheck])
 
@@ -399,6 +403,17 @@ export default function UpdatesPage() {
     else { setExpanded(job.id); loadJobs() }
   }
 
+  // "Update while stopped?" on a skipped row: one confirmed, audited policy change made from the row itself.
+  const stoppedChoice = async (vmid: number, on: boolean) => {
+    setBusy(true); setNotice(null)
+    const cur = await apiJson<{ etag: string }>('/api/updates/policy/editor')
+    if (!cur.ok || !cur.body) { setBusy(false); setNotice({ tone: 'crit', text: apiError(cur, 'the policy') }); return }
+    const r = await apiJson('/api/updates/policy/editor', 'PUT', { op: { kind: 'guest', vmid, updateWhileStopped: on }, etag: cur.body.etag })
+    setBusy(false)
+    if (!r.ok) { setNotice({ tone: 'crit', text: apiError(r, 'the policy') }); return }
+    setNotice({ tone: 'info', text: on ? `Guest ${vmid} will be started, updated and shut down again in the next run.` : `Guest ${vmid} will be left stopped.` })
+    void loadInventory(true)
+  }
   const jobAction = async (verb: 'confirm' | 'resume' | 'cancel') => {
     if (!active) return
     setBusy(true); setNotice(null)
@@ -538,7 +553,15 @@ export default function UpdatesPage() {
   const nodesWith = inv ? inv.nodes.filter(n => n.pending.length > 0) : []
   const needsLogin = !!inv && (inv.nodes.some(n => isNoLoginText(n.error)) || inv.guests.some(g => isNoLoginText(g.error)))
 
-  const numbers = heroNumbers(row && !afterJobStale && freshness(row) !== 'none' ? row : null, inv && !invStale ? inv : null)
+  const liveProgress = check?.running && check.progress && check.progress.cluster.id === cluster.id ? check.progress : null
+  const live = liveProgress ? summarize(liveProgress) : null
+  const skipMachine = async (key: string) => {
+    const r = await apiJson<UpdatesCheckStatus>('/api/updates/check/skip', 'POST', { key })
+    if (r.ok && r.body) { latestCheck.current = r.body; setCheck(r.body) } else setNotice({ tone: 'warn', text: plainRefusal(r, 'skip that machine') })
+  }
+  const numbers = live
+    ? { behind: live.soFar.behind, securityMachines: live.soFar.security, securityPackages: null, total: live.total }
+    : heroNumbers(row && !afterJobStale && freshness(row) !== 'none' ? row : null, inv && !invStale ? inv : null)
   const holding = afterJobStale || invStale
   // Waiting on a check that is running or owed: the button waits too. With none coming, pressing it checks first.
   const waiting = holding && (!!check?.running || !!check?.recheck)
@@ -554,7 +577,7 @@ export default function UpdatesPage() {
     <Page remote={remote}>
       <ClusterHeader c={cluster} />
 
-      <UpdatesHero eyebrow="Updates" tag={tag} status={shown} numbers={numbers} reading={!inv || holding}
+      <UpdatesHero eyebrow="Updates" tag={tag} status={shown} numbers={numbers} reading={(!inv || holding) && !live} partial={!!live} progress={liveProgress} onSkip={key => void skipMachine(key)}
         nextRun={nextRunText(policy, remote)}
         heldBanner={inv ? heldBanner(inv.nodes) : null} rebootBanner={inv ? rebootBanner(inv.nodes, reboots, remote) : null}
         buttonLabel={buttonLabel}
@@ -602,8 +625,11 @@ export default function UpdatesPage() {
         {errs.inv ? null
           : !inv ? <Empty>Reading the machines…</Empty>
           : inv.guests.length === 0 ? <Empty>No guests reported.</Empty>
-          : <GuestRows guests={inv.guests} targets={tree?.targets ?? null} disabled={jobActive || busy || !policy?.loaded} onUpdate={ids => void askToRun(ids)} />}
+          : <GuestRows guests={inv.guests} targets={tree?.targets ?? null} disabled={jobActive || busy || !policy?.loaded} onUpdate={ids => void askToRun(ids)} onAppUpdated={() => { void loadInventory(true); void loadJobs() }}
+                             onEditPolicy={vmid => setPolicyOpen({ vmid })} onStoppedChoice={(v, on) => void stoppedChoice(v, on)} />}
       </Panel>
+      {!remote && inv && <div><Btn small onClick={() => setPolicyOpen({ vmid: null })} aria-label="Open the Updates policy editor">Policy</Btn></div>}
+      {policyOpen && inv && <PolicyEditor guests={inv.guests} nodes={inv.nodes} focusVmid={policyOpen.vmid} onClose={() => setPolicyOpen(null)} onChanged={() => void loadInventory(true)} />}
 
       <ScheduleCard lines={scheduleLines({ policy, auto, reboots, remote })} tag={tag} showSelf={parts.selfUpdate}
         checkLabel={check?.running ? 'Checking…' : 'Check now'} canCheck={canCheck}

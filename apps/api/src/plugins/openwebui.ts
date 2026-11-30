@@ -12,6 +12,8 @@
 
 import type { Plugin, PluginContext, PluginDetail, PluginTileData } from '../lib/plugin-host'
 import { readOverview, type OpenWebuiOverview } from '../lib/openwebui/service'
+import { composeProvider } from '../lib/app-updates/compose-app'
+import { OPENWEBUI_APP } from '../lib/app-updates/app-sources'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
@@ -53,6 +55,7 @@ const clientOf = (ctx: PluginContext) => ({
 })
 
 export const openWebuiPlugin: Plugin = {
+  appUpdates: [composeProvider(OPENWEBUI_APP)],
   manifest: {
     id: 'openwebui',
     name: 'Open WebUI',

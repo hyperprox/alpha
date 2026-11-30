@@ -16,6 +16,7 @@ import { BusyNote, Notice } from '@/components/vault/ui'
 import { HudHeader, Icon, Panel, Pill, styles as vs } from '@/components/visual/kit'
 import { PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import { headline, photoShare, plural, queueFill, queueOrder, size, type Overview, type Problem, type QueueRow } from './logic'
+import { PluginUpdatesLine } from '@/components/updates/PluginUpdates'
 
 const API = '/api/plugins/immich'
 
@@ -108,7 +109,7 @@ export function ImmichPage() {
       {note && <p className="text-sm" role="status" style={{ color: note.ok ? 'var(--good)' : 'var(--warn-2)' }}>{note.text}</p>}
       {o && (
         <>
-          <Panel title="What needs you" sub={headline(o)}><ProblemList problems={o.problems} busy={busy} onFix={p => void fix(p)} /></Panel>
+          <Panel title="What needs you" sub={headline(o)}><ProblemList problems={o.problems} busy={busy} onFix={p => void fix(p)} /><PluginUpdatesLine plugin="immich" /></Panel>
           <Panel title="Server" sub={o.version ?? 'unknown version'}>
             <p className="text-sm" style={{ margin: 0, color: 'var(--text-soft)' }}>
               {o.update.available ? <><Pill tone="warn">update</Pill> {o.update.latest} is available. Upgrade by changing the version in its compose folder.</> : <><Pill tone="good">up to date</Pill> {o.update.checkedAt ? 'Checked by Immich itself.' : 'Immich has not checked for a newer release yet.'}</>}

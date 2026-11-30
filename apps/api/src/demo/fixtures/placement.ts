@@ -94,6 +94,7 @@ function settings() {
     busyHours: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '18:00', end: '23:30', label: 'Evening viewing' }],
     bwlimitKiB: 51200, linkMbps: 1000, cpuAbove: 0.8, memAbove: 0.9, minHours: 4, windowHours: 72,
     balanceGoal: 'both' as Goal, unevenAbove: 0.25, minGain: 5, maxPlanMoves: 4,
+    destMemMax: 0.75, destCpuMax: 0.7, pins: {}, nodeRoles: {},
   }
 }
 
@@ -198,6 +199,7 @@ function balance(goal: Goal) {
         words: 'arr-stack (302) is held on pve-c by the HA rule media-on-pve-c. Letting it prefer pve-a as well would even the cluster by about 6 points; that is a change to the rule on the HA page, not a move.' }],
       nodesAfter: cur.map(n => ({ node: n.node, cpu: n.cpu, mem: n.mem })), needSec: 4 * 60,
       left: ['plex (301) and unmanic (303) use the GPU in pve-c, so they stay.'],
+      notSuggested: [],
       words: [`Two moves lift the score from ${Math.round(before.score)} to ${Math.round(after.score)}.`, 'Only guests that HA does not manage are moved by the plan; HA guests get a suggestion instead.'],
     },
     recent: { hours: 72, covered: 69 }, unread: [],

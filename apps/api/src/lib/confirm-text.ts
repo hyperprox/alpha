@@ -182,7 +182,9 @@ const RULES: Rule[] = [
   ['POST', /^\/api\/updates\/nodes\/([^/]+)\/reboot$/, m =>
     `Reboot ${m[1]}? Its HA guests move to other nodes first, then it restarts. This usually takes about 5 minutes.`],
   ['POST', /^\/api\/updates\/jobs$/, (_m, _p, b) =>
-    (Array.isArray(b?.select) ? `Install the updates on the ${b.select.length} chosen target${b.select.length === 1 ? '' : 's'}? Guests may restart.`
+    (Array.isArray(b?.select) && b.select.length >= 1 && b.select.every((x: unknown) => typeof x === 'string' && /^guest:\d+:(app|fix):/.test(x))
+      ? 'Update this app? A snapshot of its guest is taken first where one is possible, the service stops while it is replaced, then the version and its health are checked.'
+      : Array.isArray(b?.select) ? `Install the updates on the ${b.select.length} chosen target${b.select.length === 1 ? '' : 's'}? Guests may restart.`
       : 'Run the updates now? Nodes and guests may restart while they install.')
       + (b?.autoReboot === true ? ' Then, in the next reboot window, whatever this run leaves needing a reboot restarts on its own, where your policy allows it (reboot: auto).' : '')],
   ['POST', /^\/api\/updates\/jobs\/[^/]+\/confirm$/, () => 'Carry on with this update run? The next step starts as soon as you confirm.'],
@@ -194,6 +196,12 @@ const RULES: Rule[] = [
   ['POST', /^\/api\/updates\/reboots\/now$/, (_m, _p, b) =>
     b?.all === true ? 'Reboot every node now, one at a time? HA guests move first; guests that cannot move restart with their node.'
       : 'Reboot everything that is waiting for a reboot now, one at a time? HA guests move first; guests that cannot move restart with their node.'],
+  ['PUT', /^\/api\/updates\/policy\/editor$/, (_m, _p, b) => {
+    const op = b?.op
+    if (op?.kind === 'guest') return `Save this Updates policy change for guest ${str(op.vmid, 8)}? It is written to the policy file (a backup is kept) and applies to the next run.${op.updateWhileStopped === true ? ' A run will start it, update it, then shut it down again.' : ''}`
+    if (op?.kind === 'node') return `Save this Updates policy change for node ${str(op.node, 40)}? It is written to the policy file (a backup is kept) and applies to the next run.`
+    return 'Save this change to the Updates policy? It is written to the policy file (a backup is kept) and applies to the next run.'
+  }],
   ['POST', /^\/api\/updates\/reboots\/make-safe$/, () => 'Clear what the stopped reboot left on? HA maintenance comes off; Ceph noout comes off only if every OSD is up.'],
   ['POST', /^\/api\/self-update\/install$/, () => 'Update HyperProx now? It restarts and you will need to sign in again.'],
   ['PUT', /^\/api\/self-update\/settings$/, () => 'Save how HyperProx updates itself?'],
@@ -261,6 +269,11 @@ const RULES: Rule[] = [
   }],
   ['POST', /^\/api\/plugins\/arrstack\/router\/library\/stop$/, (_m, _p, b) => `Stop sorting the ${b?.app === 'sonarr' ? 'shows' : 'films'} in your library? It stops before the next move; what has moved stays moved.`],
   ['POST', /^\/api\/local\/([^/]+)\//, m => `Run this ${m[1]} action?`],
+  ['POST', /^\/api\/templates\/ct\/download$/, (_m, _p, b) => `Download the container template ${String(b?.template ?? '').slice(0, 80)} to ${String(b?.storage ?? 'a storage').slice(0, 40)} on ${String(b?.node ?? 'the node').slice(0, 40)}? It is fetched from Proxmox's own list and its checksum is checked.`],
+  ['POST', /^\/api\/templates\/download$/, (_m, _p, b) => `Download ${String(b?.filename || b?.url || 'this file').slice(0, 100)} to ${String(b?.storage ?? 'a storage').slice(0, 40)}? ${b?.checksum ? 'Proxmox checks it against the checksum you gave.' : 'It is NOT checked against a checksum.'}`],
+  ['POST', /^\/api\/templates\/volumes\/delete$/, (_m, _p, b) => `Delete ${String(b?.volid ?? 'this file').slice(0, 120)} from the storage? It is refused if a guest still uses it. This cannot be undone.`],
+  ['POST', /^\/api\/templates\/vm\/convert$/, (_m, _p, b) => `Turn VM ${Number(b?.vmid) || ''} into a template? This is one way: a template can be cloned but never started again, and the VM stops being a normal machine.`],
+  ['POST', /^\/api\/templates\/(create|cloud)\/apply$/, (m) => m[1] === 'cloud' ? 'Download the cloud image, build the VM and turn it into a template? The last step is one way.' : 'Create this guest exactly as the plan shows? Its login is saved in the vault first.'],
   ['POST', /^\/api\/plugins\/apt-cacher-ng\/guests\/repair$/, () =>
     'Write the package cache setting on every guest Updates looks after, and check each can reach it?'],
   ['POST', /^\/api\/plugins\/apt-cacher-ng\/guests\/remove$/, () =>

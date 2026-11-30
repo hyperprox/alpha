@@ -2,6 +2,12 @@
 
 **Plex** needs only your Plex server. There are two ways to add it, both in the plug-in's settings.
 
+**What it can do**
+- Find titles nobody watches, with keep rules for classics and new arrivals.
+- Remove a title after a preview, through Sonarr or Radarr when they manage it, and never while someone is watching.
+- Tell you when something new is added to the library.
+- Sign in with a short code at plex.tv/link.
+
 - **Sign in with Plex** (the easy way). HyperProx shows a 4-character code: go to plex.tv/link on any
   device signed in to Plex and type it in. On a computer you can instead use **Or sign in to Plex in a
   new tab**. HyperProx waits for Plex to confirm, then lists the servers your Plex account owns, with
@@ -137,3 +143,7 @@ Covers on the Plex page come through HyperProx. The browser only ever gets a Hyp
 API fetches the picture from Plex with the token from the vault, so the token never reaches the browser.
 It only fetches Plex's own cover pictures, at a fixed size, and keeps them for a short while. If a cover
 cannot be loaded, the page shows the title card instead.
+
+## Updates
+
+The **Updates** card shows the installed Plex Media Server version, the newest public one and what changed. **Update** installs that exact version of the Plex package (from the Plex repository, or the vendor package checked against its published checksum). If people are watching you are told how many and can update anyway or choose **Update when idle**. HyperProx never touches the NVIDIA driver: it refuses if the package manager would change anything but Plex, and checks the guest's NVIDIA packages are unchanged afterwards.

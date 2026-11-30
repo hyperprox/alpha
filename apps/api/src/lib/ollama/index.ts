@@ -153,6 +153,7 @@ export function productionOllama(): OllamaService {
     consumers,
     bench: wizardBenchStore(),
     canRestart: async () => { const a = await ollamaAddress(); return !!a && !!(await findOllamaGuest(a).catch(() => null)) },
+    guestVmid: async () => { const a = await ollamaAddress(); const f = a ? await findOllamaGuest(a).catch(() => null) : null; return f ? f.guest.vmid : null },
     restart: async () => {
       const a = await ollamaAddress()
       const f = a ? await findOllamaGuest(a) : null

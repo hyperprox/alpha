@@ -31,6 +31,57 @@ know or do before they install. Newest entry at the top.
 - **New Catalogue installs for LLDAP, Authelia and Authentik.** Authentik needs more memory (2 GB at least, 4 GB recommended).
     - Technical: `lib/sso` (openid-client with PKCE, state, nonce and a signature check; ldapts with LDAPS or StartTLS), sessions with an `sso:` id that are never vault sessions (`lib/auth.ts`, `lib/gate.ts`), settings in the vault item `auth/sso`, `PUT /api/sso/settings` owner-only with the master password.
 
+## 2026-11-30 — Every Catalogue app says what it is
+
+### New
+- Every app in the Catalogue now has a one-line summary and small **Website** and **Docs** links on its card. Open the details drawer for the full picture: what the app is, what HyperProx sets up when it installs it, what size it needs, how it is kept up to date, its licence, and a link to its plug-in when it has one.
+- hyperprox.dev has a page for each app (Catalogue, then **Details**), with the same information, and the Catalogue there is shorter to scan: a short card per app, with search and category filters.
+    - Technical: the words and links live in one file, `apps/api/src/lib/catalogue-info.ts`. Sizes and the setup list are worked out from each recipe, `GET /api/catalogue` sends them as `info`, and `docs/catalogue.md` lists every app from the same data. A test fails if a recipe has no entry or a link is malformed.
+
+## 2026-11-30 — Load balancing keeps headroom
+
+### New
+- Load balancing no longer suggests a move that would leave the node it goes to short of room. By default no move may take a node above 75% memory or 70% CPU, and a move that lands close to those limits has to gain twice as much to be worth it. Both limits are in Settings.
+- **Placement pins.** Under any guest on the Load balancing page you can choose Keep on this node, Never move, Avoid these nodes or Prefer these nodes, and the plan respects it and says "pinned by you".
+- Each node can now be marked Infrastructure (keep extra headroom) or Don't fill (never a destination), and can keep some memory for itself, which counts as in use.
+- A new **Moves not suggested** list under the plan shows each move that was looked at and the limit that stopped it, for example "would push this node's RAM to 82% (limit 75%)".
+
+### Improved
+- A move that would leave its destination busier than the node it came from is now explained in that list instead of silently skipped.
+    - Technical: new settings `destMemMax`, `destCpuMax`, `pins`, `nodeRoles`; `PUT/DELETE /api/placement/guests/:type/:vmid/pin` and `/api/placement/nodes/:node/role` (admin, audited); `BalancePlan.notSuggested`.
+
+## 2026-11-30 — Templates
+
+### New
+- A new **Templates** page covers what Proxmox offers for installing things, in one place. Browse Proxmox's container templates (Debian, Ubuntu, Alpine, TurnKey appliances and more) as tiles, search them, and download one with a progress bar. Tiles show what is already downloaded and where.
+- **ISO images** lists every image with the guests that still use it, downloads from a web address with the publisher's checksum checked by Proxmox, and refuses to delete an image a guest still uses.
+- **VM templates**: turn a stopped VM into a template (it says this is one way), see your templates and the clones that depend on them, and clone one, linked or full.
+- **Cloud images**: pick an official Debian or Ubuntu cloud image and HyperProx builds a cloud-init template from it, so new VMs are ready in a few clicks.
+- **Create from template** works for containers and VMs: it suggests the best node, an ID and an address from your naming rule, makes the root password or SSH key and keeps it in the vault, can add the guest to HA and a backup job, and shows you the plan before it runs. It then runs as a tracked job with live output.
+- Every change is confirmed, kept to admins, refused to API tokens and written to the audit log.
+    - Technical: `/api/templates/*` (`routes/templates.ts`, `lib/templates`). Uses Proxmox's `aplinfo`, storage `download-url`, qemu `clone`/`template` and the normal create calls; a running job holds a busy marker so deploys wait.
+## 2026-11-30 — Update programs from inside their plug-ins
+
+### New
+- Every plug-in whose software HyperProx can update now has an **Updates** card: each program with its installed version, the newest version, "Up to date" or "Update available", and when it was checked. Arr Stack (Sonarr, Radarr, Prowlarr, Lidarr, qBittorrent, gluetun, Seerr), Plex, Immich, Nextcloud, Open WebUI, Ollama and MeshCentral update from there with the same snapshot, confirmation, live output and roll back as before.
+- Every update shows **what changed**: the release notes of each version between yours and the newest, newest first, with breaking changes, migrations and deprecations highlighted, and a link to the full notes. When the notes cannot be read it says "No changelog available" and still links to them.
+- **Update all** in a plug-in runs its waiting updates one at a time and stops at the first failure.
+- Plex warns when people are watching ("2 people are watching") and offers **Update anyway** or **Update when idle**. A Plex update never touches the NVIDIA driver.
+- A plug-in's "What needs you" section now says "N updates available", with the button beside it.
+- Home Assistant, QNAP firmware, MikroTik RouterOS and ASUS firmware show their version and changelog with a link to where you update them. They are not updated from HyperProx, and the card says why.
+    - Technical: new providers in lib/app-updates (compose-app, plex-app, nextcloud-app), changelog.ts, show-only.ts; route GET /api/updates/plugin-apps; the version parser accepts a fourth build number.
+
+## 2026-11-30 — Edit the updates policy on the page
+
+### New
+- **Policy** on the Updates page edits what is updated without opening a file: exclude or include a guest (with a reason), choose upgrade-only or full for a node, add or remove its package holds, change the accepted Ceph warnings and the schedule. Each change is confirmed, recorded, and kept safe with a backup of the old file; the page shows who last edited it and when.
+- Removing a hold or kernel pin from a protected node, or giving it a full upgrade, makes you type the node's name first.
+- **Update while stopped** for guests that are normally off: a run starts the guest, updates it, then shuts it down again. **Never start** keeps a guest from ever being started.
+
+### Improved
+- The Skipped list now says why each guest is skipped and offers the fix next to it: Edit policy, Update while stopped?, or "Not updated by HyperProx (Windows)".
+    - Technical: `GET`/`PUT /api/updates/policy/editor` (admin, in-page confirmation, never an API token, etag-checked, audited as `updates.policy.edit`); writes through the `yaml` Document API so comments survive, with `.bak-` copies and `.edited.json` beside the file. New policy keys `update_while_stopped`, `never_start`, `note` (guests) and `protected` (nodes).
+
 ## 2026-11-30 — Change your mind about a download
 
 ### New
@@ -41,6 +92,39 @@ know or do before they install. Newest entry at the top.
 ### Improved
 - The button that clears a result message now says **Hide**, because that is all it does.
     - Technical: new `remove-choice` action on `POST /api/plugins/arrstack/queue/actions` (`another`: blocklist=true, skipRedownload=false; `stop`: blocklist=true, skipRedownload=true, then episode/monitor, movie/editor or album/monitor with monitored=false and a read-back; `just`: blocklist=false, skipRedownload=true) and `remove-torrent` for torrents no queue lists (deleteFiles=false). Same admin-only, no-token, no-master-password gate, preview, confirm, rate limit and audit as the other queue actions.
+
+## 2026-11-30 — Update just one app
+
+### New
+- Any app that is behind now has an **Update** button. The Ollama card's "a newer Ollama is available" now has **Update to 0.40.19** instead of telling you to run a script yourself.
+- The same button sits beside each app in a guest's row on the Updates page ("Update just this app") and in the Catalogue's details for an app that is installed.
+- It shows what will happen first: the versions, the steps in order, whether a snapshot of the guest is taken first (and a plain warning when none is possible), and how to undo it. One confirmation starts it, and you watch it live.
+- When it finishes, HyperProx checks the new version and that the app is healthy. If the check fails, nothing is undone on its own: you are offered a roll back to the snapshot, and asked once more before it is done.
+- Ollama and MeshCentral update this way today. Models and settings in Ollama are kept.
+
+### Improved
+- Rolling a guest back from an update run is now always confirmed, and an API token can no longer do it.
+- A run of chosen updates that fails an app after taking its snapshot now waits, paused, so the roll back is offered, instead of ending looking finished.
+    - Technical: `GET /api/updates/apps` and `/api/updates/apps/plan` (read-only) build the plan for one app; starting is the existing `POST /api/updates/jobs` with the app's target id and the plan hash. Upgrade methods are declared in `lib/app-updates/upgrade-spec.ts`; the Ollama provider is `lib/app-updates/ollama-app.ts`.
+
+## 2026-11-30 — Plug-in pages say what each plug-in can do
+
+### Improved
+- Every plug-in page on the website now has a What it can do list, in plain words: what you can press, change or switch, as well as what you can see.
+- The Arr Stack page covers the Gluetun VPN panel properly: the tunnel, where it comes out, the forwarded port beside qBittorrent’s, speeds, the three VPN buttons and the ten-minute alert.
+- Plug-in summaries now describe what a plug-in does instead of saying it fixes things.
+
+## 2026-11-30 — A fresh install works from the first minute
+
+### New
+- The installer now asks whether HyperProx may log in to your nodes (Enter says yes). It makes a key just for HyperProx, adds it to your nodes and checks that it works, so the Catalogue, Updates, VPN and Terminal work straight away instead of refusing with "no node login stored". Say no and nothing is added.
+    - Technical: `bootstrap.sh --node-login | --no-node-login`; the key's public half goes in root's `authorized_keys` (marked `hyperprox-ct<ID>`), the private half goes to the setup wizard over loopback and into the vault at the owner's first sign-in. A failed install removes the line again.
+
+### Fixed
+- Your nodes' SSH host keys are now verified by themselves after you create the owner account. On a fresh install they used to stay unverified until you pressed Verify automatically, and anything that needed a node login failed with "has no pinned host key".
+- If you say no to reading Proxmox's own metrics, the metrics exporter is no longer started to fail with errors in its log. It starts once it has a token.
+- The DNS question now says to skip it if you use a provider other than GoDaddy.
+    - Technical: `verifyHomeHostKeys` no longer returns early when no pin exists yet; `pve-exporter` is in compose profile `pve-metrics`, added to `COMPOSE_PROFILES` when `pve.yml` holds a token.
 
 ## 2026-11-30 — An Ollama plug-in
 

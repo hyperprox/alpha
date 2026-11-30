@@ -149,6 +149,18 @@ export function PlanView({ plan, actions, suggestionAction }: { plan: BalancePla
           <ul className="space-y-1.5">{plan.suggestions.map(x => <SuggestionLine key={x.sid} x={x} action={suggestionAction?.(x)} />)}</ul>
         </div>
       )}
+      {(plan.notSuggested ?? []).length > 0 && (
+        <div className="space-y-1" data-testid="not-suggested">
+          <p style={{ ...MONO, fontSize: 11, color: 'var(--text-dim)' }}>MOVES NOT SUGGESTED</p>
+          <ul className="space-y-1">
+            {(plan.notSuggested ?? []).map(x => (
+              <li key={`${x.sid}-${x.to ?? 'stay'}`} className="border-l-[3px] py-0.5 pl-2.5 text-sm" style={{ borderColor: x.kind === 'pin' ? 'var(--violet)' : 'var(--warn)', color: 'var(--text-soft)' }}>
+                <b style={{ color: 'var(--text-bright)' }}>{x.name || x.sid}</b>{x.to ? ` to ${x.to}` : ''}{x.gain !== null ? ` (+${Math.round(x.gain)} pts)` : ''}: {x.why}.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {[...plan.words, ...plan.left].length > 0 && <ul className="list-disc space-y-0.5 pl-5 text-[13px]" style={{ color: 'var(--text-dim)' }}>{[...plan.words, ...plan.left].map((w, i) => <li key={i}>{w}</li>)}</ul>}
     </div>
   )
