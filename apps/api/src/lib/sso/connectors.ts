@@ -39,3 +39,8 @@ export function applyConnectorResult(cur: SsoConfig, r: ConnectorResult): SsoCon
   for (const role of ['viewer', 'operator', 'admin'] as const) if (r.mapping?.[role]?.length && !cur.mapping[role].length) next.mapping[role] = r.mapping[role]!
   return next
 }
+
+/** A connector that cannot do what was asked, in words for the owner (the route answers it with a 4xx). */
+export class SsoConnectorRefusal extends Error {
+  constructor(public code: string, message: string, public status = 409) { super(message); this.name = 'SsoConnectorRefusal' }
+}

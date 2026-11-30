@@ -22,7 +22,7 @@ const guest = (type: string, vmid: string) => `${type === 'qemu' || type === 'vm
 const PLUGIN: Record<string, string> = {
   'home-assistant': 'Home Assistant', qnap: 'QNAP NAS', pihole: 'Pi-hole', adguard: 'AdGuard Home', asus: 'ASUS router',
   pbs: 'Proxmox Backup Server', nextcloud: 'Nextcloud', k3s: 'K3s cluster', homepage: 'Homepage', '3proxy': '3proxy',
-  'apt-cacher-ng': 'package cache', plex: 'Plex', immich: 'Immich', openwebui: 'Open WebUI', ollama: 'Ollama',
+  'apt-cacher-ng': 'package cache', plex: 'Plex', immich: 'Immich', openwebui: 'Open WebUI', ollama: 'Ollama', lldap: 'LLDAP', authelia: 'Authelia', authentik: 'Authentik',
 }
 const pluginName = (id: string) => PLUGIN[id] ?? id
 
@@ -92,6 +92,39 @@ function ollamaSentence(b: any): string {
     case 'benchmark': return `Run a short speed test on ${m ?? 'this model'}? It loads the model if it is not loaded, which can push another model out of memory, and writes about 100 words.`
     case 'restart-service': return 'Restart the Ollama service in its container? Anything it is answering stops and loaded models are unloaded; installed models stay.'
     default: return 'Make this change to Ollama?'
+  }
+}
+
+const PLAIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$/
+const plain = (v: unknown, fallback: string) => (typeof v === 'string' && PLAIN_NAME.test(v.trim()) ? v.trim() : fallback)
+/** What an LLDAP, Authelia or Authentik action will do, in the page's words. A name is echoed only when it is a plain name. */
+function ssoAppSentence(app: 'lldap' | 'authelia' | 'authentik', b: any): string {
+  const who = plain(b?.userId ?? b?.username ?? b?.target, 'this person')
+  const group = plain(b?.group, 'the group')
+  const name = pluginName(app)
+  switch (`${app}:${b?.action}`) {
+    case 'lldap:add-user': return `Add ${plain(b?.userId ?? b?.username, 'this person')} to LLDAP${b?.group ? ` and put them in ${group}` : ''}? They get no password from this: LLDAP emails them a link if it can send mail.`
+    case 'lldap:delete-user': return `Delete ${who} from LLDAP? Their account and group memberships are removed and they can no longer sign in anywhere that uses LLDAP. This cannot be undone.`
+    case 'lldap:remove-from-group': return `Take ${who} out of ${group}? They lose whatever access that group gives them.`
+    case 'lldap:set-email': return `Set the email address of ${who} in LLDAP? Only the email changes.`
+    case 'lldap:reset-password': return `Email ${who} a link to choose a new password? LLDAP only sends it when it has email set up; the old password keeps working until they choose one.`
+    case 'authelia:set-disabled': return b?.disabled === false
+      ? `Enable ${who} in Authelia? They can sign in again. A backup of the users file is made first.`
+      : `Disable ${who} in Authelia? They cannot sign in to anything Authelia protects until you enable them again. Their entry stays in the file; a backup of it is made first.`
+    case 'authelia:add-to-group': return `Add ${who} to ${group} in Authelia? They gain whatever access that group has. A backup of the users file is made first.`
+    case 'authelia:restart': return 'Restart Authelia? Everyone is signed out of the apps it protects for a few seconds; nothing is changed in its files.'
+    case 'authentik:add-user': return `Add ${plain(b?.username, 'this person')} to Authentik${b?.group ? ` and put them in ${group}` : ''}? They get no password from this: make a recovery link so they can choose one.`
+    case 'authentik:set-active': return b?.active === false
+      ? 'Deactivate this person in Authentik? They cannot sign in to anything until you turn the account on again. Nothing is deleted.'
+      : 'Reactivate this person in Authentik? They can sign in again.'
+    case 'authentik:recovery-link': return 'Make a recovery link for this person? Anyone who has the link can set their password, so give it only to them. It is shown once and is not kept.'
+    default: break
+  }
+  switch (b?.action) {
+    case 'add-to-group': return `Add ${who} to ${group} in ${name}? They gain whatever access that group has.`
+    case 'create-group': return `Make the group ${plain(b?.name, 'this group')} in ${name}? Nobody is added to it.`
+    case 'create-sso-groups': return `Make the groups hyperprox-admins, hyperprox-operators and hyperprox-viewers in ${name}? Nobody is added to them.`
+    default: return `Make this change to ${name}?`
   }
 }
 
@@ -236,6 +269,7 @@ const RULES: Rule[] = [
     ? 'Stop Updates using the package cache?' : 'Save how Updates uses the package cache for the guests it looks after?'],
   ['POST', /^\/api\/plugins\/immich\/actions$/, (_m, _p, b) => immichSentence(b)],
   ['POST', /^\/api\/plugins\/ollama\/actions$/, (_m, _p, b) => ollamaSentence(b)],
+  ['POST', /^\/api\/plugins\/(lldap|authelia|authentik)\/actions$/, (m, _p, b) => ssoAppSentence(m[1] as 'lldap' | 'authelia' | 'authentik', b)],
   ['POST', /^\/api\/plugins\/openwebui\/actions$/, (_m, _p, b) => b?.action === 'close-signup'
     ? 'Turn off open sign-up in Open WebUI? People can then only be added by an administrator.'
     : 'Point Open WebUI at the Ollama HyperProx knows, checked first? Open WebUI\'s connection settings change; no chat or account does.'],
