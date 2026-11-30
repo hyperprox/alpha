@@ -163,7 +163,7 @@ test('the menu offers Fix, Find better copy, Move to top and Remove, each only w
   assert.equal(menuPlan(target({ findable: null }), true, true).better, false, 'a show with many downloads has no single copy to search for')
   assert.equal(menuPlan(target(), true, false).top, false, 'moving up needs qBittorrent')
   assert.equal(menuPlan(target({ torrentIds: [] }), true, true).top, false, 'a usenet download has no queue position to move')
-  assert.deepEqual(menuPlan(target({ done: true }), false, true), { clear: true, fix: false, better: true, top: true, remove: false }, 'a finished one is cleared, not removed')
+  assert.deepEqual(menuPlan(target({ done: true }), false, true), { clear: true, fix: false, better: true, top: true, remove: true }, 'a finished one can be cleared, and every row has Remove…')
   assert.equal(findableId({ downloadIds: ['d:ABC', 'd:DEF'] }), null); assert.equal(findableId({ downloadIds: ['i:12'] }), null); assert.equal(findableId({ downloadIds: ['d:ABC'] }), 'd:ABC')
 })
 

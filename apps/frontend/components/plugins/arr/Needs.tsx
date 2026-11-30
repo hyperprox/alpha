@@ -19,7 +19,7 @@ import { Panel, Pill, styles as s } from '@/components/visual/kit'
 import c from './arrux.module.css'
 import q from './queue.module.css'
 import type { QueueData } from './Queue'
-import { ActionBox, FixButton, FixChoices, FixStalled, useFix, type FixOption, type FixTarget } from './QueueActions'
+import { ActionBox, FixButton, FixChoices, FixStalled, RemoveButton, useFix, type FixOption, type FixTarget } from './QueueActions'
 import { ConfirmBox, HealthView } from './Requests'
 import type { Stuck } from '../visual/views'
 import { KIND_WORD, type NeedItem } from './arr-plain'
@@ -44,7 +44,7 @@ export function NeedCard({ n, canAct, stuck, onMap }: { n: NeedItem; canAct: boo
         <Pill tone={n.severity}>{KIND_WORD[n.kind]}</Pill>
       </div>
       <p className={c.needWhat}>{n.what}</p>
-      {canAct ? <div className={c.needAct}><FixButton fix={fix} /></div> : <p className={c.needAsk}>Ask an admin to fix this.</p>}
+      {canAct ? <div className={c.needAct}><FixButton fix={fix} /><RemoveButton t={target} /></div> : <p className={c.needAsk}>Ask an admin to fix this.</p>}
       <FixChoices fix={fix} />
       <ActionBox k={fix.k} />
     </li>

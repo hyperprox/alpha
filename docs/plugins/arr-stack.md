@@ -37,9 +37,9 @@ seconds), so extra tabs do not cost Sonarr and Radarr extra requests. The page r
   state are only under that file's **Technical details**.
 - **One ⋯ menu per row** (admins): **Fix** (only when something is wrong), **Find better copy** (for a single download:
   the release search described further down), **Move to top** (torrents, when the qBittorrent address is saved) and
-  **Remove** (it asks first, listing exactly which downloads go, with a "Blocklist this release" box that is off). A
-  finished download gets **Clear from queue** instead of Fix and Remove. On a show or an artist the menu works on all of
-  its downloads at once.
+  **Remove…** (on every row; it opens a short sheet of three choices, described below). A finished download also gets
+  **Clear from queue**. On a show or an artist the menu works on all of its downloads at once. Every "Needs you" card has
+  **Remove…** beside **Fix**, and the little button that clears a result message says **Hide**: it only hides the message.
 
 - **Every download, not 200 rows.** HyperProx reads every page of the Sonarr and Radarr queues. Sonarr
   lists a queue row for each episode, so a 23-episode season pack arrives as 23 rows. HyperProx folds the
@@ -105,8 +105,20 @@ use them. The result shows right under the buttons, and the queue refreshes itse
   does this for each of its downloads that still has a problem; the server reads the queue fresh and checks each one
   first, so one that has cleared up or finished since is left alone and named. A download Sonarr or Radarr never matched
   to an episode or movie is skipped, because there is nothing to search for; use Remove.
-- **Remove.** The same removal with a "Blocklist this release" box (off by default) and no search. On a show or an
-  artist it removes all of that item's downloads, at most 50 at a time.
+- **Remove…** (every download, on Needs you, in the ⋯ menu and on every row). Opens a small sheet with three plain choices;
+  each one shows a confirm message first and lists exactly which downloads it found:
+  - **Try a different copy.** Removes the download, blocks that release and lets Sonarr, Radarr or Lidarr search again.
+  - **Remove and stop looking** (you changed your mind). Removes the download, blocks the release and sets the episode,
+    film or album to not monitored, so the app stops wanting it. HyperProx reads it back to check it shows as not
+    monitored. For a season pack that is every episode the pack covered. Files already in your library are **not** deleted.
+  - **Just remove the download.** Removes it from the download client only, without blocking it, so it may be grabbed again.
+
+  It works on a show or an artist (all its downloads, at most 50 at a time) as well as on one download, and the
+  server checks each one is still in the queue before it acts. Afterwards it reads the queue and qBittorrent back and
+  says whether the download is really gone. Admin only, no API tokens, audited with the choice that was made.
+  Under **Downloading**, a folded list **Other downloads in qBittorrent** shows torrents that no app owns (and only when
+  every app answered, so nothing is listed by mistake). Each has a **Remove…** that removes the download from qBittorrent;
+  the server checks again that no app's queue lists it, nothing is blocked, and the files it downloaded stay on disk.
 - **Try the import again** (on a blocked or failed import, as part of Fix). Asks Sonarr or Radarr to check its downloads
   again and shows the import messages. If a message looks like a permissions problem, HyperProx adds a line of advice and
   nothing more: it does not change permissions. A wrong match just shows the message.
@@ -120,7 +132,7 @@ use them. The result shows right under the buttons, and the queue refreshes itse
   found; singles will be re-grabbed". Finished downloads waiting to import are left alone.
 - **Fix all stuck** (on Needs you, when two or more downloads are stalled). Get another copy for every stalled download.
   The confirm lists each one; any that stopped being stalled before you confirmed are skipped and named.
-- **Clear from queue** (on a done download; it replaces Fix and Remove, which are hidden for done downloads).
+- **Clear from queue** (on a done download; it sits beside Remove…).
   Removes it from the queue and the download client without blocklisting it and without searching: the same
   Remove, with the same confirm, admin-only rule and audit entry.
 - **Clear all done (N)** (at the top of Downloading). The same, for every done download at once. The confirm lists them.

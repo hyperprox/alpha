@@ -20,22 +20,24 @@ import { useSession } from '@/lib/session'
 import c from './queue.module.css'
 import { BetterDialog } from './BetterCopy'
 import { queueTarget } from './better-view'
+import { removeConfirm, removeOptions, removeRequests, type RemoveChoice, type UnownedTorrent } from './arr-plain'
 
 export type Instance = 'sonarr' | 'radarr' | 'lidarr'
 export interface ActReq {
-  action: 'find-another' | 'remove' | 'retry-import' | 'prioritise' | 'swap-pack' | 'fix-stalled' | 'fix-many' | 'clear-done' | 'swap-check'
+  action: 'find-another' | 'remove' | 'remove-choice' | 'retry-import' | 'prioritise' | 'swap-pack' | 'fix-stalled' | 'fix-many' | 'clear-done' | 'swap-check'
   instance: Instance
-  downloadId?: string; downloadIds?: string[]; blocklist?: boolean; showKey?: string; seasonKey?: string; known?: string[]
+  downloadId?: string; downloadIds?: string[]; blocklist?: boolean; choice?: RemoveChoice; showKey?: string; seasonKey?: string; known?: string[]
 }
 interface PlanView {
-  action: string; instance: Instance; blocklist: boolean; search: string[]; seasonLabel?: string
+  action: string; instance: Instance; blocklist: boolean; search: string[]; seasonLabel?: string; unmonitor?: { kind: string; count: number }
   items: Array<{ downloadId: string; name: string; rows: number; episodes: number; albums?: number }>
   skipped: Array<{ name: string; reason: string }>
 }
-interface Spec { title: string; reqs: ActReq[]; destructive: boolean; /** Offer the "blocklist this release" box. */ choice?: boolean; /** Clearing finished downloads: calm wording, never blocklisted. */ done?: boolean }
+interface Spec { title: string; reqs: ActReq[]; destructive: boolean; /** Offer the "blocklist this release" box. */ choice?: boolean; /** Clearing finished downloads: calm wording, never blocklisted. */ done?: boolean
+  /** "Remove…": the person picks one of three ways first, then it is previewed and confirmed. */ remove?: { instance: Instance; downloadIds: string[] } }
 interface Flow {
   spec: Spec
-  phase: 'asking' | 'confirm' | 'running' | 'done' | 'error'
+  phase: 'choose' | 'asking' | 'confirm' | 'running' | 'done' | 'error'
   plans: PlanView[]
   blocklist: boolean
   message: string
@@ -48,6 +50,9 @@ interface Ctx {
   canPrioritise: boolean
   flows: Record<string, Flow>
   start: (key: string, spec: Spec) => void
+  /** "Remove…": the choice sheet picked a way; preview it, then ask to confirm. */
+  pickRemove: (key: string, choice: RemoveChoice) => void
+  refresh: () => void
   confirm: (key: string) => void
   setBlocklist: (key: string, v: boolean) => void
   dismiss: (key: string) => void
@@ -62,6 +67,8 @@ export function ActionsProvider({ children, refresh, canPrioritise, admin }: { c
   const { role } = useSession()
   const canAct = admin ?? atLeast(role, 'admin')
   const [flows, setFlows] = useState<Record<string, Flow>>({})
+  const flowsRef = useRef<Record<string, Flow>>({})
+  flowsRef.current = flows
   const timers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
   const alive = useRef(true)
   useEffect(() => { alive.current = true; const t = timers.current; return () => { alive.current = false; t.forEach(clearTimeout) } }, [])
@@ -107,8 +114,9 @@ export function ActionsProvider({ children, refresh, canPrioritise, admin }: { c
   }, [patch, poke])
 
   const start = useCallback((key: string, spec: Spec) => {
-    const first: Flow = { spec, phase: spec.destructive ? 'asking' : 'running', plans: [], blocklist: false, message: '', details: [], hint: null }
+    const first: Flow = { spec, phase: spec.remove ? 'choose' : spec.destructive ? 'asking' : 'running', plans: [], blocklist: false, message: '', details: [], hint: null }
     setFlows(f => ({ ...f, [key]: first }))
+    if (spec.remove) return
     if (!spec.destructive) { void run(key, spec, false); return }
     void (async () => {
       const plans: PlanView[] = []
@@ -121,12 +129,28 @@ export function ActionsProvider({ children, refresh, canPrioritise, admin }: { c
     })()
   }, [patch, run])
 
+  const pickRemove = useCallback((key: string, choice: RemoveChoice) => {
+    const f = flowsRef.current[key]
+    if (!f?.spec.remove || f.phase !== 'choose') return
+    const spec: Spec = { ...f.spec, reqs: removeRequests(choice, f.spec.remove.instance, f.spec.remove.downloadIds) }
+    patch(key, { spec, phase: 'asking' })
+    void (async () => {
+      const plans: PlanView[] = []
+      for (const r of spec.reqs) {
+        const res = await apiJson<{ data: any }>('/api/plugins/arrstack/queue/actions', 'POST', { ...r, preview: true })
+        if (!res.ok) { patch(key, { phase: 'error', message: res.error ?? 'It could not be checked.' }); return }
+        plans.push(res.body!.data.plan)
+      }
+      patch(key, { phase: 'confirm', plans })
+    })()
+  }, [patch])
+
   const value = useMemo<Ctx>(() => ({
-    canAct, canPrioritise, flows, start,
+    canAct, canPrioritise, flows, start, pickRemove, refresh: poke,
     confirm: key => { const f = flows[key]; if (f && f.phase === 'confirm') void run(key, f.spec, f.blocklist, f.plans) },
     setBlocklist: (key, v) => patch(key, { blocklist: v }),
     dismiss: key => setFlows(f => { const n = { ...f }; delete n[key]; return n }),
-  }), [canAct, canPrioritise, flows, start, run, patch])
+  }), [canAct, canPrioritise, flows, start, pickRemove, poke, run, patch])
 
   return <ActCtx.Provider value={value}>{children}</ActCtx.Provider>
 }
@@ -141,10 +165,11 @@ function Confirm({ k, f }: { k: string; f: Flow }) {
   const swap = f.spec.reqs.some(r => r.action === 'swap-pack')
   const remove = f.spec.reqs.every(r => r.action === 'remove')
   const blocklisted = f.spec.choice ? f.blocklist : f.plans.some(p => p.blocklist)
-  const verb = f.spec.done ? 'Clear from queue' : remove ? 'Remove' : swap ? 'Swap for a pack' : 'Get another copy'
+  const choice = f.spec.reqs[0]?.choice
+  const verb = choice ? removeOptions(items[0]?.instance ?? 'sonarr').find(o => o.choice === choice)!.go : f.spec.done ? 'Clear from queue' : remove ? 'Remove' : swap ? 'Swap for a pack' : 'Get another copy'
   return (
     <div className={c.actBox} role="group" aria-label={`Confirm: ${f.spec.title}`}>
-      <p className={c.actLead}>{f.spec.title}: this will remove {plural(items.length, 'download')} from the download client and the queue.</p>
+      <p className={c.actLead}>{choice ? `${f.spec.title}: ${removeConfirm(choice, items[0]?.instance ?? 'sonarr', items.length)}` : `${f.spec.title}: this will remove ${plural(items.length, 'download')} from the download client and the queue.`}</p>
       <ul className={c.actList}>
         {items.map(i => (
           <li key={`${i.instance}${i.downloadId}`}>
@@ -156,17 +181,18 @@ function Confirm({ k, f }: { k: string; f: Flow }) {
       {f.plans.some(p => p.skipped.length > 0) && (
         <p className={c.actNote}>Left alone because they changed: {f.plans.flatMap(p => p.skipped).map(s => `${s.name} (${s.reason})`).join('; ')}.</p>
       )}
-      {f.spec.choice && (
+      {!choice && f.spec.choice && (
         <label className={c.chk}>
           <input type="checkbox" checked={f.blocklist} onChange={e => a.setBlocklist(k, e.target.checked)} />
           <span>Blocklist this release so it is not grabbed again</span>
         </label>
       )}
-      {!f.spec.choice && blocklisted && <p className={c.actNote}>The release will be blocklisted, so it is not grabbed again.</p>}
+      {!choice && !f.spec.choice && blocklisted && <p className={c.actNote}>The release will be blocklisted, so it is not grabbed again.</p>}
       {f.spec.done && <p className={c.actNote}>Everything these cover is already in your library. They are not blocklisted, and nothing is searched for.</p>}
       {swap && <p className={c.actNote}>Not blocklisted: if no season pack exists, the singles can come back.</p>}
-      {search.length > 0 && <p className={c.actNote}>Then it searches for another copy of: {search.join(', ')}.</p>}
+      {!choice && search.length > 0 && <p className={c.actNote}>Then it searches for another copy of: {search.join(', ')}.</p>}
       <p className={c.actNote}>Nothing in your library is deleted.</p>
+      {f.plans.some(p => p.unmonitor) && <p className={c.actNote}>It will stop monitoring {f.plans.reduce((t, p) => t + (p.unmonitor?.count ?? 0), 0)} {f.plans.find(p => p.unmonitor)?.unmonitor?.kind ?? 'item'}(s).</p>}
       <div className={c.actRow}>
         <button type="button" className={c.actGo} onClick={() => a.confirm(k)}>{verb}</button>
         <button type="button" className={c.actBtn} onClick={() => a.dismiss(k)}>Cancel</button>
@@ -180,6 +206,7 @@ export function ActionBox({ k }: { k: string }) {
   const a = useAct()
   const f = a?.flows[k]
   if (!a || !f) return null
+  if (f.phase === 'choose' && f.spec.remove) return <RemoveSheet k={k} f={f} />
   if (f.phase === 'confirm') return <Confirm k={k} f={f} />
   if (f.phase === 'asking' || f.phase === 'running') return <p className={c.actNote} role="status">{f.phase === 'asking' ? 'Checking the queue…' : 'Working…'}</p>
   return (
@@ -187,7 +214,27 @@ export function ActionBox({ k }: { k: string }) {
       <p>{f.message}</p>
       {f.details.map((m, i) => <p key={i} className={c.actNote}>{m}</p>)}
       {f.hint && <p className={c.actNote}>{f.hint}</p>}
-      <button type="button" className={c.actBtn} onClick={() => a.dismiss(k)}>Dismiss</button>
+      <button type="button" className={c.actBtn} onClick={() => a.dismiss(k)} title="Hides this message. It changes nothing.">Hide</button>
+    </div>
+  )
+}
+
+/** The small choice sheet of "Remove…": three plain ways to let a download go. */
+function RemoveSheet({ k, f }: { k: string; f: Flow }) {
+  const a = useAct()!
+  const inst0 = f.spec.remove!.instance
+  return (
+    <div className={c.actBox} role="group" aria-label={`Remove: ${f.spec.title}`}>
+      <p className={c.actLead}>Remove {f.spec.title}: what should happen?</p>
+      <ul className={c.actList}>
+        {removeOptions(inst0).map(o => (
+          <li key={o.choice}>
+            <button type="button" className={c.actGo} onClick={() => a.pickRemove(k, o.choice)}>{o.label}</button>
+            <small>{o.hint}</small>
+          </li>
+        ))}
+      </ul>
+      <div className={c.actRow}><button type="button" className={c.actBtn} onClick={() => a.dismiss(k)}>Cancel</button></div>
     </div>
   )
 }
@@ -203,7 +250,7 @@ export function ActionResults() {
       {done.slice(-4).map(([k, f]) => (
         <li key={k} data-ok={f.phase === 'done'}>
           <span>{f.message}</span>
-          <button type="button" className={c.actBtn} onClick={() => a.dismiss(k)} aria-label="Dismiss this result">Dismiss</button>
+          <button type="button" className={c.actBtn} onClick={() => a.dismiss(k)} aria-label="Hide this result" title="Hides this message. It changes nothing.">Hide</button>
         </li>
       ))}
     </ul>
@@ -252,7 +299,7 @@ export function useFix(t: FixTarget, extra: FixOption[] = []) {
     options.push({ label: 'Get another copy', run: () => a.start(k, { title: 'Get another copy', reqs: chunks(t.problemIds).map(ids => ({ action: 'fix-many' as const, instance: t.instance, downloadIds: ids })), destructive: true }) })
   }
   options.push(...extra)
-  const busy = ['asking', 'running', 'confirm'].includes(a?.flows[k]?.phase ?? '')
+  const busy = ['choose', 'asking', 'running', 'confirm'].includes(a?.flows[k]?.phase ?? '')
   return {
     k, options, choosing, busy, canFix: !!a?.canAct && options.length > 0,
     fix: () => { if (options.length === 1) options[0].run(); else if (options.length > 1) setChoosing(true) },
@@ -289,7 +336,7 @@ export function menuPlan(t: FixTarget, hasFix: boolean, canPrioritise: boolean) 
     fix: hasFix,
     better: !!t.findable && !!queueTarget(t.instance, t.findable),
     top: canPrioritise && t.torrentIds.length > 0,
-    remove: !t.done,
+    remove: t.downloadIds.length > 0,
   }
 }
 
@@ -326,7 +373,7 @@ export function ItemMenu({ t, fix }: { t: FixTarget; fix: Fix }) {
           {plan.fix && item('Fix', fix.fix)}
           {plan.better && item('Find better copy', () => setBetter(true))}
           {plan.top && item('Move to top', () => a.start(k, { title: 'Move to top', reqs: chunks(t.torrentIds).map(ids => ({ action: 'prioritise' as const, instance: t.instance, downloadIds: ids })), destructive: false }))}
-          {plan.remove && item('Remove', () => a.start(k, { title: 'Remove', reqs: chunks(t.downloadIds).map(ids => ({ action: 'remove' as const, instance: t.instance, downloadIds: ids })), destructive: true, choice: true }), true)}
+          {plan.remove && item('Remove…', () => a.start(k, { title: t.title, reqs: [], destructive: true, remove: { instance: t.instance, downloadIds: t.downloadIds } }), true)}
         </div>
       )}
       {better && swapTarget && <BetterDialog target={swapTarget} app={t.instance} title={t.title} onClose={() => setBetter(false)} />}
@@ -391,5 +438,69 @@ export function ClearDone({ items }: { items: Array<{ instance: Instance; id: st
       </div>
       <ActionBox k={k} />
     </>
+  )
+}
+
+/** A "Remove…" button for a card that has no menu (a "Needs you" entry). Opens the same choice sheet, shown by the card's ActionBox. */
+export function RemoveButton({ t }: { t: FixTarget }) {
+  const a = useAct()
+  if (!a?.canAct || !t.downloadIds.length) return null
+  const k = itemKey(t)
+  const busy = ['choose', 'asking', 'running', 'confirm'].includes(a.flows[k]?.phase ?? '')
+  return <button type="button" className={c.actBtn} disabled={busy} onClick={() => a.start(k, { title: t.title, reqs: [], destructive: true, remove: { instance: t.instance, downloadIds: t.downloadIds } })}>Remove…</button>
+}
+
+/** Downloads in qBittorrent that no app (Sonarr, Radarr, Lidarr) owns: the only choice is to remove the download itself. */
+export function UnownedTorrents({ items }: { items: UnownedTorrent[] }) {
+  const a = useAct()
+  const [open, setOpen] = useState<string | null>(null)
+  const [state, setState] = useState<{ hash: string; phase: 'asking' | 'confirm' | 'running' | 'done' | 'error'; message: string } | null>(null)
+  if (!a?.canAct || !items.length) return null
+  const url = '/api/plugins/arrstack/queue/actions'
+  const ask = async (hash: string) => {
+    setOpen(hash); setState({ hash, phase: 'asking', message: '' })
+    const r = await apiJson<{ data: any }>(url, 'POST', { action: 'remove-torrent', hash, preview: true })
+    setState(r.ok ? { hash, phase: 'confirm', message: '' } : { hash, phase: 'error', message: r.error ?? 'It could not be checked.' })
+  }
+  const go = async (hash: string) => {
+    setState({ hash, phase: 'running', message: '' })
+    const r = await apiJson<{ data: any }>(url, 'POST', { action: 'remove-torrent', hash, confirmed: true })
+    setState({ hash, phase: r.ok ? 'done' : 'error', message: r.ok ? (r.body?.data?.summary ?? 'Removed.') : (r.error ?? 'It did not work.') })
+    a.refresh()
+  }
+  return (
+    <details className={c.details}>
+      <summary>Other downloads in qBittorrent ({items.length}): no app owns these</summary>
+      <ul className={c.actList}>
+        {items.map(t => (
+          <li key={t.hash}>
+            <span>{t.name}</span>
+            <small>{t.progress}%</small>
+            <button type="button" className={c.actBtn} disabled={state?.phase === 'running'} onClick={() => void ask(t.hash)}>Remove…</button>
+            {open === t.hash && state && state.hash === t.hash && (
+              <div className={c.actBox} role="group" aria-label={`Remove ${t.name}`}>
+                {state.phase === 'asking' && <p className={c.actNote} role="status">Checking…</p>}
+                {state.phase === 'confirm' && (
+                  <>
+                    <p className={c.actLead}>This removes the download from qBittorrent. No app owns it, so nothing is blocked or searched for. The files it downloaded stay on disk.</p>
+                    <div className={c.actRow}>
+                      <button type="button" className={c.actGo} onClick={() => void go(t.hash)}>Just remove the download</button>
+                      <button type="button" className={c.actBtn} onClick={() => setOpen(null)}>Cancel</button>
+                    </div>
+                  </>
+                )}
+                {state.phase === 'running' && <p className={c.actNote} role="status">Working…</p>}
+                {(state.phase === 'done' || state.phase === 'error') && (
+                  <div className={c.actResult} data-ok={state.phase === 'done'} role={state.phase === 'error' ? 'alert' : 'status'}>
+                    <p>{state.message}</p>
+                    <button type="button" className={c.actBtn} onClick={() => setOpen(null)} title="Hides this message. It changes nothing.">Hide</button>
+                  </div>
+                )}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
