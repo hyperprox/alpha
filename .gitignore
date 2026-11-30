@@ -71,3 +71,6 @@ config/grafana/gpu-vendors.json
 apps/api/src/local-plugins/
 apps/api/test/local-plugins/
 apps/frontend/local-plugins/
+
+# Releases built by deploy.sh (bin/hyperprox-release)
+releases/

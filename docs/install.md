@@ -21,7 +21,16 @@ Then it asks, in this order:
    [Monitoring, power, GPUs and more](features/monitoring.md#monitoring-power-gpus-and-more)). It never asks about something that is
    already there: if health monitoring already runs on every node, it says so and moves on, and if it runs on
    some, it names the nodes the question is about.
-3. **Remote access.** How you want to reach HyperProx when you are away from home:
+3. **Node login.** Whether HyperProx may log in to your nodes over SSH (Enter says yes). The Catalogue,
+   Updates, VPN and Terminal all work on your nodes that way, so without it the first Catalogue install is refused
+   with "has no node login stored". Say yes and the installer makes a key just for HyperProx (named
+   `hyperprox-ct<ID>`), adds its public half to root's `authorized_keys` (a Proxmox cluster shares that file, so
+   one entry covers every node), proves it works on each node, and hands the private half to the setup wizard,
+   which holds it in memory until you create the owner account and then keeps it in the vault. It is never
+   written in the container. To revoke it later, delete the line ending `hyperprox-ct<ID>` from
+   `/root/.ssh/authorized_keys` on any node. If the install fails, the installer removes the line again.
+   Say no and add a login later under Settings → Setup checklist.
+4. **Remote access.** How you want to reach HyperProx when you are away from home:
    - **Tailscale**: installed in HyperProx's own container. It shows a sign-in link and a QR code; you sign in
      with your Tailscale account in a browser or on your phone. Nothing to open on your router, and no key to
      paste. The container keeps its own DNS settings (Tailscale's DNS is not switched on in it).
@@ -112,6 +121,7 @@ curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/bootstrap.sh |
 | `--no-pve-metrics` | | Answer no to reading Proxmox's own metrics |
 | `--ai`, `--no-ai` | | Answer yes or no to a local AI assistant |
 | `--igpu`, `--no-igpu` | | Answer yes or no to letting containers use the nodes' built-in graphics |
+| `--node-login`, `--no-node-login` | asked; yes with `-y` | Answer yes or no to giving HyperProx its own SSH key on your nodes (see above) |
 | `--vpn KIND` | asked; `none` with `-y` | Remote access: `tailscale`, `wireguard` or `none` |
 | `--tailscale-authkey file:PATH` | | Join Tailscale without a browser sign-in, for unattended installs, with the auth key in that file. Or set `TS_AUTHKEY` in the environment. A key typed on the command line is refused (it would show in the process list). Never printed or written to a log |
 | `--wg-subnet CIDR` | a free one, such as `10.99.0.1/24` | WireGuard tunnel network |
@@ -259,6 +269,11 @@ sign-in removes it from `.env`; nothing writes it back after that. The wizard sa
 5. **Done.** The wizard starts your chosen services, writes Prometheus's list of nodes and GPUs, checks
    in Prometheus that each answer worked, restarts HyperProx, and exits for good. It ends with a list of
    what was done, skipped or failed, and why.
+
+After you create the owner account, HyperProx verifies your nodes' SSH host keys by itself (against what the
+installer read on the node it ran on: the cluster's own record and that node's key files), so there are no
+fingerprints to compare; Settings → Setup checklist shows each node as verified. If a node cannot be proven that
+way it stays *not pinned*, and the checklist says what to do.
 
 Then open `https://<container-ip>/login` and **create the owner account**: the setup key (filled in when you
 come from the wizard's last button), an email, a master password and an authenticator app (two-factor is

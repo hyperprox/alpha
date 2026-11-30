@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# hyperprox-release - switch HyperProx to a release that deploy.sh already built, and undo it if it does not come up.
+#
+# A release is a folder under releases/ holding a finished build: frontend/ (the Next.js standalone server) and
+# api-dist/ (the compiled API). deploy.sh builds one in a scratch folder while the running version keeps serving.
+# This script is the only thing that changes what is live:
+#   - the frontend runs from releases/current, a symlink this script (and nothing else) moves, atomically;
+#   - the API runs from apps/api/dist, which is swapped by rename (apps/api keeps its node_modules and data paths).
+# Then it restarts the services once, waits for the API, the web app and the sign-in page through nginx, and if they
+# do not answer in time it puts the previous release back and restarts again. The newest 3 releases are kept.
+#
+#   bin/hyperprox-release activate <release-id>   switch, restart, health-gate, roll back on failure (exit 1)
+#   bin/hyperprox-release prune                   delete all but the newest 3 releases (never the live or previous one)
+#
+# Environment (all optional; the tests set them):
+#   HYPERPROX_DIR            the install (default /opt/hyperprox)
+#   HYPERPROX_RELEASES_DIR   default $HYPERPROX_DIR/releases
+#   SYSTEMD_DIR / SYSTEMCTL  where the frontend drop-in is written / the systemctl to call
+#   HPX_HEALTH_API / HPX_HEALTH_FRONT / HPX_HEALTH_EDGE   URLs that must answer 200 (EDGE empty = skip)
+#   HPX_HEALTH_TIMEOUT       seconds to wait for them (default 60)
+#   HPX_KEEP_RELEASES        how many to keep (default 3)
+set -euo pipefail
+
+HYPERPROX_DIR="${HYPERPROX_DIR:-/opt/hyperprox}"
+R="${HYPERPROX_RELEASES_DIR:-$HYPERPROX_DIR/releases}"
+API="$HYPERPROX_DIR/apps/api"
+SYSTEMD_DIR="${SYSTEMD_DIR:-/etc/systemd/system}"
+SYSTEMCTL="${SYSTEMCTL:-systemctl}"
+HEALTH_API="${HPX_HEALTH_API-http://127.0.0.1:3002/health}"
+HEALTH_FRONT="${HPX_HEALTH_FRONT-http://127.0.0.1:3000/login}"
+HEALTH_EDGE="${HPX_HEALTH_EDGE-https://127.0.0.1/login}"
+HEALTH_TIMEOUT="${HPX_HEALTH_TIMEOUT:-60}"
+KEEP="${HPX_KEEP_RELEASES:-3}"
+
+log() { printf '  %s\n' "$*"; }
+
+current_id() { [ -L "$R/current" ] && basename "$(readlink "$R/current")" || true; }
+
+# Replace apps/api/dist with the release's api-dist: copy beside it, then two renames.
+swap_api() {
+  local id="$1"
+  [ -d "$R/$id/api-dist" ] || { echo "✗ release $id has no api-dist" >&2; return 1; }
+  rm -rf "$API/dist.new" "$API/dist.old"
+  cp -a "$R/$id/api-dist" "$API/dist.new"
+  [ -d "$API/dist" ] && mv "$API/dist" "$API/dist.old"
+  mv "$API/dist.new" "$API/dist"
+  rm -rf "$API/dist.old"
+}
+
+# Move releases/current to a release. A symlink rename is atomic: the frontend sees the old or the new, never neither.
+point_current() {
+  ln -sfn "$R/$1" "$R/.current.tmp"
+  mv -T "$R/.current.tmp" "$R/current"
+}
+
+# The frontend unit runs from releases/current. A drop-in, so installs from before this keep their own unit file.
+ensure_dropin() {
+  local dir="$SYSTEMD_DIR/hyperprox-frontend.service.d" want
+  want="$(printf '%s\n' \
+    '# Written by HyperProx (bin/hyperprox-release). The frontend runs from the release deploy.sh switched to.' \
+    '[Service]' \
+    'WorkingDirectory=' \
+    "WorkingDirectory=$R/current/frontend" \
+    'ExecStart=' \
+    "ExecStart=/usr/bin/node $R/current/frontend/apps/frontend/server.js")"
+  if [ "$(cat "$dir/release.conf" 2>/dev/null)" != "$want" ]; then
+    mkdir -p "$dir"
+    printf '%s\n' "$want" > "$dir/release.conf.tmp"
+    chmod 644 "$dir/release.conf.tmp"
+    mv -f "$dir/release.conf.tmp" "$dir/release.conf"
+    "$SYSTEMCTL" daemon-reload
+    log "frontend unit now runs from $R/current"
+  fi
+}
+
+restart_services() { "$SYSTEMCTL" restart hyperprox-api hyperprox-frontend; }
+
+# 200 from every URL within HEALTH_TIMEOUT seconds.
+gate() {
+  local deadline=$((SECONDS + HEALTH_TIMEOUT)) last="nothing answered yet" u c
+  while :; do
+    last=""
+    for u in "$HEALTH_API" "$HEALTH_FRONT" "$HEALTH_EDGE"; do
+      [ -n "$u" ] || continue
+      c="$(curl -sk -o /dev/null -m 5 -w '%{http_code}' "$u" 2>/dev/null || true)"
+      if [ "$c" != 200 ]; then last="$u answered ${c:-nothing}"; break; fi
+    done
+    [ -z "$last" ] && return 0
+    if [ "$SECONDS" -ge "$deadline" ]; then echo "  health gate: $last" >&2; return 1; fi
+    sleep 1
+  done
+}
+
+activate() {
+  local id="$1" prev
+  [ -d "$R/$id/frontend" ] && [ -d "$R/$id/api-dist" ] || { echo "✗ $R/$id is not a finished release" >&2; exit 1; }
+  prev="$(current_id)"
+  # First run on an install that built in place: keep what is running as a release, so there is something to go back to.
+  if [ -z "$prev" ]; then
+    prev="legacy-$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "$R/$prev"
+    cp -a "$HYPERPROX_DIR/apps/frontend/.next/standalone" "$R/$prev/frontend"
+    cp -a "$API/dist" "$R/$prev/api-dist"
+    log "saved the running build as release $prev"
+  fi
+  [ "$prev" = "$id" ] && { log "release $id is already live"; return 0; }
+
+  swap_api "$id"
+  point_current "$id"
+  ensure_dropin
+  printf '%s\n' "$prev" > "$R/previous"
+  restart_services
+  if gate; then
+    log "release $id is live (previous: $prev)"
+    prune
+    return 0
+  fi
+  echo "✗ Release $id did not come up healthy; going back to $prev." >&2
+  swap_api "$prev"
+  point_current "$prev"
+  restart_services
+  if gate; then echo "↩ Rolled back to $prev; it is serving again. The new build stays in $R/$id. A database migration, if there was one, is not undone." >&2
+  else echo "✗ The rollback to $prev did not come up either. Check: journalctl -u hyperprox-api -u hyperprox-frontend" >&2; fi
+  exit 1
+}
+
+# Keep the newest $KEEP releases, and always the live one and the previous one.
+prune() {
+  local live prev n d i=0
+  live="$(current_id)"; prev="$(cat "$R/previous" 2>/dev/null || true)"
+  while IFS= read -r n; do
+    i=$((i + 1))
+    [ "$i" -le "$KEEP" ] && continue
+    [ "$n" = "$live" ] || [ "$n" = "$prev" ] && continue
+    d="$R/$n"
+    [ -d "$d" ] && [ ! -L "$d" ] && rm -rf --one-file-system -- "$d" && log "removed old release $n"
+  done < <(ls -1t "$R" 2>/dev/null | grep -E '^([0-9]{8}-[0-9]{6}-|legacy-)')
+  return 0
+}
+
+case "${1:-}" in
+  activate) [ -n "${2:-}" ] || { echo "usage: $0 activate <release-id>" >&2; exit 2; }; activate "$2" ;;
+  prune)    prune ;;
+  *)        echo "usage: $0 activate <release-id> | prune" >&2; exit 2 ;;
+esac

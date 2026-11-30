@@ -14,6 +14,10 @@
 //  keeps the one move that raises the score most. It stops when no move gains
 //  at least `minGain` points, or at `maxPlanMoves`. A move is never kept that
 //  would
+//    - break a person's pin on the guest (keep, never, avoid, prefer) or go to a node marked "don't fill",
+//    - leave the target above its headroom ceiling (destMemMax / destCpuMax at its p95, counting the memory the node
+//      keeps for itself; lower on an infrastructure node),
+//    - gain little while using up that headroom (within 10 points of a ceiling it must gain twice the minimum),
 //    - push the target above the busy line (cpuAbove / memAbove) at its p95,
 //    - leave the target worse off than the source was before the move,
 //    - move a guest HA manages while Proxmox's own auto-rebalance is on (CRS
@@ -34,11 +38,24 @@ import { copySeconds } from './network'
 import { keep, p95, shifted } from './advice'
 import type {
   BalanceGoal, BalancePlan, BalanceResult, BalanceScore, BalanceSuggestion, GuestPlacement, GuestSeries, NodeAfter, NodeLoad,
-  NodeSeries, PlacementMap, PlacementNode, PlacementSettings, PlanStep, Sample,
+  GuestPin, NodeRole, NodeSeries, NotSuggested, PlacementMap, PlacementNode, PlacementSettings, PlanStep, Sample,
 } from './types'
 
 export type BalanceSettings = Pick<PlacementSettings,
   'cpuAbove' | 'memAbove' | 'balanceGoal' | 'unevenAbove' | 'minGain' | 'maxPlanMoves' | 'linkMbps' | 'bwlimitKiB'>
+  & Partial<Pick<PlacementSettings, 'destMemMax' | 'destCpuMax' | 'pins' | 'nodeRoles'>>
+
+/** Destination ceilings when settings do not say. */
+export const DEST_MEM_MAX = 0.75
+export const DEST_CPU_MAX = 0.7
+/** An infrastructure node keeps this much more headroom than the ceiling. */
+export const INFRA_MARGIN = 0.15
+/** A move that lands within this of a ceiling must gain twice the minimum: headroom is worth more than a small gain. */
+export const TIGHT_BAND = 0.1
+
+const GIB = 1024 ** 3
+type Rej = { why: string; gain: number | null; kind: NotSuggested['kind'] | 'other' }
+const isRej = (t: unknown): t is Rej => !!t && typeof t === 'object' && 'why' in t
 
 /** A move that finished: replayed onto the history for the time before `at` (unix seconds). */
 export interface PastMove { sid: string; from: string; to: string; at: number }
@@ -125,9 +142,13 @@ function only(m: Map<number, number>, base: Map<number, number>, fill: number): 
 }
 
 /** Why a guest cannot be in a plan at all, or null when it can (for some target). */
-function exclusion(g: GuestPlacement, auto: boolean): string | null {
+function exclusion(g: GuestPlacement, auto: boolean, pins: Record<string, GuestPin> = {}): string | null {
   if (g.template) return 'a template'
   if (g.status !== 'running') return 'stopped: it adds no load'
+  const pin = pins[g.sid]
+  if (pin?.mode === 'never') return 'pinned by you: never moved'
+  if (pin?.mode === 'keep' && pin.nodes[0] === g.node) return `pinned by you: kept on ${g.node}`
+  if (pin?.mode === 'prefer' && pin.nodes.includes(g.node)) return `pinned by you: it prefers ${g.node}`
   if (g.everywhere.some(r => r.code === 'crs')) return "HA: left to Proxmox's own auto-rebalance"
   if (g.everywhere.some(r => r.level === 'block')) return g.everywhere.find(r => r.level === 'block')!.words
   if (g.everywhere.some(r => r.level === 'unknown')) return 'not everything about it could be read'
@@ -156,6 +177,8 @@ interface Trial {
 /** The cluster's series with past moves replayed, its counted nodes, and the trial of one move against a state. */
 function context(input: BalanceInput) {
   const s = input.settings
+  const pins = s.pins ?? {}, roles = s.nodeRoles ?? {}
+  const memMaxCfg = s.destMemMax ?? DEST_MEM_MAX, cpuMaxCfg = s.destCpuMax ?? DEST_CPU_MAX
   const goal: BalanceGoal = input.goal ?? s.balanceGoal ?? 'both'
   const caps = new Map(input.map.nodes.map(n => [n.node, n]))
   const series = new Map<string, Series>()
@@ -172,29 +195,51 @@ function context(input: BalanceInput) {
   const busy = (l: { cpu: number; mem: number }) => (goal === 'cpu' ? l.cpu : goal === 'mem' ? l.mem : (l.cpu + l.mem) / 2)
 
   /** One guest to one node, against the current state: the trial, or the reason it is not kept. */
-  const trial = (g: GuestPlacement, to: string, cur: BalanceScore): Trial | string => {
+  const trial = (g: GuestPlacement, to: string, cur: BalanceScore): Trial | Rej => {
     const from = at.get(g.sid)!
     const kind = routeTo(g, to)
-    if (!kind) return `it cannot go to ${to}`
+    const other = (why: string): Rej => ({ why, gain: null, kind: 'other' })
+    if (!kind) return other(`it cannot go to ${to}`)
     const nf = caps.get(from), nt = caps.get(to)
     const sf = state.get(from), st = state.get(to)
-    if (!nf || !nt || !sf || !st) return `${!sf ? from : to} has no history or is not online`
+    if (!nf || !nt || !sf || !st) return other(`${!sf ? from : to} has no history or is not online`)
     const gs = gseries.get(g.sid)
-    if (!gs) return 'it has no history'
+    if (!gs) return other('it has no history')
     const f = p95s(gs)
     const fromS: Series = { cpu: shifted(sf.cpu, only(gs.cpu, sf.cpu, f.cpu), nf.threads || 1, -1), mem: shifted(sf.mem, only(gs.mem, sf.mem, f.mem), nf.maxmem || 1, -1) }
     const toS: Series = { cpu: shifted(st.cpu, only(gs.cpu, st.cpu, f.cpu), nt.threads || 1, 1), mem: shifted(st.mem, only(gs.mem, st.mem, f.mem), nt.maxmem || 1, 1) }
     const before = { from: loadOf(sf), to: loadOf(st) }
     const after = { from: loadOf(fromS), to: loadOf(toS) }
-    if (after.to.cpu > s.cpuAbove) return `${to} would reach ${pct(after.to.cpu)} CPU, above the ${pct(s.cpuAbove)} line`
-    if (after.to.mem > s.memAbove) return `${to} would reach ${pct(after.to.mem)} memory, above the ${pct(s.memAbove)} line`
-    // Never worse: the target after the move no busier, by the goal's measure, than the source was before it.
-    if (busy(after.to) > busy(before.from) + 1e-9) {
-      return `${to} would end up busier on ${goalWord(goal)} (${pct(busy(after.to))}) than ${from} was (${pct(busy(before.from))})`
-    }
     const next = loads().map(l => (l.node === from ? { node: from, ...after.from } : l.node === to ? { node: to, ...after.to } : l))
     const score = scoreOf(next, goal)
-    return { g, to, kind, fromS, toS, before, after, score, gain: score.score - cur.score }
+    const gain = score.score - cur.score
+    const r = (kind: Rej['kind'], why: string): Rej => ({ why, gain, kind })
+    // A person's pin on the guest, and the destination's role.
+    const pin = pins[g.sid]
+    if (pin?.mode === 'keep' && to !== pin.nodes[0]) return r('pin', `pinned by you: it is kept on ${pin.nodes[0]}`)
+    if (pin?.mode === 'avoid' && pin.nodes.includes(to)) return r('pin', `pinned by you: it avoids ${to}`)
+    if (pin?.mode === 'prefer' && !pin.nodes.includes(to)) return r('pin', `pinned by you: it prefers ${pin.nodes.join(', ')}, not ${to}`)
+    const role = roles[to]
+    if (role?.role === 'nofill') return r('role', `${to} is marked "don't fill"`)
+    // Headroom: the destination's ceiling, counting the memory the node keeps for itself.
+    const margin = role?.role === 'infrastructure' ? INFRA_MARGIN : 0
+    const memMax = memMaxCfg - margin, cpuMax = cpuMaxCfg - margin
+    const memAfter = after.to.mem + (role?.reservedMemGiB ? (role.reservedMemGiB * GIB) / (nt.maxmem || 1) : 0)
+    const why = (m: string, v: number, lim: number) => `would push ${to} ${m} to ${pct(v)} (limit ${pct(lim)}${margin ? `, lowered for an infrastructure node` : ''})`
+    if (memAfter > memMax) return r('headroom', why('RAM', memAfter, memMax))
+    if (after.to.cpu > cpuMax) return r('headroom', why('CPU', after.to.cpu, cpuMax))
+    if (after.to.cpu > s.cpuAbove) return r('headroom', `${to} would reach ${pct(after.to.cpu)} CPU, above the ${pct(s.cpuAbove)} line`)
+    if (after.to.mem > s.memAbove) return r('headroom', `${to} would reach ${pct(after.to.mem)} memory, above the ${pct(s.memAbove)} line`)
+    // Never worse: the target after the move no busier, by the goal's measure, than the source was before it.
+    if (busy(after.to) > busy(before.from) + 1e-9) {
+      return r('worse', `${to} would end up busier on ${goalWord(goal)} (${pct(busy(after.to))}) than ${from} was (${pct(busy(before.from))})`)
+    }
+    // A small gain does not buy headroom: close to a ceiling a move must gain twice the minimum.
+    const tight = memAfter > memMax - TIGHT_BAND || after.to.cpu > cpuMax - TIGHT_BAND
+    if (tight && gain >= s.minGain && gain < 2 * s.minGain) {
+      return r('gain', `a gain of ${round1(gain)} points is too small for the headroom it uses on ${to} (RAM ${pct(memAfter)}, CPU ${pct(after.to.cpu)}; within ${pct(TIGHT_BAND)} of the limit it needs ${round1(2 * s.minGain)})`)
+    }
+    return { g, to, kind, fromS, toS, before, after, score, gain }
   }
   /** Why the guest's own history is not good enough to move it on, or null: both series, each covering most of its node's readings. */
   const unmeasured = (g: GuestPlacement): string | null => {
@@ -235,10 +280,10 @@ export function checkStep(input: BalanceInput, sid: string, to: string): { ok: b
   const c = context(input)
   const g = input.map.guests.find(x => x.sid === sid)
   if (!g) return { ok: false, why: `${sid} is no longer in the cluster`, gain: 0 }
-  const ex = exclusion(g, !!input.auto) ?? c.unmeasured(g) ?? c.relocated(g)
+  const ex = exclusion(g, !!input.auto, c.s.pins) ?? c.unmeasured(g) ?? c.relocated(g)
   if (ex) return { ok: false, why: `${g.name || sid}: ${ex}`, gain: 0 }
   const t = c.trial(g, to, scoreOf(c.loads(), c.goal))
-  if (typeof t === 'string') return { ok: false, why: `${g.name || sid}: ${t}`, gain: 0 }
+  if (isRej(t)) return { ok: false, why: `${g.name || sid}: ${t.why}`, gain: 0 }
   if (t.kind !== 'move') return { ok: false, why: `${g.name || sid}: only a change to its HA rule would let it go to ${to}`, gain: 0 }
   if (t.gain <= 0) return { ok: false, why: `${g.name || sid}: moving it to ${to} would no longer even out the load (${round1(t.gain)} points)`, gain: t.gain }
   return { ok: true, why: '', gain: t.gain }
@@ -287,13 +332,19 @@ export function balance(input: BalanceInput): BalanceResult {
   const notMeasured: string[] = []
   const unsure: string[] = []
   const excluded = new Map<string, string>()
+  const notSuggested: NotSuggested[] = []
+  const rejects = new Map<string, NotSuggested>()
   const cands: GuestPlacement[] = []
   /** In automatic mode, HA guests that could move: suggested to a person, never moved. */
   const suggestOnly: GuestPlacement[] = []
   for (const g of input.map.guests) {
-    const why = exclusion(g, auto)
-    const haInAuto = auto && g.ha && !exclusion(g, false)
-    if (why && !haInAuto) { excluded.set(g.sid, why); continue }
+    const why = exclusion(g, auto, s.pins)
+    const haInAuto = auto && g.ha && !exclusion(g, false, s.pins)
+    if (why && !haInAuto) {
+      excluded.set(g.sid, why)
+      if (why.startsWith('pinned by you') && live.some(n => n.node === g.node)) notSuggested.push({ sid: g.sid, name: g.name, from: g.node, to: null, kind: 'pin', gain: null, why: `staying put: ${why}` })
+      continue
+    }
     if (!g.targets.some(t => routeTo(g, t.node))) {
       const block = g.targets.flatMap(t => t.reasons).find(r => r.level === 'block' || r.level === 'unknown')
       excluded.set(g.sid, block ? block.words.replace(/\.$/, '') : 'no other node fits')
@@ -326,7 +377,15 @@ export function balance(input: BalanceInput): BalanceResult {
       for (const n of live) {
         if (n.node === at.get(g.sid)) continue
         const t = trial(g, n.node, cur)
-        if (typeof t === 'string' || t.kind !== 'move' || t.gain < s.minGain) continue
+        if (isRej(t)) {
+          // What was worth a move before a limit stopped it: kept (the best per guest) for "Moves not suggested".
+          if (!steps.length && t.kind !== 'other' && t.gain !== null && t.gain >= s.minGain) {
+            const prev = rejects.get(g.sid)
+            if (!prev || (prev.gain ?? 0) < t.gain) rejects.set(g.sid, { sid: g.sid, name: g.name, from: at.get(g.sid)!, to: n.node, kind: t.kind, gain: t.gain, why: t.why })
+          }
+          continue
+        }
+        if (t.kind !== 'move' || t.gain < s.minGain) continue
         const better = !best || t.gain > best.gain + 1e-9
           || (Math.abs(t.gain - best.gain) <= 1e-9 && (t.g.copyBytes < best.g.copyBytes || (t.g.copyBytes === best.g.copyBytes && !t.g.ha && best.g.ha)))
         if (better) best = t
@@ -365,7 +424,7 @@ export function balance(input: BalanceInput): BalanceResult {
     for (const n of live) {
       if (n.node === at.get(g.sid)) continue
       const t = trial(g, n.node, cur)
-      if (typeof t === 'string' || t.gain < s.minGain) continue
+      if (isRej(t) || t.gain < s.minGain) continue
       if (t.kind === 'move' && !auto) continue
       if (!best || t.gain > best.gain) best = t
     }
@@ -391,7 +450,12 @@ export function balance(input: BalanceInput): BalanceResult {
   }
   const nodesAfter: NodeAfter[] = live.map(n => ({ node: n.node, ...loadOf(state.get(n.node)!) }))
   const needSec = steps.reduce((a, x) => a + (x.downtimeSec ?? 0) + x.copySec + 120, 0)
-  const plan: BalancePlan = { goal, score, target: cur, steps, suggestions, nodesAfter, needSec, left, words }
+  // Moves not suggested: guests held by a pin, then the best move per guest that a limit stopped (a ceiling, a
+  // role, a pin, a small gain), by what it would have gained. Not repeated for a guest that is in the plan.
+  const stopped = [...rejects.values()].filter(x => !moved.has(x.sid)).sort((a, b) => (b.gain ?? 0) - (a.gain ?? 0)).slice(0, 8)
+  const pinned = notSuggested.slice(0, 12)
+  if (stopped.length && !steps.length) left.push('Moves the planner looked at and did not suggest are listed under "Moves not suggested", each with the limit that stopped it.')
+  const plan: BalancePlan = { goal, score, target: cur, steps, suggestions, nodesAfter, needSec, left, words, notSuggested: [...stopped, ...pinned] }
 
   // --- the headline -----------------------------------------------------------------------------
   const uneven = live.length >= 2 && score.spread > s.unevenAbove

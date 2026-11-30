@@ -36,6 +36,7 @@ export const NAV: NavGroup[] = [
     section: 'Cluster',
     items: [
       { href: '/infrastructure', label: 'Infrastructure', keywords: 'nodes guests vms containers', icon: I('M3 4h18v6H3zM3 14h18v6H3zM7 7h.01M7 17h.01') },
+      { href: '/templates', label: 'Templates', keywords: 'template iso image cloud-init clone container vm install download deploy', icon: I('M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 16.5h5M17.5 14v5') },
       { href: '/storage', label: 'Storage', keywords: 'ceph disks pools nas backup', icon: I('M4 5c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3') },
       { href: '/monitoring', label: 'Monitoring', keywords: 'grafana prometheus metrics alerts', icon: I('M3 12h4l3-8 4 16 3-8h4') },
       { href: '/updates', label: 'Updates', keywords: 'packages apt upgrade', icon: I('M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5') },

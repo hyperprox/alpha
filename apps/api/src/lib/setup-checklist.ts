@@ -465,19 +465,21 @@ async function hostKeyItem(deps: ChecklistDeps, nodes: string[], addrs: Record<s
  * Verify the home nodes' keys (lib/hostkey-verify.ts), with their saved logins. `onlyIfNeeded`: do nothing when every
  * node is already verified or confirmed (the run after each owner sign-in).
  */
-export async function verifyHomeHostKeys(by: string, o: { onlyIfNeeded?: boolean; hardware?: HardwareDeps; verify?: VerifyDeps } = {}): Promise<NodeVerdict[]> {
-  // Cheap first: with no pin left unverified there is nothing to do, and Proxmox is not asked anything. (A node
-  // HyperProx has never connected to has no pin; its first connection pins it and schedules this run.)
-  if (o.onlyIfNeeded && !(await listPins().catch(() => [])).some(p => !p.confirmed && !isRemotePinId(p.id))) return []
+export async function verifyHomeHostKeys(by: string, o: { onlyIfNeeded?: boolean; hardware?: HardwareDeps; verify?: VerifyDeps; pinState?: (host: string, port: number) => Promise<{ pin: string | null; src: Parameters<typeof isConfirmedSource>[0] }> } = {}): Promise<NodeVerdict[]> {
+  // No early "no unconfirmed pin, so nothing to do" here: on a fresh install there is no pin at all (HyperProx has
+  // never connected to a node), and that used to look like "nothing to verify", so the owner's first sign-in
+  // left every node unpinned and the node login failed with "has no pinned host key". The per-node check below
+  // treats "no pin" as open.
   const hw = o.hardware ?? productionHardwareDeps()
   const [names, addrs] = await Promise.all([hw.nodes(), hw.addresses()])
   if (o.onlyIfNeeded) {
+    const state = o.pinState ?? (async (host: string, port: number) => ({ pin: await pinnedKey(host, port), src: await pinSource(host, port) }))
+    // A locked vault cannot say what is pinned: this background run has nothing to do until the owner signs in.
     const open = await Promise.all(names.map(async n => {
-      const host = addrs[n] ?? n
-      const [pin, src] = await Promise.all([pinnedKey(host, 22), pinSource(host, 22)])
+      const { pin, src } = await state(addrs[n] ?? n, 22)
       return !pin || !isConfirmedSource(src)
-    }))
-    if (!open.some(Boolean)) return []
+    })).catch(() => null)
+    if (!open || !open.some(Boolean)) return []
   }
   const nodes = await Promise.all(names.map(async n => ({ name: n, address: addrs[n] ?? n, cred: await hw.login(n), alsoKnownAs: addrs[n] && addrs[n] !== n ? [n] : [] })))
   return verifyNodes({ cluster: 'Home cluster', anchorScope: 'home', scope: 'home', nodes, by }, o.verify ?? productionVerifyDeps())

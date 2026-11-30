@@ -269,8 +269,17 @@ function exporterConfigPath() {
 
 function restartExporter() {
   exec('docker restart hyperprox-pve-exporter', (err) => {
-    if (err) console.log('[setup] pve-exporter not restarted (not running yet; it reads pve.yml when it starts)')
+    if (!err) return
+    // It only exists once it has a token: create and start it now that pve.yml has one.
+    exec('docker compose --profile pve-metrics up -d --no-deps pve-exporter', { cwd: HPX_DIR }, (err2) => {
+      if (err2) console.log('[setup] pve-exporter not started (it reads pve.yml when it starts)')
+    })
   })
+}
+
+/** True when pve.yml holds a token: the exporter has something to sign in with. */
+function exporterConfigured() {
+  try { return /token_value:\s*"[^"]+"/.test(fs.readFileSync(exporterConfigPath(), 'utf8')) } catch { return false }
 }
 
 /**
@@ -566,6 +575,8 @@ function bootstrapTakenAt(dir) {
 function composeProfiles(env) {
   const profiles = []
   if (env.INSTALL_PROMETHEUS === 'true' || env.INSTALL_GRAFANA === 'true') profiles.push('monitoring')
+  // The Proxmox exporter runs only when it has a token to sign in with (otherwise it just logs 401s).
+  if (profiles.includes('monitoring') && exporterConfigured()) profiles.push('pve-metrics')
   return profiles.join(',')
 }
 
@@ -1663,8 +1674,11 @@ const server = http.createServer(async (req, res) => {
     // ── hold-secrets: bootstrap.sh hands over a GoDaddy key on stdin ──────────
     if (req.method === 'POST' && route === 'hold-secrets') {
       const gd = body.godaddy
-      if (!gd || !gd.key || !gd.secret) return sendJson(res, 400, { ok: false, error: 'Nothing to hold.' })
-      onboard.holdGodaddy(gd.key, gd.secret)
+      const nl = body.nodeLogin
+      const okNl = nl && typeof nl.username === 'string' && nl.username && typeof nl.privateKey === 'string' && nl.privateKey && Array.isArray(nl.nodes)
+      if (!(gd && gd.key && gd.secret) && !okNl) return sendJson(res, 400, { ok: false, error: 'Nothing to hold.' })
+      if (gd && gd.key && gd.secret) onboard.holdGodaddy(gd.key, gd.secret)
+      if (okNl) onboard.holdNodeLoginKey(nl.username, nl.privateKey, nl.nodes)
       return sendJson(res, 200, { ok: true, held: onboard.heldSummary() })
     }
 

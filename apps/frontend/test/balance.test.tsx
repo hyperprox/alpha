@@ -5,6 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { PinControl, pinWords } from '../components/placement/PinControl'
 import { LoadColumns, LoadColumn, PlanView, PlanProgress, StepCard } from '../components/placement/balance-parts'
 import { loadBars, sparkPoints, planChoices, progressWords, autoWords, scoreTone, orderNodes, afterOf, stepLine, stopWords } from '../components/placement/balance-logic'
 import type { BalancePlan, NodeLoad, PlanRecord, PlanStep, QuietStatus } from '../components/placement/types'
@@ -129,4 +130,26 @@ test('score tones, node order and sparkline points', () => {
 
 test('the old Placement addresses redirect to Load balancing', () => {
   assert.deepEqual(movedPages.map(r => [r.source, r.destination]), [['/placement', '/balance'], ['/settings/placement', '/settings/balance']])
+})
+
+test('moves not suggested: the reason each candidate was skipped, and "staying put: pinned by you"', () => {
+  const html = renderToStaticMarkup(<PlanView plan={plan({ steps: [], target: score(45), notSuggested: [
+    { sid: 'vm:50', name: 'backup-server', from: 'node1', to: 'small', kind: 'headroom', gain: 9, why: 'would push small RAM to 82% (limit 75%)' },
+    { sid: 'ct:9', name: 'proxy', from: 'node1', to: null, kind: 'pin', gain: null, why: 'staying put: pinned by you: never moved' },
+  ] })} />)
+  assert.match(html, /MOVES NOT SUGGESTED/)
+  assert.match(html, /backup-server<\/b> to small \(\+9 pts\): would push small RAM to 82% \(limit 75%\)\./)
+  assert.match(html, /proxy<\/b>: staying put: pinned by you/)
+  assert.doesNotMatch(renderToStaticMarkup(<PlanView plan={plan()} />), /MOVES NOT SUGGESTED/)
+})
+
+test('the pin control: shows the current pin; admins get the four choices, others only read it', () => {
+  assert.equal(pinWords({ mode: 'keep', nodes: ['node1'] }), 'Kept on node1')
+  assert.equal(pinWords({ mode: 'avoid', nodes: ['a', 'b'] }), 'Avoids a, b')
+  const admin = renderToStaticMarkup(<PinControl type="qemu" vmid={50} node="node1" nodes={['node1', 'node2']} pin={undefined} admin onSaved={() => {}} />)
+  for (const w of ['Keep on this node', 'Never move', 'Avoid these nodes', 'Prefer these nodes']) assert.match(admin, new RegExp(w))
+  assert.match(admin, /none\. Balancing may move this guest/)
+  const viewer = renderToStaticMarkup(<PinControl type="qemu" vmid={50} node="node1" nodes={['node1']} pin={{ mode: 'never', nodes: [] }} admin={false} onSaved={() => {}} />)
+  assert.match(viewer, /Never moved/)
+  assert.doesNotMatch(viewer, /Keep on this node/)
 })

@@ -155,6 +155,8 @@ export function tokenForbidden(method: string, path: string): boolean {
   // are a signed-in admin's act, never a token's.
   if (m === 'POST' && (p === '/api/placement/plans' || /^\/api\/placement\/guests\/(lxc|qemu)\/\d+\/move$/.test(p))) return true
   if (m === 'PUT' && p === '/api/placement/auto') return true
+  // Templates: downloads, deletes, converting a VM, creating guests and cloud images are a signed-in admin's act, never a token's.
+  if (m !== 'GET' && m !== 'HEAD' && /^\/api\/templates(\/|$)/.test(p)) return true
   // Arr Stack queue actions (remove, blocklist, search, retry, prioritise): a signed-in admin's act, never a token's.
   if (/^\/api\/plugins\/arrstack\/queue\/actions$/.test(p)) return true
   // Arr Stack give-up: rules, try again, release searches and downloads are a signed-in admin's act, never a token's.
@@ -173,6 +175,8 @@ export function tokenForbidden(method: string, path: string): boolean {
   if (/^\/api\/plugins\/mikrotik\/(control|change|changes)(\/|$)/.test(p)) return true
   // Automatic reboots: settings, Reboot now and Make safe are a signed-in admin's act, never a token's.
   if (m !== 'GET' && m !== 'HEAD' && /^\/api\/updates\/reboots\//.test(p)) return true
+  // The Updates policy editor: what is excluded, held or pinned is a signed-in admin's call, never a token's.
+  if (/^\/api\/updates\/policy\/editor$/.test(p)) return true
   // Install updates automatically: the switch is a signed-in admin's act, never a token's.
   if (m !== 'GET' && m !== 'HEAD' && /^\/api\/updates\/auto-install$/.test(p)) return true
   // Package cache changes (fixes, settings, Updates' setting, the setting on every guest): a signed-in admin's act.

@@ -223,7 +223,7 @@ test('the check before a planned move runs: still helps, or the reason it no lon
   assert.equal(ok.ok, true)
   const now = checkStep(input(map, { A: 0.4, B: 0.75, C: 0.4 }, { 'ct:141': { mem: 8 * G } }, { goal: 'mem' }), 'ct:141', 'B')
   assert.equal(now.ok, false)
-  assert.match(now.why, /busier on memory|above the|no longer even out/)
+  assert.match(now.why, /busier on memory|above the|no longer even out|would push .* RAM to/)
   const gone = checkStep(input(map, { A: 0.85, B: 0.3, C: 0.4 }, {}, { goal: 'mem' }), 'ct:999', 'B')
   assert.match(gone.why, /no longer in the cluster/)
 })
@@ -292,4 +292,97 @@ test('M5: a guest the history saw on another node with no recorded move (an HA r
   // Long enough on its new node, the history is fresh again.
   const old = { 'ct:155': [{ node: 'C', first: times[0], last: times[Math.floor(N * 0.1)] }, { node: 'A', first: times[Math.floor(N * 0.1) + 1], last: END }] }
   assert.equal(balance({ ...inp, locations: old }).plan.steps.length, 1)
+})
+
+// --- guardrails: destination headroom, minimum gain, pins, node roles, and the reasons ---------------------------
+
+const AB = ['small', 'big']
+
+test('the headroom ceiling: a small node that would end above the RAM ceiling gets no move, even for a good gain', () => {
+  // A small (16 GiB) infra node at 54% and a bigger busy node. The guest is 4.5 GiB: it would take the small node to ~82%.
+  const map = mapOf([node('small', 8, 16 * G), node('big', 8, 32 * G)], [guest('vm:50', 'big', AB, { name: 'backup-server' })])
+  const r = balance(input(map, { small: 0.54, big: 0.85 }, { 'vm:50': { mem: 4.5 * G } }, { goal: 'mem' }))
+  assert.equal(r.plan.steps.length, 0, 'no move is proposed')
+  const n = r.plan.notSuggested.find(x => x.sid === 'vm:50')
+  assert.ok(n, 'and the plan says why')
+  assert.equal(n!.kind, 'headroom')
+  assert.match(n!.why, /would push small RAM to 8\d% \(limit 75%\)/)
+  assert.ok((n!.gain ?? 0) >= 3, 'it was a worthwhile gain that the limit stopped')
+  // Raising the ceiling is a deliberate act: the same move is then allowed (still under the 0.9 busy line).
+  const loose = balance(input(map, { small: 0.54, big: 0.85 }, { 'vm:50': { mem: 4.5 * G } }, { goal: 'mem', settings: { ...S, destMemMax: 0.9 } }))
+  assert.equal(loose.plan.steps.length, 1)
+})
+
+test('the ceiling counts memory the node keeps for itself', () => {
+  const map = mapOf([node('a', 8, 32 * G), node('b', 8, 32 * G)], [guest('ct:60', 'a', ['a', 'b'])])
+  const base = { a: 0.85, b: 0.3 }
+  const gs = { 'ct:60': { mem: 8 * G } }       // b would reach 55%
+  assert.equal(balance(input(map, base, gs, { goal: 'mem' })).plan.steps.length, 1)
+  const reserved = balance(input(map, base, gs, { goal: 'mem', settings: { ...S, nodeRoles: { b: { role: 'normal', reservedMemGiB: 8 } } } }))
+  assert.equal(reserved.plan.steps.length, 0, '55% + 25% reserved is over 75%')
+  assert.match(reserved.plan.notSuggested[0].why, /RAM to 80%/)
+})
+
+test('the CPU ceiling stops a move that would leave the target above it', () => {
+  const map = mapOf([node('a', 8, 64 * G), node('b', 8, 64 * G)], [guest('ct:61', 'a', ['a', 'b'])])
+  const r = balance(input(map, { a: 0.5, b: 0.2 }, { 'ct:61': { mem: G, cores: 3 } }, { goal: 'cpu' }, { a: 0.9, b: 0.4 }))   // b: 0.4 + 3/8 = 77%
+  assert.equal(r.plan.steps.length, 0)
+  assert.match(r.plan.notSuggested.find(x => x.sid === 'ct:61')!.why, /CPU to 7\d% \(limit 70%\)/)
+})
+
+test('a small gain is not worth the headroom: close to a ceiling a move must gain twice the minimum', () => {
+  const map = mapOf([node('a', 8, 32 * G), node('b', 8, 32 * G), node('c', 8, 32 * G)], [guest('ct:62', 'a', ['a', 'b', 'c'])])
+  // b ends at ~69% (within 10 points of the 75% ceiling) for a gain of about 5 points: under 2 x 3.
+  const s = { ...S, minGain: 3 }
+  const r = balance(input(map, { a: 0.9, b: 0.64, c: 0.9 }, { 'ct:62': { mem: 1.6 * G } }, { goal: 'mem', settings: s }))
+  assert.equal(r.plan.steps.length, 0)
+  const n = r.plan.notSuggested.find(x => x.sid === 'ct:62')
+  assert.equal(n?.kind, 'gain')
+  assert.match(n!.why, /too small for the headroom/)
+})
+
+test('pin "never": the guest stays and the plan says it is pinned by you', () => {
+  const map = mapOf(ABC.map(n => node(n)), [guest('ct:70', 'A', ABC, { name: 'pinned-one' })])
+  const args = [map, { A: 0.85, B: 0.3, C: 0.4 }, { 'ct:70': { mem: 8 * G } }] as const
+  assert.equal(balance(input(...args, { goal: 'mem' })).plan.steps.length, 1, 'without the pin it moves')
+  const r = balance(input(...args, { goal: 'mem', settings: { ...S, pins: { 'ct:70': { mode: 'never', nodes: [] } } } }))
+  assert.equal(r.plan.steps.length, 0)
+  assert.ok(r.plan.notSuggested.some(x => x.kind === 'pin' && x.to === null && /staying put: pinned by you/.test(x.why)))
+  assert.ok(r.plan.left.some(l => /pinned by you/.test(l)))
+  assert.equal(checkStep(input(...args, { goal: 'mem', settings: { ...S, pins: { 'ct:70': { mode: 'never', nodes: [] } } } }), 'ct:70', 'B').ok, false, 'the check before a run refuses too')
+})
+
+test('pin "keep on this node": staying put while on that node; elsewhere it may go only there', () => {
+  const map = mapOf(ABC.map(n => node(n)), [guest('ct:71', 'A', ABC)])
+  const args = [map, { A: 0.85, B: 0.3, C: 0.4 }, { 'ct:71': { mem: 8 * G } }] as const
+  const here = balance(input(...args, { goal: 'mem', settings: { ...S, pins: { 'ct:71': { mode: 'keep', nodes: ['A'] } } } }))
+  assert.equal(here.plan.steps.length, 0)
+  assert.match(here.plan.notSuggested[0].why, /kept on A/)
+  const away = balance(input(...args, { goal: 'mem', settings: { ...S, pins: { 'ct:71': { mode: 'keep', nodes: ['C'] } } } }))
+  assert.deepEqual(away.plan.steps.map(x => x.to), ['C'])
+})
+
+test('pin "avoid": never onto the listed nodes; "prefer": only onto the listed nodes', () => {
+  const map = mapOf(ABC.map(n => node(n)), [guest('ct:72', 'A', ABC)])
+  const args = [map, { A: 0.85, B: 0.3, C: 0.4 }, { 'ct:72': { mem: 8 * G } }] as const
+  const avoid = balance(input(...args, { goal: 'mem', settings: { ...S, pins: { 'ct:72': { mode: 'avoid', nodes: ['B'] } } } }))
+  assert.deepEqual(avoid.plan.steps.map(x => x.to), ['C'])
+  const prefer = balance(input(...args, { goal: 'mem', settings: { ...S, pins: { 'ct:72': { mode: 'prefer', nodes: ['C'] } } } }))
+  assert.deepEqual(prefer.plan.steps.map(x => x.to), ['C'])
+  const both = balance(input(...args, { goal: 'mem', settings: { ...S, pins: { 'ct:72': { mode: 'avoid', nodes: ['B', 'C'] } } } }))
+  assert.equal(both.plan.steps.length, 0)
+  assert.ok(both.plan.notSuggested.some(x => x.kind === 'pin' && /avoids/.test(x.why)))
+})
+
+test('node roles: "nofill" is never a destination; "infrastructure" has a lower ceiling', () => {
+  const map = mapOf(ABC.map(n => node(n)), [guest('ct:73', 'A', ABC)])
+  const args = [map, { A: 0.85, B: 0.3, C: 0.4 }, { 'ct:73': { mem: 8 * G } }] as const
+  const nofill = balance(input(...args, { goal: 'mem', settings: { ...S, nodeRoles: { B: { role: 'nofill' } } } }))
+  assert.deepEqual(nofill.plan.steps.map(x => x.to), ['C'])
+  // B would reach 55%: fine under 75%, over the 60% an infrastructure node gets (75 - 15) only with the guest bigger.
+  const big = [map, { A: 0.9, B: 0.3, C: 0.9 }, { 'ct:73': { mem: 13 * G } }] as const     // B -> 70.6%
+  assert.equal(balance(input(...big, { goal: 'mem' })).plan.steps.length, 1)
+  const infra = balance(input(...big, { goal: 'mem', settings: { ...S, nodeRoles: { B: { role: 'infrastructure' } } } }))
+  assert.equal(infra.plan.steps.length, 0)
+  assert.match(infra.plan.notSuggested[0].why, /limit 60%, lowered for an infrastructure node/)
 })

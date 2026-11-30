@@ -42,6 +42,9 @@ const nodeSchema = z.object({
   require_pin:   z.string().min(1).optional(),
   // false: Automatic reboots never reboot this node (it is listed as skipped). A person's Reboot still can.
   auto_reboot:   z.boolean().optional(),
+  // true: the Policy editor asks for a typed confirmation before a hold or the kernel pin is removed here. A node that
+  // names holds or a pin is treated as protected even without it.
+  protected:     z.boolean().optional(),
 }).strict()
 
 const guestSchema = z.object({
@@ -53,6 +56,12 @@ const guestSchema = z.object({
   compose_dirs: z.array(z.string().startsWith('/')).optional(),
   check:        z.string().url().optional(),
   apps:         z.boolean().optional(),
+  // A stopped guest is started, updated and shut down again during a run (never when never_start is set).
+  update_while_stopped: z.boolean().optional(),
+  // Never started by Updates, whatever else the policy says (a guest that shares an address with a live one, say).
+  never_start:  z.boolean().optional(),
+  // Why the guest is excluded or has these settings; shown in the Policy editor.
+  note:         z.string().max(300).optional(),
 }).strict()
 
 const appModeSchema = z.enum(['auto', 'manual', 'off'])
@@ -126,6 +135,8 @@ export interface NodePolicy {
   requirePin?:  string
   /** false: Automatic reboots skip this node (policy `auto_reboot: false`). Absent: allowed. */
   autoReboot?:  boolean
+  /** Removing a hold or the pin needs a typed confirmation in the Policy editor. */
+  protected?:   boolean
 }
 
 export interface GuestPolicy {
@@ -136,6 +147,11 @@ export interface GuestPolicy {
   check?:      string
   /** Look for apps (plug-in app-update providers) in this guest. */
   apps:        boolean
+  /** Started, updated and shut down again by a run while it is stopped. */
+  updateWhileStopped?: boolean
+  /** Never started by Updates. Wins over updateWhileStopped. */
+  neverStart?: boolean
+  note?:       string
 }
 
 export type AppMode = 'auto' | 'manual' | 'off'
@@ -232,6 +248,7 @@ function nodeFrom(raw: z.infer<typeof nodeSchema> | z.infer<typeof remoteNodeSch
   if (raw.order)         out.order = raw.order
   if (raw.require_holds) out.requireHolds = raw.require_holds
   if (raw.require_pin)   out.requirePin = raw.require_pin
+  if ('protected' in raw && raw.protected !== undefined) out.protected = raw.protected
   return out
 }
 
@@ -243,6 +260,9 @@ function guestFrom(raw: z.infer<typeof guestSchema>): Partial<GuestPolicy> {
   if (raw.compose_dirs) out.composeDirs = raw.compose_dirs
   if (raw.check)        out.check = raw.check
   if (raw.apps !== undefined) out.apps = raw.apps
+  if (raw.update_while_stopped !== undefined) out.updateWhileStopped = raw.update_while_stopped
+  if (raw.never_start !== undefined) out.neverStart = raw.never_start
+  if (raw.note) out.note = raw.note
   return out
 }
 
@@ -492,6 +512,9 @@ export function guestPolicy(p: Policy, vmid: number): GuestPolicy & { excluded: 
   return {
     ...p.guestDefault,
     ...own,
+    // A never-start guest can never be started for an update, whatever the other flag says.
+    updateWhileStopped: Boolean((own.updateWhileStopped ?? p.guestDefault.updateWhileStopped) && !(own.neverStart ?? p.guestDefault.neverStart)),
+    neverStart: Boolean(own.neverStart ?? p.guestDefault.neverStart),
     composeDirs: own.composeDirs ?? p.guestDefault.composeDirs,
     excluded: p.exclude.includes(vmid),
   }

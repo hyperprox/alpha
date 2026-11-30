@@ -65,6 +65,17 @@ export function buildPlacementRoutes(deps: { service?: () => PlacementService } 
     fastify.get('/advice', async (_q, r) => wrap(r, () => svc().advice()))
     fastify.get('/settings', async (_q, r) => wrap(r, () => svc().settings()))
     fastify.put<{ Body: unknown }>('/settings', async (q, r) => wrap(r, () => svc().saveSettings(q.body, actorOf(q))))
+    // Pins and node roles: they only narrow what a plan may do, so they are admin and audited, not reconfirmed.
+    fastify.put<{ Params: { type: string; vmid: string }; Body: unknown }>('/guests/:type/:vmid/pin', async (q, r) => wrap(r, () => svc().setPin(guestSid(q.params), q.body, actorOf(q))))
+    fastify.delete<{ Params: { type: string; vmid: string } }>('/guests/:type/:vmid/pin', async (q, r) => wrap(r, () => svc().setPin(guestSid(q.params), null, actorOf(q))))
+    fastify.put<{ Params: { node: string }; Body: unknown }>('/nodes/:node/role', async (q, r) => wrap(r, () => {
+      if (!NODE.test(q.params.node)) throw new PlacementRefusal('Not a node name.', 400, 'bad-node')
+      return svc().setNodeRole(q.params.node, q.body, actorOf(q))
+    }))
+    fastify.delete<{ Params: { node: string } }>('/nodes/:node/role', async (q, r) => wrap(r, () => {
+      if (!NODE.test(q.params.node)) throw new PlacementRefusal('Not a node name.', 400, 'bad-node')
+      return svc().setNodeRole(q.params.node, null, actorOf(q))
+    }))
     fastify.get<{ Params: { type: string; vmid: string } }>('/guests/:type/:vmid', async (q, r) => wrap(r, () => svc().guest(guestSid(q.params))))
     fastify.post<{ Params: { type: string; vmid: string } }>('/guests/:type/:vmid/paths', async (q, r) => wrap(r, () => svc().checkPaths(guestSid(q.params), actorOf(q))))
 
