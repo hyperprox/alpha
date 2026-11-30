@@ -31,7 +31,7 @@ import { RebootsCard } from '@/components/updates/RebootsCard'
 import { nodeWaitText, rebootLikely } from '@/lib/auto-reboots'
 import { imageNewer } from '@/lib/updates-overview'
 import { heldBanner, heroNumbers, nextRunText, rebootBanner, scheduleLines } from '@/lib/updates-overview'
-import { CHECKING_NOW_TEXT, planFacts, EMPTY_SELECTION_TEXT, UP_TO_DATE_TEXT, autoInstallLine, confirmSentence, freshness, plainRefusal, rowFor, statusLine, updateNow } from '@/lib/updates-simple'
+import { RECHECK_TEXT, CHECKING_NOW_TEXT, planFacts, EMPTY_SELECTION_TEXT, UP_TO_DATE_TEXT, autoInstallLine, confirmSentence, freshness, olderThanJob, plainRefusal, rowFor, statusLine, updateNow } from '@/lib/updates-simple'
 
 const ACTIVE = ['running', 'paused', 'awaiting-confirm']
 const LOG_CAP = 500
@@ -92,6 +92,12 @@ export default function UpdatesPage() {
   const confirmAnswer = useRef<((yes: boolean) => void) | null>(null)
   const latestCheck = useRef<UpdatesCheckStatus | null>(null)
   const [auto, setAuto] = useState<{ enabled: boolean; time: string } | null>(null)
+  // One snapshot: the check's numbers, the machine lists and the last job are compared on one clock. Anything read
+  // before the last update finished is stale and is never shown as a count or offered as "Update now".
+  const row = rowFor(check, cluster.id)
+  const lastDone = jobs.find(j => j.trigger !== 'dry-run' && !ACTIVE.includes(j.status)) ?? null
+  const afterJobStale = !!row && olderThanJob(row.at, lastDone)
+  const invStale = !!inv && olderThanJob(inv.refreshedAt, lastDone)
   // Collapsed on every visit; the one link that points inside it (#hyperprox) opens it.
   const [advanced, setAdvanced] = useState(false)
   useEffect(() => { if (typeof window !== 'undefined' && window.location.hash === '#hyperprox') setAdvanced(true) }, [])
@@ -162,11 +168,11 @@ export default function UpdatesPage() {
     if (activeRef.current?.id === id) {
       setActive(null)
       setExpanded(id)
-      loadInventory(false); loadPlan()
+      loadInventory(true); loadPlan(); loadCheck()
     }
     const l = await apiJson<{ jobs: UpdatesJob[] }>('/api/updates/jobs?limit=20')
     if (l.ok && l.body) setJobs(l.body.jobs)
-  }, [loadInventory, loadPlan])
+  }, [loadInventory, loadPlan, loadCheck])
 
   const loadJobs = useCallback(async () => {
     const r = await apiJson<{ jobs: UpdatesJob[] }>('/api/updates/jobs?limit=20')
@@ -190,12 +196,21 @@ export default function UpdatesPage() {
     return () => clearInterval(t)
   }, [allowed, loadReboots, reboots?.active, active])
 
-  // While a check runs, follow it.
+  // While a check runs, or one is owed because an update just ended, follow it.
   useEffect(() => {
-    if (!check?.running) return
+    if (!check?.running && !check?.recheck && !afterJobStale) return
     const t = setInterval(loadCheck, 5000)
     return () => clearInterval(t)
-  }, [check?.running, loadCheck])
+  }, [check?.running, check?.recheck, afterJobStale, loadCheck])
+
+  // A check that finished after the last update leaves the machine lists current too: one snapshot for the page.
+  const checkAt = row?.at ?? null
+  const seenCheckAt = useRef<string | null>(null)
+  useEffect(() => {
+    if (!checkAt) return
+    if (seenCheckAt.current && seenCheckAt.current !== checkAt && !check?.running) { loadInventory(true); loadPlan() }
+    seenCheckAt.current = checkAt
+  }, [checkAt, check?.running, loadInventory, loadPlan])
 
   // A check that just finished leaves the page's machine list current too (Update everything reads it).
   const wasChecking = useRef(false)
@@ -523,13 +538,13 @@ export default function UpdatesPage() {
   const nodesWith = inv ? inv.nodes.filter(n => n.pending.length > 0) : []
   const needsLogin = !!inv && (inv.nodes.some(n => isNoLoginText(n.error)) || inv.guests.some(g => isNoLoginText(g.error)))
 
-  const row = rowFor(check, cluster.id)
-  const numbers = heroNumbers(row && freshness(row) !== 'none' ? row : null, inv)
-  const base = statusLine({ row, checking: !!check?.running, phase, job: active, loaded: !!check || !!checkErr })
+  const numbers = heroNumbers(row && !afterJobStale && freshness(row) !== 'none' ? row : null, inv && !invStale ? inv : null)
+  const holding = afterJobStale || invStale
+  const base = statusLine({ row, checking: !!check?.running, phase, job: active, loaded: !!check || !!checkErr, staleAfterJob: afterJobStale || (holding && !!check?.recheck) })
   // A read that left guests out never says everything is current.
   const shown = inv?.notice && base.text === UP_TO_DATE_TEXT ? { text: 'Not every guest could be read', sub: base.sub, tone: 'warn' as const } : base
   const lastJob = inactiveJobs.find(j => j.trigger !== 'dry-run') ?? null
-  const buttonLabel = phase ?? (active?.status === 'running' ? 'Updating…' : check?.running ? 'Checking…' : numbers.behind > 0 ? `Update now · ${numbers.behind} machine${numbers.behind === 1 ? '' : 's'}` : 'Update now')
+  const buttonLabel = phase ?? (active?.status === 'running' ? 'Updating…' : check?.running ? 'Checking…' : holding ? RECHECK_TEXT : numbers.behind > 0 ? `Update now · ${numbers.behind} machine${numbers.behind === 1 ? '' : 's'}` : 'Update now')
   const manualWait = !!check?.manualAfter && Date.parse(check.manualAfter) > Date.now()
   const canCheck = !busy && !check?.running && !check?.blocked && !manualWait && !jobActive
 
@@ -537,11 +552,11 @@ export default function UpdatesPage() {
     <Page remote={remote}>
       <ClusterHeader c={cluster} />
 
-      <UpdatesHero eyebrow="Updates" tag={tag} status={shown} numbers={numbers} reading={!inv}
+      <UpdatesHero eyebrow="Updates" tag={tag} status={shown} numbers={numbers} reading={!inv || holding}
         nextRun={nextRunText(policy, remote)}
         heldBanner={inv ? heldBanner(inv.nodes) : null} rebootBanner={inv ? rebootBanner(inv.nodes, reboots, remote) : null}
         buttonLabel={buttonLabel}
-        canUpdate={!!policy?.loaded && !jobActive && !check?.running && !phase}
+        canUpdate={!!policy?.loaded && !jobActive && !check?.running && !phase && !holding}
         onUpdateNow={() => void updateNowPressed()} message={notice}
         job={active} lastJob={lastJob} onJobAction={v => void jobAction(v)} busy={busy} />
       {policy && !policy.loaded && <Notice tone="warn">Updates are off until the policy file loads.</Notice>}
@@ -574,14 +589,14 @@ export default function UpdatesPage() {
         </>
       )}
 
-      <Panel title="Nodes" tag={tag} edge={edge} right={inv ? <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{nodesWith.length} of {inv.nodes.length} behind · read {fmtTime(inv.refreshedAt)}</span> : undefined}>
+      <Panel title="Nodes" tag={tag} edge={edge} right={inv ? <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{nodesWith.length} of {inv.nodes.length} behind · read {fmtTime(inv.refreshedAt)}{invStale ? ' · before the last update' : ''}</span> : undefined}>
         {errs.inv ? null
           : !inv ? <Empty>Reading the machines…</Empty>
           : inv.nodes.length === 0 ? <Empty>No nodes reported.</Empty>
           : <NodeRows nodes={inv.nodes} canReboot={canReboot} rebootWhy={rebootWhy} onReboot={n => void openReboot(n)} waitText={n => nodeWaitText(reboots, n)} />}
       </Panel>
 
-      <Panel title="Guests" tag={tag} edge={edge} right={inv ? <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{guestsWith.length} of {inv.guests.filter(g => g.managed).length} behind</span> : undefined}>
+      <Panel title="Guests" tag={tag} edge={edge} right={inv ? <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{guestsWith.length} of {inv.guests.filter(g => g.managed).length} behind · read {fmtTime(inv.refreshedAt)}{invStale ? ' · before the last update' : ''}</span> : undefined}>
         {errs.inv ? null
           : !inv ? <Empty>Reading the machines…</Empty>
           : inv.guests.length === 0 ? <Empty>No guests reported.</Empty>

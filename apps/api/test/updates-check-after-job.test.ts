@@ -97,3 +97,25 @@ test('repeated job ends restart the quiet time; a check that already started aft
   assert.equal(state.state.lastRun, at, 'no second check')
   assert.equal(checker.status().recheck, undefined)
 })
+
+test('a restart between the job ending and the check keeps the check owed: the next process runs it', async () => {
+  const { checker, env, state, advance } = setup()
+  checker.jobEnded()
+  assert.ok(state.state.owedSince, 'written to the state file at once')
+  // HyperProx restarts before the 30 s quiet time is over: a new checker on the same file, no memory of the job.
+  const file: PolicyLoad = { loaded: true, path: '/t', policy: parsePolicy(YAML) }
+  const home = new FakeCluster({ nodes: [homeNode('node-a', { pending: [homePkg('curl', '8.1-2', '8.1-1')] })], guests: [] })
+  home.ceph = null
+  const next = new UpdatesChecker({
+    clusters: () => [{ ref: HOME, exec: home, loadPolicy: () => file, remote: false }], loadPolicy: () => file,
+    activeJob: async () => null, isUnlocked: () => true, state,
+    now: () => env.now, gapMs: 0, clusterGapMs: 0, sleep: async () => {}, afterJobMs: 30_000,
+  })
+  assert.equal(next.status().recheck, true, 'the page can say it is re-checking')
+  advance(5_000)
+  assert.equal(await next.tick(), 'ran')
+  assert.equal(state.state.owedSince, null, 'paid by a full read that started after the job')
+  assert.equal(next.status().recheck, undefined)
+  advance(60_000)
+  assert.equal(await next.tick(), 'idle')
+})
