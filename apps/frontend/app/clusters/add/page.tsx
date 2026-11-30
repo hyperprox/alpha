@@ -15,6 +15,9 @@ import { useClusters } from '@/lib/clusters'
 import { INPUT, LABEL, Notice, CopyButton, BusyNote } from '@/components/vault/ui'
 import { Page, HudHeader, styles } from '@/components/visual/kit'
 import { HardwareScan } from '@/components/clusters/HardwareScan'
+import { MonitoringSetup } from '@/components/clusters/MonitoringSetup'
+import { SendFilesButton } from '@/components/clusters/SendFiles'
+import { leftovers } from '@/lib/add-server-leftovers'
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
@@ -39,7 +42,8 @@ interface Setup { certificate: string; nodes: Array<{ node: string; key: string;
 export default function AddServerPage() {
   const { role } = useSession()
   const router = useRouter()
-  const { commands } = useClusters()
+  const { commands, clusters, reload } = useClusters()
+  const [monitoringOpen, setMonitoringOpen] = useState(false)
   const [name, setName] = useState('')
   const [address, setAddress] = useState('')
   const [port, setPort] = useState('8006')
@@ -111,6 +115,7 @@ export default function AddServerPage() {
     const d = b.data
     setSetup(d.setup ?? null)
     setAdded({ id: d.cluster.id, name: d.cluster.name, nodes: d.nodes, version: d.version })
+    void reload()
   }
 
   if (!atLeast(role, 'admin')) return <Page><Notice kind="warn">Adding a server needs the admin role.</Notice></Page>
@@ -143,9 +148,35 @@ export default function AddServerPage() {
             )}
             <h3 className="font-display font-semibold" style={{ fontSize: 17, color: 'var(--text-bright)' }}>What HyperProx can see on it</h3>
             <HardwareScan clusterId={added.id} kind="remote" />
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              Anything left (a node whose key had no evidence, monitoring without a login) is on the server&apos;s Edit page.
-            </p>
+            {(() => {
+              const cluster = clusters?.find(x => x.id === added.id)
+              const left = leftovers(setup, !!cluster && Object.values(cluster.monitoring ?? {}).some(m => m?.nodeExporter))
+              if (!left.keys.length && !left.monitoring && !left.sending) return <p className="text-sm" style={{ color: 'var(--good)' }}>Nothing is left to do for this server.</p>
+              return (
+                <div className="flex flex-col gap-2 rounded-[10px] border p-3" style={{ borderColor: 'var(--warn)' }}>
+                  <p className="text-sm font-semibold" style={{ color: 'var(--warn)' }}>Still to do</p>
+                  {left.keys.length > 0 && (
+                    <div className="flex gap-2 items-center flex-wrap text-sm" style={{ color: 'var(--text)' }}>
+                      <span>Host key not verified: {left.keys.join(', ')}.</span>
+                      <Link href={`/clusters/${added.id}?tab=settings`} className={`${styles.btn} inline-flex items-center`}>Verify the keys</Link>
+                    </div>
+                  )}
+                  {left.monitoring && cluster && (
+                    <div className="flex flex-col gap-2 text-sm" style={{ color: 'var(--text)' }}>
+                      <div className="flex gap-2 items-center flex-wrap"><span>{left.monitoring}</span>
+                        <button type="button" className={styles.btn} onClick={() => setMonitoringOpen(o => !o)} aria-expanded={monitoringOpen}>{monitoringOpen ? 'Hide monitoring setup' : 'Set up monitoring'}</button></div>
+                      {monitoringOpen && <MonitoringSetup c={cluster} onChanged={() => { void reload() }} />}
+                    </div>
+                  )}
+                  {left.sending && (
+                    <div className="flex gap-2 items-center flex-wrap text-sm" style={{ color: 'var(--text)' }}>
+                      <span>{left.sending}</span>
+                      <SendFilesButton clusterId={added.id} clusterName={added.name} compact />
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
             <div className="flex gap-2 flex-wrap">
               <button onClick={() => router.push(`/clusters/${added.id}?tab=settings`)} className={`${styles.btn} ${styles.btnPri}`}>Edit page</button>
               <button onClick={() => router.push(`/clusters/${added.id}`)} className={`${styles.btn} ${styles.btnGhost}`} style={{ borderColor: 'var(--remote)', color: 'var(--remote)' }}>Open {added.name}</button>
