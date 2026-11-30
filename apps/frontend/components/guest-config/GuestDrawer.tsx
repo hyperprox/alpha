@@ -194,7 +194,7 @@ function OverviewTab({ row, view, nodes, canOperate, canAdmin, onRefresh, onClos
 
       {canAdmin && (
         <Section title="Danger zone">
-          {!confirmDelete ? <GhostButton style={{ height: 36, color: 'var(--crit-soft)' }} disabled={busy || running} onClick={() => setConfirmDelete(true)}>Delete {row.type === 'lxc' ? 'container' : 'VM'}</GhostButton> : (
+          {!confirmDelete ? <GhostButton style={{ height: 36, color: 'var(--crit-soft)' }} disabled={busy || running || row.ha.managed} onClick={() => setConfirmDelete(true)}>Delete {row.type === 'lxc' ? 'container' : 'VM'}</GhostButton> : (
             <div className="space-y-2 rounded-md border p-3" style={{ borderColor: 'color-mix(in srgb, var(--crit-2) 35%, transparent)' }}>
               <p className="text-sm" style={{ color: 'var(--crit-soft)' }}>Delete {row.name} ({row.vmid}) and its disks? This cannot be undone. Type the name to confirm. You are asked to confirm before it is deleted.</p>
               <div><label style={LABEL}>Type <b style={{ color: 'var(--text-bright)' }}>{row.name}</b> to delete it</label>
@@ -206,6 +206,7 @@ function OverviewTab({ row, view, nodes, canOperate, canAdmin, onRefresh, onClos
             </div>
           )}
           {running && <p className="text-[12px]" style={{ color: 'var(--text-dimmer)' }}>Stop it before deleting.</p>}
+          {!running && row.ha.managed && <p className="text-[12px]" style={{ color: 'var(--text-dimmer)' }}>Remove it from HA before deleting.</p>}
         </Section>
       )}
     </div>
@@ -344,7 +345,7 @@ function VpnTab({ row }: { row: GuestRow }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2"><VpnBadge vpn={v} always /></div>
-      {v.state === 'not-available' && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No VPN service is set up in HyperProx yet. When remote access is configured, this tab shows whether {row.name} is on the VPN, its address there and when it was last seen.</p>}
+      {v.state === 'not-available' && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No VPN service is set up in HyperProx yet. When remote access is configured, this tab shows whether {row.name} is on the VPN, its address there and when it was last seen. <a href="/vpn" style={{ color: 'var(--accent)' }}>Open VPN</a></p>}
       {v.state !== 'not-available' && (
         <dl className="grid grid-cols-[auto,1fr] gap-x-4 gap-y-1 text-sm">
           {[['Provider', v.provider], ['State', v.state], ['VPN address', v.address], ['VPN name', v.hostname], ['Last seen', v.lastSeen && new Date(v.lastSeen).toLocaleString()]].filter(([, x]) => x).flatMap(([k, x]) => [

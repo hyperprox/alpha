@@ -104,6 +104,10 @@ export default function UpdatesPage() {
   const [advanced, setAdvanced] = useState(false)
   // The Policy editor drawer; `vmid` is the guest it was opened from (a skipped row's link).
   const [policyOpen, setPolicyOpen] = useState<{ vmid: number | null } | null>(null)
+  // A plug-in's Updates card links here (`?policy=<guest id>`) to include an excluded guest: open the drawer on it.
+  useEffect(() => {
+    try { const v = new URLSearchParams(window.location.search).get('policy'); if (v && /^\d{1,9}$/.test(v)) setPolicyOpen({ vmid: Number(v) }) } catch { /* no address to read */ }
+  }, [])
   useEffect(() => { if (typeof window !== 'undefined' && window.location.hash === '#hyperprox') setAdvanced(true) }, [])
 
   // The socket handlers outlive any one render, so they read the active job through a ref.
@@ -744,12 +748,12 @@ export default function UpdatesPage() {
       )}
 
       {confirmRun && (
-        <ConfirmDialog title={`Run ${confirmRun.plan.items?.length ?? 0} item${confirmRun.plan.items?.length === 1 ? '' : 's'} on ${cluster.name}?`} onClose={() => setConfirmRun(null)}>
+        <ConfirmDialog title={`Update ${confirmRun.plan.items?.length ?? 0} thing${confirmRun.plan.items?.length === 1 ? '' : 's'} on ${cluster.name}?`} onClose={() => setConfirmRun(null)}>
           <div>{tag}</div>
           <p className="text-sm" style={{ color: 'var(--text-soft)' }}>
             They run one after another in this order: guests before their node, Ceph before the nodes, one node at a time.
-            A failure stops only that item and what waits for it. You confirm it; the plan is then
-            read again after <span className="font-mono">apt update</span>, and you confirm it once more before anything changes.
+            A failure stops only that item and what waits for it. You confirm it; the list is then
+            checked once more against the latest package lists, and you confirm it again before anything changes.
           </p>
           <ItemOrder plan={confirmRun.plan} />
           {!remote && (

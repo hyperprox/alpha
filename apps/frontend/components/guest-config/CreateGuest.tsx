@@ -176,7 +176,7 @@ export function CreateGuestModal({ type, nodes, viewedNode, onClose }: { type: '
             <div className="flex items-center justify-between mb-5">
               <div className="flex items-center gap-3">
                 <div className="w-1 h-5 rounded-full" style={{background: createType==='lxc'?'var(--accent)':'var(--violet)'}}/>
-                <h2 className="font-display font-semibold text-xl whitespace-nowrap" style={{color: createType==='lxc'?'var(--accent)':'var(--violet)'}}>{createType === 'lxc' ? 'Create LXC Container' : 'Create Virtual Machine'}</h2>
+                <h2 className="font-display font-semibold text-xl whitespace-nowrap" style={{color: createType==='lxc'?'var(--accent)':'var(--violet)'}}>{createType === 'lxc' ? 'Create container' : 'Create virtual machine'}</h2>
               </div>
               <button onClick={()=>setShowCreate(false)} style={{color:'var(--text-dim)',fontSize:18}}>✕</button>
             </div>
@@ -198,7 +198,7 @@ export function CreateGuestModal({ type, nodes, viewedNode, onClose }: { type: '
 
               {/* VM ID */}
               <div>
-                <label className="text-sm mb-1 block" style={{color:'var(--text-muted)'}}>VM ID</label>
+                <label className="text-sm mb-1 block" style={{color:'var(--text-muted)'}}>{createType==='lxc'?'Container ID':'VM ID'}</label>
                 <input style={FIELD} value={createForm.vmid} onChange={e=>{ setTouched(t => ({ ...t, id: true })); setCreateForm(f=>({...f,vmid:e.target.value})) }} placeholder="100"/>
               </div>
 
@@ -229,10 +229,6 @@ export function CreateGuestModal({ type, nodes, viewedNode, onClose }: { type: '
                       {isos.map(i=><option key={i.volid} value={i.volid}>{i.name} ({i.storage})</option>)}
                     </select>
                   </div>
-                  <div>
-                    <label className="text-sm mb-1 block" style={{color:'var(--text-muted)'}}>Network (net0)</label>
-                    <input style={FIELD} value={createForm.net0} onChange={e=>setCreateForm(f=>({...f,net0:e.target.value}))}/>
-                  </div>
                 </>
               )}
 
@@ -243,7 +239,7 @@ export function CreateGuestModal({ type, nodes, viewedNode, onClose }: { type: '
                   <input style={FIELD} type="number" min="1" max={nodeSpec?.cpus ?? 999} value={createForm.cores} onChange={e=>setCreateForm(f=>({...f,cores:e.target.value}))}/>
                 </div>
                 <div>
-                  <label className="text-sm mb-1 block" style={{color:'var(--text-muted)'}}>RAM (MB) {nodeSpec ? <span style={{color:'var(--text-dim)'}}>/ {Math.round(nodeSpec.maxmem/1048576/1024)}GB ({Math.round(nodeSpec.maxmem/1048576)}MB) max</span> : ''}</label>
+                  <label className="text-sm mb-1 block" style={{color:'var(--text-muted)'}}>RAM (MB{Number(createForm.memory) >= 1024 ? `, about ${Math.round(Number(createForm.memory)/1024*10)/10} GB` : ''}) {nodeSpec ? <span style={{color:'var(--text-dim)'}}>/ {Math.round(nodeSpec.maxmem/1048576/1024)}GB ({Math.round(nodeSpec.maxmem/1048576)}MB) max</span> : ''}</label>
                   <input style={FIELD} type="number" min="64" max={nodeSpec ? Math.round(nodeSpec.maxmem/1048576) : 999999} value={createForm.memory} onChange={e=>setCreateForm(f=>({...f,memory:e.target.value}))}/>
                 </div>
                 <div>

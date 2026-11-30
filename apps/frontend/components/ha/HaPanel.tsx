@@ -61,6 +61,7 @@ export function HaPanel({ type, vmid, onChanged, hidePreflight }: HaPanelProps) 
   if (!g) return <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Reading HA…</p>
 
   const label = (sid: string) => { const o = g.others.find(x => x.sid === sid); return o ? `${o.name || sid} (${sid.split(':')[1]})` : sid }
+  const pairHasRule = !!partner && [...g.apart, ...g.together].some(x => x.with.includes(partner))
   const inAffinity = g.together.some(t => !t.disabled) || g.apart.some(t => !t.disabled)
   const homeDirty = JSON.stringify(home) !== JSON.stringify(g.home.disabled || g.home.avoid.length ? { mode: 'none', tiers: [] } : g.home.choice)
   const saveHome = (confirmStrict = false) => ask({ action: 'set-home', sid: g.sid, home, ...(confirmStrict ? { confirmStrict: true } : {}) })
@@ -71,8 +72,10 @@ export function HaPanel({ type, vmid, onChanged, hidePreflight }: HaPanelProps) 
     return ask({ action: 'update-rule', rule: { id: rule, resources: [...others] } })
   }
   const addRelation = () => {
-    if (!partner) return
-    const id = `ha-${relation === 'negative' ? 'apart' : 'together'}-${g.vmid}-${partner.split(':')[1]}`
+    if (!partner || pairHasRule) return
+    // The same name from either guest, so the pair cannot end up with two rules.
+    const [lo, hi] = [g.vmid, Number(partner.split(':')[1])].sort((a, b) => a - b)
+    const id = `ha-${relation === 'negative' ? 'apart' : 'together'}-${lo}-${hi}`
     return ask({ action: 'create-rule', rule: { id, type: 'resource-affinity', affinity: relation, resources: [g.sid, partner] } })
   }
 
@@ -94,7 +97,7 @@ export function HaPanel({ type, vmid, onChanged, hidePreflight }: HaPanelProps) 
           {!g.protected && (
             <ul className="list-disc space-y-0.5 pl-5 text-sm" style={{ color: 'var(--text-muted)' }}>
               <li>Turning it on keeps the guest running: HA starts it if it is off and restarts it on another node if {g.node} fails.</li>
-              <li>If it fails to start, HA tries once more on the same node (max_restart 1), then moves it once to another node (max_relocate 1).</li>
+              <li>If it fails to start, HA tries once more on the same node, then moves it once to another node.</li>
             </ul>
           )}
           {g.warnings.map((w, i) => <Note key={i} tone="warn">{w}</Note>)}
@@ -155,7 +158,8 @@ export function HaPanel({ type, vmid, onChanged, hidePreflight }: HaPanelProps) 
                     <option value="">pick an HA guest…</option>
                     {g.others.map(o => <option key={o.sid} value={o.sid}>{o.name || o.sid} ({o.sid.split(':')[1]}) on {o.node}</option>)}
                   </select>
-                  <Btn kind="primary" disabled={!partner || change.busy} onClick={addRelation}>Preview</Btn>
+                  <Btn kind="primary" disabled={!partner || pairHasRule || change.busy} onClick={addRelation} title={pairHasRule ? 'These two guests already have a rule. Remove it first.' : undefined}>Preview</Btn>
+                  {pairHasRule && <span className="text-xs" style={{ color: 'var(--text-dim)' }}>These two guests already have a rule. Remove it first.</span>}
                 </div>
               )}
               {admin && g.others.length === 0 && <p className="text-xs" style={{ color: 'var(--text-dim)' }}>Only HA guests can be kept apart or together. Protect another guest first.</p>}

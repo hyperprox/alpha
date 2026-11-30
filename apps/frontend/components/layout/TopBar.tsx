@@ -25,6 +25,13 @@ const LOCAL_NAMES: Record<string, string> = Object.fromEntries(LOCAL_PLUGINS.map
 function useLive(): 'live' | 'offline' | 'connecting' {
   const { status } = useSession()
   const [online, setOnline] = useState(true)
+  // Ten seconds with no answer from HyperProx: show "Offline" instead of "Connecting" for ever.
+  const [stalled, setStalled] = useState(false)
+  useEffect(() => {
+    if (status) { setStalled(false); return }
+    const t = setTimeout(() => setStalled(true), 10_000)
+    return () => clearTimeout(t)
+  }, [status])
   useEffect(() => {
     const on = () => setOnline(navigator.onLine)
     on()
@@ -33,7 +40,7 @@ function useLive(): 'live' | 'offline' | 'connecting' {
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', on) }
   }, [])
   if (!online) return 'offline'
-  return status ? 'live' : 'connecting'
+  return status ? 'live' : stalled ? 'offline' : 'connecting'
 }
 
 /** Shown on every page while the demo API answers: the data is invented and nothing can be changed. */
@@ -110,7 +117,7 @@ export function TopBar({ full = false }: { full?: boolean }) {
         </span>
         <button type="button" className={s.search} onClick={() => setFinder(true)} aria-haspopup="dialog" aria-label="Find a page (shortcut: slash)">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-          Find anything<kbd aria-hidden>/</kbd>
+          <span className={s.searchText}>Find anything</span><kbd aria-hidden>/</kbd>
         </button>
         <ThemeToggle />
       </div>

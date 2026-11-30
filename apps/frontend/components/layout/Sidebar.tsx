@@ -25,7 +25,14 @@ export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const pathname = usePathname()
-  const { status, email } = useSession()
+  const { status, email, refresh } = useSession()
+  // No answer for ten seconds is not "checking" any more: say so and offer a retry.
+  const [stalled, setStalled] = useState(false)
+  useEffect(() => {
+    if (status) { setStalled(false); return }
+    const t = setTimeout(() => setStalled(true), 10_000)
+    return () => clearTimeout(t)
+  }, [status])
   const menuBtn = useRef<HTMLButtonElement>(null)
   const railRef = useRef<HTMLElement>(null)
   // The menu scrolls on its own. When more of it is below the fold (APPS at 1440x900), it fades out at the
@@ -67,6 +74,7 @@ export function Sidebar() {
   }, [drawerOpen])
 
   const vaultState = status && !status.locked && status.user ? 'unlocked' : 'checking'
+  const unreachable = !status && stalled
 
   return (
     <>
@@ -131,9 +139,10 @@ export function Sidebar() {
           <div className={s.vaultHead}>
             <i className={s.vaultDot} data-state={vaultState} aria-hidden />
             {collapsed
-              ? <span className={s.srOnly}>{vaultState === 'unlocked' ? 'Vault unlocked' : 'Checking the vault'}</span>
+              ? <span className={s.srOnly}>{vaultState === 'unlocked' ? 'Vault unlocked' : unreachable ? 'HyperProx is not answering' : 'Checking the vault'}</span>
               : <div style={{ minWidth: 0 }}>
-                  <b>{vaultState === 'unlocked' ? 'Vault unlocked' : 'Checking the vault…'}</b>
+                  <b>{vaultState === 'unlocked' ? 'Vault unlocked' : unreachable ? 'HyperProx is not answering' : 'Checking the vault…'}</b>
+                  {unreachable && <div className={s.vaultMeta}><button type="button" className={s.vaultMetaLink} onClick={() => { setStalled(false); void refresh() }}>Try again</button></div>}
                   <div className={s.vaultMeta} title={`HyperProx version and build commit${GIT_DESCRIBE ? ` (${GIT_DESCRIBE})` : ''}`}><Link href="/updates#hyperprox" className={s.vaultMetaLink}>{versionLabel()}</Link></div>
                 </div>}
           </div>

@@ -97,7 +97,7 @@ const openHref = (p: { id: string; kind: string }) => (p.kind === 'home' ? '/das
 
 export function PanelView({ p, houses = [] }: { p: ClusterPanel; houses?: Instance[] }) {
   const k = p.kind
-  const quorum = p.quorum === 'ok' ? 'OK' : p.quorum === 'standalone' ? 'single' : p.quorum === 'lost' ? 'LOST' : '—'
+  const quorum = p.quorum === 'ok' ? 'OK' : p.quorum === 'standalone' ? 'standalone' : p.quorum === 'lost' ? 'LOST' : '—'
   return (
     <div className={`${vs.panel} ${k === 'remote' ? vs.remote : ''} flex flex-col gap-3`} style={{ borderTop: `3px solid ${clusterColor(k)}` }}>
       <div className="flex items-center gap-2 flex-wrap min-w-0">
@@ -125,11 +125,11 @@ export function PanelView({ p, houses = [] }: { p: ClusterPanel; houses?: Instan
         </div>
       )}
       <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-        {p.lastBackup ? `Last backup ${ago(p.lastBackup.at)} · ${p.lastBackup.ok ? 'OK' : 'did not finish cleanly'}` : 'No backup task found'}
+        {p.lastBackup ? `Last backup ${ago(p.lastBackup.at)} · ${p.lastBackup.ok ? 'OK' : 'did not finish cleanly'}` : <>No backup task found{k === 'remote' && <> · <Link href={`/clusters/${p.id}?tab=tasks`} style={{ color: clusterColor(k) }}>See its tasks</Link></>}</>}
         {k === 'home' && p.quorum !== 'unknown' ? ` · quorum ${quorum}` : ''}
       </p>
       <p className="text-xs" style={{ color: p.updates?.security ? 'var(--warn-2)' : 'var(--text-muted)' }}>
-        {!p.updates ? 'Updates: not checked yet'
+        {!p.updates ? <>Updates: not checked yet. <Link href={k === 'remote' ? `/clusters/${p.id}/updates` : '/updates'} style={{ color: clusterColor(k) }}>Check now</Link></>
           : p.updates.result === 'skipped' && !p.updates.available ? (p.updates.recheck ? `Updates: checking again now that the update finished (last checked ${ago(Date.parse(p.updates.checkedAt))})` : `Updates: last checked ${ago(Date.parse(p.updates.checkedAt))}; this time it was skipped (${p.updates.reason ?? 'skipped'})`)
           : p.updates.available
             ? `Updates available on ${p.updates.available} machine${p.updates.available === 1 ? '' : 's'} (${p.updates.packages} package${p.updates.packages === 1 ? '' : 's'}${p.updates.security ? `, ${p.updates.security} security` : ''}) · last checked ${ago(Date.parse(p.updates.checkedAt))}${p.updates.recheck ? ', checking again now that the update finished' : ''}`
@@ -220,7 +220,7 @@ export function CommandCenterIfRemotes() {
   if (!remotes) return null
   return (
     <section className="flex flex-col gap-3">
-      <h2 className={vs.panelTitle} style={{ margin: 0 }}>All clusters <Link href="/clusters" className={vs.panelLink}>Command center <span aria-hidden>→</span></Link></h2>
+      <h2 className={vs.panelTitle} style={{ margin: 0 }}>Command center <Link href="/clusters" className={vs.panelLink}>Command center <span aria-hidden>→</span></Link></h2>
       <CommandCenter />
     </section>
   )

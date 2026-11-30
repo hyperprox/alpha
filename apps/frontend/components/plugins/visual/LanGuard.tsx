@@ -40,7 +40,7 @@ export function guardCard(g: Lan['guard'], canAct: boolean): {
   const routedText = g.routed.length ? ` It also allows ${g.routed.map(r => `${r.subnet} reached via ${r.via}`).join(', ')}.` : ''
   const nets = g.subnets.join(', ')
   const blocked = canAct && g.canWrite === false
-    ? 'This router login can only read, so HyperProx cannot add this. Give that router user a group with the write policy first.'
+    ? 'This router login can only read, so HyperProx cannot add this. In the router, put that user in a group that has the write policy (System, Users, Groups), then try again.'
     : !canAct ? 'Only an admin can do this.' : undefined
   if (g.state === 'on') {
     return { headline: 'Blocked', detail: `The router drops traffic${where} from any address outside ${nets}.${routedText}`, apply: null, undo: canAct && g.canWrite !== false, note: blocked }

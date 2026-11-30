@@ -14,7 +14,7 @@
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { IN_PAGE } from '@/lib/confirm-bus'
+import { IN_PAGE, askConfirm } from '@/lib/confirm-bus'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { useClusters } from '@/lib/clusters'
@@ -150,7 +150,7 @@ function NasView({ n }: { n: Nas }) {
             <Panel title="Temperature and load">
               <SensorGauges r={r} />
             </Panel>
-            <FirmwareCard r={r} readAt={ago(r.fetchedAt)} />
+            <FirmwareCard r={r} readAt={ago(r.fetchedAt)} url={canTest ? n.url : undefined} />
             <Panel title="Network"><NetworkList r={r} /></Panel>
           </Cols>
 
@@ -169,7 +169,7 @@ function NasView({ n }: { n: Nas }) {
           )}
 
           <div onClickCapture={() => void openDetails()}>
-            <DetailsSection count={detail?.tables?.length ?? 6}>
+            <DetailsSection count={detail?.tables?.length}>
               {!detail && <BusyNote>Reading…</BusyNote>}
               {detail && !detail.ok && <Notice kind="error">{detail.error}</Notice>}
               {detail?.ok && (detail.tables ?? []).map((t: any) => (
@@ -275,7 +275,7 @@ function NasForm({ n, onSaved, onCancel }: { n: Nas | null; onSaved: () => void;
   }
 
   const remove = async () => {
-    if (!n || !window.confirm(`Remove ${n.name} from HyperProx? Its login is deleted from the vault. The NAS itself is not touched.`)) return
+    if (!n || !(await askConfirm({ summary: `Remove ${n.name} from HyperProx? Its login is deleted from the vault. The NAS itself is not touched.` }))) return
     const r = await apiJson(`${API}/instances/${n.id}`, 'DELETE', undefined, IN_PAGE)
     if (!r.ok) { setErr(r.error ?? 'Could not remove'); return }
     onSaved()
@@ -291,9 +291,9 @@ function NasForm({ n, onSaved, onCancel }: { n: Nas | null; onSaved: () => void;
       <label><span style={LABEL}>Password {n?.hasPassword ? '(saved; leave blank to keep it)' : ''}</span>
         <input style={INPUT} type="password" autoComplete="new-password" value={f.password} onChange={e => set('password', e.target.value)} /></label>
       {n && (f.url !== (n.url ?? '') || f.username !== (n.username ?? '')) && <small style={{ color: 'var(--warn-2)' }}>A new address or user needs the password again: enter it above in the same save.</small>}
-      <label><span style={LABEL}>Beside which server</span>
+      <label><span style={LABEL}>Which cluster is this NAS next to? (optional)</span>
         <select style={INPUT} value={f.clusterId} onChange={e => set('clusterId', e.target.value)}>
-          <option value="">Not linked (home)</option>
+          <option value="">None</option>
           {(clusters ?? []).map(c => <option key={c.id} value={c.id}>{c.name}{c.kind === 'remote' ? ' (remote)' : ''}</option>)}
         </select></label>
       {remote && (
@@ -333,7 +333,7 @@ function NasForm({ n, onSaved, onCancel }: { n: Nas | null; onSaved: () => void;
       <fieldset className="flex flex-col gap-2 rounded-md border p-3" style={{ borderColor: 'var(--border-strong)' }}>
         <legend className="px-1 text-sm font-semibold" style={{ color: 'var(--text)' }}>Alerts</legend>
         <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-soft)' }}>
-          <input type="checkbox" checked={f.alerts} onChange={e => set('alerts', e.target.checked)} /> Notify my channels (resources) about this NAS
+          <input type="checkbox" checked={f.alerts} onChange={e => set('alerts', e.target.checked)} /> Send alerts about this NAS to my notification channels
         </label>
         <small style={{ color: 'var(--text-dimmer)' }}>Once when a disk&apos;s SMART turns bad, a volume is degraded or passes 90% full, or a temperature runs high; once more when it clears. Checked every 5 minutes while HyperProx is unlocked.</small>
         <label><span style={LABEL}>Disk temperature warning (°C, blank: the NAS&apos;s own, or 55)</span>

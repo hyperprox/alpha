@@ -16,6 +16,7 @@ import { HostPalette } from '@/components/terminal/HostPalette'
 import { HostKeyPanel, type HostKeyChange } from '@/components/terminal/HostKeyPanel'
 import { useSession } from '@/lib/session'
 import { atLeast, failureText } from '@/lib/api'
+import { askConfirm } from '@/lib/confirm-bus'
 import { alpha } from '@/lib/theme'
 import { styles } from '@/components/visual/kit'
 import { NodeLoginAction } from '@/components/vault/NodeLoginAction'
@@ -242,6 +243,7 @@ export default function TerminalPage() {
   }
 
   const forgetCredential = async (host: TerminalHost) => {
+    if (!(await askConfirm({ summary: `Forget the saved login for ${host.name}? You will be asked for it again next time.` }))) return
     const res = await fetch(`/api/terminal/credentials/${encodeURIComponent(host.id)}`, { method: 'DELETE' })
       .then(r => r.json())
     if (!res.success) return setNotice(res.error)
@@ -253,7 +255,7 @@ export default function TerminalPage() {
   // confirm, and audited. A changed key is normally handled by the host key panel instead.
   const forgetHostKey = async (session: Session) => {
     const pin = `${session.address}:${session.port}`
-    if (!window.confirm(`Clear the pinned key for ${pin}? The next connection will accept whatever key answers there, unchecked.`)) return
+    if (!(await askConfirm({ summary: `Clear the pinned key for ${pin}? The next connection will accept whatever key answers there, unchecked.` }))) return
     const res = await fetch(`/api/terminal/hostkeys/${encodeURIComponent(pin)}`, { method: 'DELETE' })
       .then(r => r.json())
     if (!res.success) return setNotice(res.error)
@@ -270,6 +272,7 @@ export default function TerminalPage() {
   }
 
   const removeHost = async (host: TerminalHost) => {
+    if (!(await askConfirm({ summary: `Remove ${host.name} from the list of hosts? Its saved login goes with it.` }))) return
     const res = await fetch(`/api/terminal/manual-hosts/${encodeURIComponent(host.id)}`, { method: 'DELETE' })
       .then(r => r.json())
     if (!res.success) return setNotice(res.error)
@@ -397,6 +400,7 @@ export default function TerminalPage() {
   }
 
   const deleteLayout = async (name: string) => {
+    if (!(await askConfirm({ summary: `Delete the saved layout "${name}"?` }))) return
     const res = await fetch(`/api/terminal/layouts/${encodeURIComponent(name)}`, { method: 'DELETE' })
       .then(r => r.json())
     if (!res.success) return setNotice(res.error)
@@ -456,7 +460,7 @@ export default function TerminalPage() {
                     </span>
                   </button>
                   <button onClick={() => closeSession(sess.key)} title="Close this pane"
-                    className="flex h-5 w-5 items-center justify-center rounded opacity-0 transition-opacity hover:bg-hover group-hover:opacity-100"
+                    className="flex h-5 w-5 items-center justify-center rounded opacity-0 transition-opacity hover:bg-hover group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                     style={{ color: 'var(--text-dim)' }}>
                     <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2}>
                       <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />
@@ -636,7 +640,7 @@ export default function TerminalPage() {
                           </span>
                         </button>
                         <button onClick={() => deleteLayout(l.name)} title={`Delete "${l.name}"`}
-                          className="mr-2 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-hover group-hover:opacity-100"
+                          className="mr-2 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-hover group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                           style={{ color: 'var(--text-dim)' }}>
                           <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2}>
                             <path d="M4 4l8 8M12 4l-8 8" strokeLinecap="round" />

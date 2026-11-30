@@ -1,11 +1,11 @@
 'use client'
 
 // The one confirmation dialog: what will happen, in a sentence, with Confirm and Cancel. Drawn above every other dialog
-// (the action that asked may itself be in one). Escape, Cancel, the ✕ and a click outside all cancel; Tab stays inside.
+// (the action that asked may itself be in one). Escape, Cancel and the ✕ cancel (a click outside does too, unless something was typed); Tab stays inside.
 // With `typeName`, Confirm stays off until that name is typed exactly (a destructive delete).
 
 import { useState } from 'react'
-import { GhostButton, INPUT, LABEL, Modal, PrimaryButton } from './ui'
+import { DangerButton, GhostButton, INPUT, LABEL, Modal, PrimaryButton } from './ui'
 
 export function ConfirmDialog({ title = 'Confirm', message, confirmLabel = 'Confirm', danger, typeName, busy, onConfirm, onCancel }: {
   title?: string
@@ -27,10 +27,14 @@ export function ConfirmDialog({ title = 'Confirm', message, confirmLabel = 'Conf
       footer={
         <div className="flex gap-2 justify-end w-full">
           <GhostButton type="button" onClick={onCancel} style={{ minWidth: 96 }}>Cancel</GhostButton>
-          <PrimaryButton type="submit" form="hpx-confirm-form" disabled={!ready} autoFocus={typeName === undefined}
-            style={{ minWidth: 112, ...(danger ? { background: 'var(--crit)', color: 'var(--text-bright)' } : {}) }}>
-            {busy ? 'Working...' : confirmLabel}
-          </PrimaryButton>
+          {(() => {
+            const Btn = danger ? DangerButton : PrimaryButton
+            return (
+              <Btn type="submit" form="hpx-confirm-form" disabled={!ready} autoFocus={typeName === undefined} style={{ minWidth: 112 }}>
+                {busy ? 'Working...' : confirmLabel}
+              </Btn>
+            )
+          })()}
         </div>
       }>
       <form id="hpx-confirm-form" onSubmit={e => { e.preventDefault(); if (ready) onConfirm() }} className="space-y-4">

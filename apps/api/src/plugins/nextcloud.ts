@@ -32,9 +32,17 @@ export function tileOf(rows: TileRow[]): PluginTileData {
     return { label: x.name, value: parts.length ? parts.join(', ') : `${x.version ?? ''} · all checks pass`.trim(), tone: (c.error ? 'bad' : parts.length ? 'warn' : 'good') as 'good' | 'warn' | 'bad' }
   })
   const bad = lines.filter(l => l.tone !== 'good')
+  // One instance: the card says what is behind the headline, not the headline again under the instance name.
+  const only = rows.length === 1 && rows[0].counts ? rows[0] : null
+  const detail = only ? [
+    ...(only.version ? [{ label: 'Version', value: only.version, tone: (only.update ? 'warn' : 'good') as 'good' | 'warn' | 'bad' }] : []),
+    ...(only.update ? [{ label: 'Update', value: `${only.update} available`, tone: 'warn' as const }] : []),
+    { label: 'Errors', value: String(only.counts!.error), tone: (only.counts!.error ? 'bad' : 'good') as 'good' | 'bad' },
+    { label: 'Warnings', value: String(only.counts!.warning), tone: (only.counts!.warning ? 'warn' : 'good') as 'good' | 'warn' },
+  ] : null
   return {
     headline: !bad.length ? (rows.length === 1 ? 'all checks pass' : `${rows.length} instances, all fine`) : rows.length === 1 ? bad[0].value : `${bad[0].label}: ${bad[0].value}${bad.length > 1 ? ` (+${bad.length - 1})` : ''}`,
-    rows: lines,
+    rows: detail ?? lines,
     tone: lines.some(l => l.tone === 'bad') ? 'bad' : bad.length ? 'warn' : 'good',
   }
 }

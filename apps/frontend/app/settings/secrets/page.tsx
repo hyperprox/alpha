@@ -46,14 +46,19 @@ function fmtDate(s?: string) {
 function RevealModal({ name, values, onClose }: { name: string; values: Array<[string, string]>; onClose: () => void }) {
   const [left, setLeft] = useState(REVEAL_SECONDS)
   const [shown, setShown] = useState(false)
+  // The countdown waits while the pointer or keyboard focus is on the values (someone copying a long secret),
+  // and "Keep open" starts it again from the top.
+  const [held, setHeld] = useState(false)
   useEffect(() => {
+    if (held) return
     const id = setInterval(() => setLeft(l => l - 1), 1000)
     return () => clearInterval(id)
-  }, [])
+  }, [held])
   useEffect(() => { if (left <= 0) onClose() }, [left, onClose])
   return (
     <Modal title={name} onClose={onClose}>
-      <div className="space-y-3">
+      <div className="space-y-3" onMouseEnter={() => setHeld(true)} onMouseLeave={() => setHeld(false)}
+           onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
         {values.length === 0 && <Notice kind="info">This item has no stored value.</Notice>}
         {values.map(([k, v]) => (
           <div key={k}>
@@ -70,7 +75,10 @@ function RevealModal({ name, values, onClose }: { name: string; values: Array<[s
           <button type="button" onClick={() => setShown(s => !s)} className={ss.mini} data-tone="accent">
             {shown ? 'Hide' : 'Show'}
           </button>
-          <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>Hides in {Math.max(left, 0)}s</span>
+          <span className="flex items-center gap-2">
+            <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{held ? 'Paused while you use it' : `Hides in ${Math.max(left, 0)}s`}</span>
+            <button type="button" onClick={() => setLeft(REVEAL_SECONDS)} className={ss.mini}>Keep open</button>
+          </span>
         </div>
       </div>
     </Modal>

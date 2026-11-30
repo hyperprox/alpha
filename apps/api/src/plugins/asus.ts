@@ -76,9 +76,13 @@ export const asusPlugin: Plugin = {
 
   async detail(ctx: PluginContext): Promise<PluginDetail> {
     const list = await rows(ctx)
-    const first = list.find(r => r.reading)
-    if (!first) throw new Error(list[0].error ?? 'No router could be read.')
-    return detailOf(first.name, first.reading!)
+    const read = list.filter(r => r.reading)
+    if (!read.length) throw new Error(list[0].error ?? 'No router could be read.')
+    const first = detailOf(read[0].name, read[0].reading!)
+    if (read.length === 1) return first
+    // More than one router: the first one's summary, then every router's tables under its own name.
+    const tables = read.flatMap(r => (detailOf(r.name, r.reading!).tables ?? []).map(t => ({ ...t, title: `${r.name}: ${t.title}` })))
+    return { ...first, stats: [{ label: 'Routers', value: `${read.length} read` }, ...(first.stats ?? [])], tables }
   },
 
   /** Read-only, and viewer-shaped for everyone: the AI page never sees a MAC or an address. */

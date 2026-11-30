@@ -58,8 +58,8 @@ export function costLines(p: MovePlan): string[] {
     ? `Data to copy: ${gib(p.copyBytes)}${p.localDisks ? ' (its local disks' + (p.type === 'qemu' && p.running ? ' and its memory)' : ')') : p.type === 'qemu' && p.running ? ' (its memory)' : ''}, about ${seconds(p.copySec)}.`
     : 'Data to copy: almost none. Its disks are on shared storage; only the configuration moves.')
   if (p.network.shared === true) out.push(`Network: it shares the link the cluster heartbeat (corosync) uses. ${p.bwlimitKiB ? `HyperProx limits it to ${Math.round(p.bwlimitKiB / 1024)} MiB/s.` : p.network.datacenterBwlimit ? `The cluster limits it to ${Math.round(p.network.datacenterBwlimit / 1024)} MiB/s.` : 'Nothing limits it.'}`)
-  else if (p.network.shared === false) out.push('Network: moves use their own network, away from corosync.')
-  else out.push('Network: whether it shares corosync\'s link could not be told.')
+  else if (p.network.shared === false) out.push('Network: moves use their own network, away from the cluster heartbeat.')
+  else out.push('Network: whether it shares the cluster heartbeat\'s link could not be told.')
   return out
 }
 
@@ -92,9 +92,9 @@ export function moveTitle(m: MoveRecord): string {
 
 export function corosyncLine(m: MoveRecord): string {
   const c = m.corosync
-  if (!c) return 'Corosync: not checked.'
-  if (!c.checked.length) return c.unavailable ?? 'Corosync: could not be read.'
+  if (!c) return 'Cluster heartbeat: not checked.'
+  if (!c.checked.length) return c.unavailable ?? 'Cluster heartbeat: could not be read.'
   const n = c.retransmits + c.linkDown + c.tokenLost
-  return n === 0 ? `Corosync stayed quiet on ${c.checked.join(' and ')}.`
-    : `Corosync on ${c.checked.join(' and ')}: ${c.retransmits} retransmits, link down ${c.linkDown}×, ${c.tokenLost} lost tokens.`
+  return n === 0 ? `The cluster heartbeat stayed quiet on ${c.checked.join(' and ')}.`
+    : `Cluster heartbeat (corosync) on ${c.checked.join(' and ')}: ${c.retransmits} retransmits, link down ${c.linkDown}×, ${c.tokenLost} lost tokens.`
 }

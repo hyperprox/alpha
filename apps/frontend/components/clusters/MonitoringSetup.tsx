@@ -49,7 +49,6 @@ export function MonitoringSetup({ c, onChanged }: { c: ClusterInfo; onChanged: (
 
   return (
     <section className={`${styles.panel} flex flex-col gap-3`}>
-      <span className="font-mono font-bold" style={{ fontSize: 12, color: 'var(--accent)' }}>STEP 5</span>
       <h2 className={styles.panelTitle} style={{ margin: 0 }}>Monitoring on {c.name}</h2>
       <p className="text-sm" style={{ color: 'var(--text-muted)' }}>HyperProx looks at the server first and asks plain questions. Nothing installs until you press Apply. It uses the saved, confirmed node login, and every step is checked afterwards.</p>
       {busy === 'scan' && <BusyNote>Looking at the server…</BusyNote>}

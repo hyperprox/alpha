@@ -5,6 +5,8 @@ import { useEffect, useState, useCallback } from 'react'
 import { formatBytes } from '@/lib/utils'
 import { alpha } from '@/lib/theme'
 import { cephHealthWord } from '@/components/dashboard/summaries'
+import { SpaceStrip, SpaceTab, useSpace, useEmptyBin } from '@/components/storage/SpaceView'
+import { sectionDomId } from '@/lib/space'
 import { Page, Panel, HudHeader, Details, Tiles, Pill, GlowBars, styles, type StatChip } from '@/components/visual/kit'
 
 // ---------------------------------------------------------------------------
@@ -84,6 +86,10 @@ function pct(used: number, total: number) {
 
 const fmtPct = (p: number) => `${p}%`
 
+/** One set of limits for volumes, pools, the title and the warnings above them (the API warns past 85). */
+const FULL_WARN = 85
+const FULL_CRIT = 90
+
 // ---------------------------------------------------------------------------
 //  Volumes: one glow bar each, the exact numbers in Details
 // ---------------------------------------------------------------------------
@@ -96,7 +102,7 @@ function Volumes({ storage }: { storage: StorageItem[] }) {
   return (
     <>
       <Panel title="Volumes" sub={`${storage.length} storages · used`}>
-        {rows.length ? <GlowBars label="Storage used" items={rows} max={100} hiAt={80} /> : <p className={styles.empty}>No storage reported yet.</p>}
+        {rows.length ? <GlowBars label="Storage used" items={rows} max={100} hiAt={FULL_WARN} /> : <p className={styles.empty}>No storage reported yet.</p>}
       </Panel>
       <Details summary="Volume details" sub="exact sizes, kind and content types">
         <div className={styles.tableWrap}>
@@ -112,7 +118,7 @@ function Volumes({ storage }: { storage: StorageItem[] }) {
                     <td>{TYPE_LABELS[s.plugintype] ?? s.plugintype}</td>
                     <td><Pill tone={up ? 'good' : 'bad'}>{up ? 'active' : 'inactive'}</Pill></td>
                     <td>{formatBytes(s.used)}</td><td>{formatBytes(s.avail)}</td><td>{formatBytes(s.total)}</td>
-                    <td><Pill tone={p > 90 ? 'bad' : p > 85 ? 'warn' : undefined}>{p}%{p > 90 ? ' critical' : p > 85 ? ' warning' : ''}</Pill></td>
+                    <td><Pill tone={p > FULL_CRIT ? 'bad' : p > FULL_WARN ? 'warn' : undefined}>{p}%{p > FULL_CRIT ? ' critical' : p > FULL_WARN ? ' warning' : ''}</Pill></td>
                     <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{(s.content?.split(',') ?? []).map(c => c.trim()).join(' · ')}</td>
                   </tr>
                 )
@@ -140,9 +146,19 @@ function CephPools({ pools, ceph }: { pools: CephPool[]; ceph: CephStatus | null
           { label: 'PGs', value: String(ceph.pgmap?.num_pgs ?? '—') },
         ]} />
       )}
+      {ceph && Object.keys(ceph.health.checks ?? {}).length > 0 && (
+        <div style={{ display: 'grid', gap: 6 }}>
+          {Object.entries(ceph.health.checks).map(([code, c]: [string, any]) => (
+            <div key={code} className={styles.callout} style={{ color: 'var(--warn)' }}>
+              <span>{c?.summary?.message || code}</span>
+              <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', fontSize: 11 }}> {code}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <Panel title="Pools" sub={`${visible.length} · used`}>
         {visible.length ? (
-          <GlowBars label="Pool usage" max={100} hiAt={70}
+          <GlowBars label="Pool usage" max={100} hiAt={FULL_WARN}
             items={visible.map(p => { const v = Math.round(p.percent_used * 100); return { key: p.pool, label: p.pool_name, value: v, text: `${v}% · ${formatBytes(p.bytes_used)}`, title: `${p.pool_name}: size ${p.size}/${p.min_size} min` } })} />
         ) : <p className={styles.empty}>No pools reported.</p>}
       </Panel>
@@ -160,7 +176,7 @@ function CephPools({ pools, ceph }: { pools: CephPool[]; ceph: CephStatus | null
                     <td>{pool.size}<span style={{ color: 'var(--text-muted)' }}>/{pool.min_size} min</span></td>
                     <td>{pool.pg_num}</td>
                     <td>{formatBytes(pool.bytes_used)}</td>
-                    <td><Pill tone={p > 85 ? 'bad' : p > 70 ? 'warn' : undefined}>{p}%{p > 85 ? ' critical' : p > 70 ? ' high' : ''}</Pill></td>
+                    <td><Pill tone={p > FULL_CRIT ? 'bad' : p > FULL_WARN ? 'warn' : undefined}>{p}%{p > FULL_CRIT ? ' critical' : p > FULL_WARN ? ' warning' : ''}</Pill></td>
                     <td>{pool.crush_rule_name}</td>
                   </tr>
                 )
@@ -233,10 +249,15 @@ export default function StoragePage() {
   const [overview,  setOverview]  = useState<Overview | null>(null)
   const [loading,   setLoading]   = useState(true)
   const [error,     setError]     = useState<string | null>(null)
-  const [tab,       setTab]       = useState<'volumes' | 'ceph-pools' | 'osds' | 'vms'>('volumes')
+  const [tab,       setTab]       = useState<'volumes' | 'space' | 'ceph-pools' | 'osds' | 'vms'>('volumes')
   const [lastSync,  setLastSync]  = useState<Date | null>(null)
   const [vmBreakdown, setVmBreakdown] = useState<any[]>([])
   const [vmLoading,   setVmLoading]   = useState(false)
+  const [vmError,     setVmError]     = useState<string | null>(null)
+
+  const space = useSpace()
+  const emptier = useEmptyBin(space.report, space.reload)
+  const openSection = (section: string) => { setTab('space'); setTimeout(() => document.getElementById(sectionDomId(section))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80) }
 
   const fetchData = useCallback(async () => {
     try {
@@ -249,20 +270,23 @@ export default function StoragePage() {
 
   useEffect(() => { fetchData(); const t = setInterval(fetchData, 15000); return () => clearInterval(t) }, [fetchData])
 
-  useEffect(() => {
-    if (tab === 'vms') {
-      setVmLoading(true)
-      fetch('/api/storage/vms-breakdown').then(r => r.json())
-        .then(j => { if (j.success) setVmBreakdown(j.data) })
-        .finally(() => setVmLoading(false))
-    }
-  }, [tab])
+  const loadVms = useCallback(() => {
+    setVmLoading(true)
+    setVmError(null)
+    fetch('/api/storage/vms-breakdown').then(r => r.json())
+      .then(j => { if (j.success) setVmBreakdown(j.data); else setVmError(j.error || 'The VM disk list could not be read.') })
+      .catch(e => setVmError(failureText(e)))
+      .finally(() => setVmLoading(false))
+  }, [])
+
+  useEffect(() => { if (tab === 'vms') loadVms() }, [tab, loadVms])
 
   if (loading) return (
     <Page><p className={styles.empty} role="status">Loading storage…</p></Page>
   )
 
-  if (error || !overview) return (
+  // A failed refresh only replaces the page when there is nothing to show yet.
+  if (!overview) return (
     <Page><div className={styles.callout} role="alert" style={{ color: 'var(--crit)' }}>{error ?? 'No data'}</div></Page>
   )
 
@@ -276,10 +300,17 @@ export default function StoragePage() {
     { label: 'available', value: formatBytes(totalRaw - usedRaw), tone: 'good' },
     ...(overview.ceph ? [{ label: 'Ceph', value: cephHealthWord(overview.ceph.health.status), tone: cephOk ? 'good' as const : 'warn' as const }] : []),
   ]
-  const title = overallPct > 90 ? 'Storage is nearly full' : overallPct > 80 ? 'Storage is filling up' : 'Storage has room'
+  // The verdict follows the fullest storage, so a big pool cannot hide behind small ones.
+  const fullest = overview.storage.reduce<{ name: string; p: number } | null>((m, x) => {
+    const p = pct(x.used, x.total)
+    return !m || p > m.p ? { name: x.storage, p } : m
+  }, null)
+  const worst = Math.max(fullest?.p ?? 0, overallPct)
+  const title = worst > FULL_CRIT ? 'Storage is nearly full' : worst > FULL_WARN ? 'Storage is filling up' : 'Storage has room'
   const poolCount = (overview.pools ?? []).filter(p => !p.pool_name.startsWith('.')).length
   const tabs = [
     { key: 'volumes',    label: `Volumes (${overview.storage.length})` },
+    { key: 'space',      label: 'Space' },
     { key: 'ceph-pools', label: `Ceph pools (${poolCount})` },
     { key: 'osds',       label: `OSDs (${overview.osds?.length ?? 0})` },
     { key: 'vms',        label: 'VM disks' },
@@ -289,18 +320,21 @@ export default function StoragePage() {
     <Page>
       <HudHeader level={2} label="Storage status" eyebrow="Ceph and volumes" title={title} chips={chips}
         ring={{ value: overallPct / 100, text: `${overallPct}%`, label: 'used' }}>
-        {lastSync && <p style={{ margin: 0, color: 'var(--text-soft)', fontSize: 14 }}>synced {lastSync.toLocaleTimeString()}</p>}
+        {lastSync && <p style={{ margin: 0, color: 'var(--text-soft)', fontSize: 14 }}>synced {lastSync.toLocaleTimeString()}{fullest ? ` · fullest: ${fullest.name} ${fullest.p}%` : ''}</p>}
+        {error && <p role="alert" style={{ margin: '4px 0 0', color: 'var(--warn)', fontSize: 13 }}>Could not refresh, showing the data from {lastSync ? lastSync.toLocaleTimeString() : 'earlier'}. {error}</p>}
       </HudHeader>
 
       {(overview.warnings?.length ?? 0) > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {(overview.warnings ?? []).map((w, i) => (
             <div key={i} className={styles.callout} role="alert" style={{ borderStyle: 'solid', borderColor: alpha('var(--crit)', 40), color: 'var(--crit)' }}>
-              <span aria-hidden>⚠ </span><span>Warning: {w}</span>
+              <span aria-hidden>⚠ </span><span>Warning: {w}</span> <button type="button" onClick={() => setTab('vms')} className={styles.btn} style={{ marginLeft: 8 }}>See what uses the space</button>
             </div>
           ))}
         </div>
       )}
+
+      <SpaceStrip report={space.report} canEmpty={space.canEmpty} onOpen={openSection} onEmpty={emptier.open} />
 
       <div className={styles.row} role="group" aria-label="Storage view">
         {tabs.map(({ key, label }) => (
@@ -309,12 +343,18 @@ export default function StoragePage() {
       </div>
 
       {tab === 'volumes' && <Volumes storage={overview.storage ?? []} />}
+      {tab === 'space' && <SpaceTab report={space.report} canEmpty={space.canEmpty} error={space.error} busy={space.busy} reload={space.reload} onEmpty={emptier.open} />}
+      {emptier.dialog}
       {tab === 'ceph-pools' && <CephPools pools={overview.pools ?? []} ceph={overview.ceph} />}
       {tab === 'osds' && <OSDMap osds={overview.osds ?? []} />}
 
       {tab === 'vms' && (
-        vmLoading ? <p className={styles.empty} role="status">Loading…</p> : (
-          <Panel title="VM disks" sub={`${vmBreakdown.length} VMs & containers · total allocated ${formatBytes(vmBreakdown.reduce((s: number, v: any) => s + (v.totalAllocated ?? 0), 0))}`}>
+        vmLoading ? <p className={styles.empty} role="status">Loading…</p> : vmError ? (
+          <div className={styles.callout} role="alert" style={{ color: 'var(--crit)' }}>{vmError} <button type="button" onClick={loadVms} className={styles.btn}>Try again</button></div>
+        ) : (
+          <Panel title="VM disks" sub={`${vmBreakdown.length} VMs & containers · total allocated ${formatBytes(vmBreakdown.reduce((s: number, v: any) => s + (v.totalAllocated ?? 0), 0))}`}
+            actions={<button type="button" onClick={loadVms} className={styles.btn}>Refresh</button>}>
+            {vmBreakdown.length === 0 && <p className={styles.empty}>No VMs or containers reported.</p>}
             <div className={styles.tableWrap}>
               <table className={styles.table}>
                 <thead><tr>{['ID', 'Name', 'Type', 'Node', 'Status', 'Storage', 'Allocated', 'Used'].map(h => <th key={h}>{h}</th>)}</tr></thead>

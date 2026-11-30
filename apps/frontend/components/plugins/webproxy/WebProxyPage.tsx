@@ -16,6 +16,7 @@
 // =============================================================================
 
 import { useCallback, useEffect, useState } from 'react'
+import { askConfirm } from '@/lib/confirm-bus'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { BusyNote, GhostButton, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
@@ -190,7 +191,7 @@ function ProxyView({ r: first, kind, admin, onGone }: { r: Reading; kind: Kind; 
     if (res.ok) setR(res.body!.data); else setNote({ text: res.error ?? 'Could not read it.', ok: false })
   }
   const disconnect = async () => {
-    if (!window.confirm(`Stop watching ${r.name}? HyperProx will not connect it again by itself; nothing changes in the container.`)) return
+    if (!(await askConfirm({ summary: `Stop watching ${r.name}? HyperProx will not connect it again by itself; nothing changes in the container.` }))) return
     const res = await apiJson(`${api(kind)}/instances/${r.id}`, 'DELETE')
     if (res.ok) onGone(); else setNote({ text: res.error ?? 'Could not disconnect it.', ok: false })
   }
@@ -199,7 +200,7 @@ function ProxyView({ r: first, kind, admin, onGone }: { r: Reading; kind: Kind; 
   return (
     <>
       <Panel title="What needs attention" sub={r.problems.length ? plural(r.problems.length, 'item') : undefined}
-        actions={<GhostButton type="button" disabled={busy} onClick={() => void refresh()}>{busy ? 'Reading…' : 'Read again'}</GhostButton>}>
+        actions={<><small style={{ color: 'var(--text-dimmer)' }}>read {new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</small> <GhostButton type="button" disabled={busy} onClick={() => void refresh()}>{busy ? 'Reading…' : 'Read again'}</GhostButton></>}>
         {note && <p className="text-sm" role="status" style={{ color: note.ok ? 'var(--good)' : 'var(--warn-2)' }}>{note.text}</p>}
         {r.error ? <Notice kind="error">{r.error}</Notice> : <ProblemCards problems={r.problems} admin={admin} onFix={setAsk} />}
         {admin && others.length > 0 && (
@@ -253,7 +254,12 @@ export function WebProxyPage({ kind }: { kind: Kind }) {
     const r = await apiJson<{ data: { readings: Reading[]; found: Found[] } }>(`${api(kind)}/instances`)
     if (r.ok) { setData(r.body!.data); setError(null) } else setError(r.error ?? `Could not read the ${name} proxies.`)
   }, [kind, name])
-  useEffect(() => { void reload() }, [reload])
+  useEffect(() => {
+    void reload()
+    // Read again every 30 s while the tab is showing, so the numbers are never old.
+    const t = setInterval(() => { if (!document.hidden) void reload() }, 30_000)
+    return () => clearInterval(t)
+  }, [reload])
 
   const readings = data?.readings ?? []
   const current = readings.find(x => x.id === pick) ?? readings[0] ?? null
@@ -275,7 +281,7 @@ export function WebProxyPage({ kind }: { kind: Kind }) {
 
       <AutoConnectPanel plugins={[kind]} onChanged={() => void reload()} />
 
-      {data && !readings.length && (
+      {data && (!readings.length || data.found.length > 0) && (
         <Panel title="Found on the cluster" sub={data.found.length ? plural(data.found.length, 'proxy', 'proxies') : undefined}>
           {data.found.length
             ? <ul className={w.found}>{data.found.map(f => (

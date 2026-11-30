@@ -51,13 +51,13 @@ function authError(r: { status: number; code?: string; error?: string }, fallbac
     case 'not_member':      return 'This vault account is not a member of the HyperProx organization.'
     case 'unauthenticated': return 'Your session has ended. Sign in again.'
     case 'locked_out':      return 'Too many failed attempts. Wait a few minutes and try again.'
-    case 'setup_key_required': return 'The setup key is missing or wrong. It is the part of the setup link after k=, or on the host: grep SETUP_SECRET /opt/hyperprox/.env'
+    case 'setup_key_required': return 'The setup key is missing or wrong. It is the part of the setup link after k=. If you no longer have the link, whoever runs this install can find the key in its settings file.'
     case 'setup_key_missing':  return r.error ?? 'This install has no setup key.'
     // The vault being down is not a wrong password or code: the API's own sentence says so.
     case 'vault_unreachable': return r.error ?? "The vault is not running, so HyperProx can't check your sign-in. It usually comes back by itself in a minute."
     case 'invalid_input':      return r.error ?? 'Check what you entered and try again.'
     case 'api_down':           return r.error ?? "HyperProx's server is restarting or stopped. This page will reconnect by itself."
-    case 'keyholder_unavailable': return 'The keyholder service is not running, so HyperProx cannot unlock. On the host: systemctl start hyperprox-keyholder'
+    case 'keyholder_unavailable': return 'The keyholder service is not running, so HyperProx cannot unlock. Whoever runs this install needs to start it; this page tries again by itself.'
   }
   if (r.status === 0) return 'Could not reach HyperProx. Check your connection, then try again.'
   if (r.status === 502 || r.status === 503 || r.status === 504) return 'The vault is unreachable. HyperProx cannot sign anyone in until it is back.'
@@ -228,7 +228,8 @@ function Bootstrap({ next, onSignInRequired }: { next: string | null; onSignInRe
         <div>
           <Field id="setup-key" label="Setup key" type="password" autoComplete="off" spellCheck={false} value={setupKey} onChange={e => setSetupKey(e.target.value)} />
           <div className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-            {setupKey ? 'Filled in from the setup wizard.' : 'The part of the setup link after k=, or on the host: grep SETUP_SECRET /opt/hyperprox/.env'}
+            {setupKey ? 'Filled in from the setup wizard.' : <>The part of the setup link after k=.
+              <details className="mt-1"><summary className="cursor-pointer">Show how to find it on the host</summary><code className="font-mono">grep SETUP_SECRET /opt/hyperprox/.env</code></details></>}
           </div>
         </div>
         <Field id="email" label="Email" type="email" autoFocus autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} />
@@ -290,14 +291,21 @@ function LoginForm() {
   const [failed, setFailed] = useState(false)
   const [prefill, setPrefill] = useState<string | null>(null)
 
+  // When the server does not answer, ask again every four seconds until it does.
   useEffect(() => {
-    apiJson<AuthStatus>('/api/auth/status').then(r => {
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const read = () => apiJson<AuthStatus>('/api/auth/status').then(r => {
+      if (!alive) return
       if (r.body && 'bootstrapped' in r.body) {
         // Already unlocked with a live session of ours: nothing to do here.
         if (!r.body.locked && r.body.user) { goNext(next); return }
+        setFailed(false)
         setStatus(r.body)
-      } else setFailed(true)
+      } else { setFailed(true); timer = setTimeout(read, 4000) }
     })
+    void read()
+    return () => { alive = false; if (timer) clearTimeout(timer) }
   }, [next])
 
   return (
@@ -312,7 +320,7 @@ function LoginForm() {
       {status && !status.reachable && (
         <Notice kind="error">The vault is unreachable. Sign-in will fail until it is running again.</Notice>
       )}
-      {failed && <Notice kind="error">Could not reach the API.</Notice>}
+      {failed && <Notice kind="error">Could not reach HyperProx. Trying again…</Notice>}
       {status && (status.bootstrapped || prefill !== null
         ? <SignIn next={next} ssoError={params.get('sso_error')} demo={!!status.demo} initialEmail={prefill ?? ''} notice={prefill !== null ? 'Your owner account is created. Sign in with your next 2FA code to finish.' : undefined} />
         : <Bootstrap next={next} onSignInRequired={setPrefill} />)}

@@ -59,6 +59,8 @@ export default function VpnPage() {
     const row = ov.machines.find(m => m.id === q.get('machine'))
     const p = q.get('provider') === 'netbird' ? 'netbird' : 'tailscale'
     if (row && row.cells[p].managed) setDialog({ kind: 'panel', provider: p, row })
+    else if (row) setNotice({ tone: 'info', text: `${row.name} is not managed by HyperProx for ${p === 'netbird' ? 'NetBird' : 'Tailscale'}, so there is no panel to open. Install it from the table below to manage it.` })
+    else if (q.get('machine')) setNotice({ tone: 'info', text: 'That machine is not in the list. It may have been removed or renamed.' })
   }, [ov, admin])
 
   // Live progress: poll the running job until it settles, then re-read the table.
@@ -191,7 +193,7 @@ export default function VpnPage() {
 
       {ov && (
         <KitPanel title="Providers" sub={ov.detection.running ? 'checking every machine…' : ov.detection.checkedAt ? `checked ${fmtTime(ov.detection.checkedAt)}` : 'machines not checked yet'}
-          actions={admin ? <Btn small disabled={refreshing || ov.detection.running} onClick={refresh} title="Look at every running node and guest now (read-only)">Refresh</Btn> : undefined}>
+          actions={admin ? <Btn small disabled={refreshing || ov.detection.running} onClick={refresh} title="Look at every running node and guest now (read-only)">Check every machine now</Btn> : undefined}>
           <ul className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 18rem), 1fr))', listStyle: 'none', padding: 0, margin: 0 }} aria-label="VPN providers">
             {tallies.map(({ p, connected, offline, notChecked, installed }) => {
               const state: { text: string; tone: PillTone | undefined } = !p.configured ? { text: 'not set up', tone: undefined }
@@ -201,7 +203,7 @@ export default function VpnPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-display font-semibold" style={{ color: 'var(--text-bright)', fontSize: 18 }}>{p.label}</span>
                     <Pill tone={state.tone}>{state.text}</Pill>
-                    {p.configured && !p.error && <Pill tone="accent">{p.devices} device{p.devices === 1 ? '' : 's'}</Pill>}
+                    {p.configured && !p.error && <Pill tone="accent" title="Every device on this account, not only the machines listed below">{p.devices} device{p.devices === 1 ? '' : 's'} on this account</Pill>}
                   </div>
                   {p.configured && !p.error ? (
                     <div className="mt-2 text-xs font-mono" style={{ color: 'var(--text-soft)' }}>
@@ -209,7 +211,7 @@ export default function VpnPage() {
                     </div>
                   ) : <div className="mt-2 text-xs" style={{ color: 'var(--text-soft)' }}>{p.summary}</div>}
                   {p.error && <div className="mt-1 text-xs" style={{ color: 'var(--crit)' }}>{p.error}</div>}
-                  {admin && <Link href="/settings?tab=remote" className="mt-2 inline-block text-xs underline" style={{ color: 'var(--accent)' }}>{p.configured ? 'Settings' : 'Add an API key'}</Link>}
+                  {admin && <Link href="/settings?tab=remote" className="mt-2 inline-block text-xs underline" style={{ color: 'var(--accent)' }}>{p.configured ? 'Settings → Remote access' : 'Add an API key in Settings → Remote access'}</Link>}
                 </li>
               )
             })}
@@ -274,11 +276,11 @@ export default function VpnPage() {
               </Btn>
             </>
           )}
-          <Btn onClick={load}>Refresh</Btn>
+          <Btn onClick={load} title="Read the table again. This does not check the machines; use Check every machine now in Providers for that.">Reload</Btn>
         </div>
       }>
         {!ov ? <Empty>Loading…</Empty> : rows.length === 0 ? <Empty>No nodes or guests found.</Empty> : (
-          <MachinesTable rows={rows} admin={admin} busy={!!busy} selected={selected} onAction={onAction}
+          <MachinesTable rows={rows} checking={ov.detection.running || !ov.detection.checkedAt} admin={admin} busy={!!busy} selected={selected} onAction={onAction}
                          configured={Object.fromEntries((ov?.providers ?? []).map(p => [p.id, p.configured]))}
                          onSelect={(ids, on) => setSelected(s => { const n = new Set(s); ids.forEach(i => (on ? n.add(i) : n.delete(i))); return n })} />
         )}
@@ -349,8 +351,8 @@ export default function VpnPage() {
 }
 
 /**
- * "Never look inside these guests": guests HyperProx must never probe or change for VPN work. Saving asks for the
- * master password again. The Proxmox tag hyperprox-ignore does the same from Proxmox, and is shown here.
+ * "Never look inside these guests": guests HyperProx must never probe or change for VPN work. Saving goes through the
+ * same gate as every other VPN change (it asks for the master password only if the server says so). The Proxmox tag hyperprox-ignore does the same from Proxmox, and is shown here.
  */
 function Exclusions({ rows, send, onSaved }: {
   rows: RemoteMachineRow[]

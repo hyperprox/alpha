@@ -115,7 +115,9 @@ export function bypassesLock(path: string): boolean {
 // A download is confirmed on the page (ARR_CONFIRM); a search is not. No master password: no library file is ever deleted.
 // Arr Stack VPN panel (routes/arr-vpn.ts): the status is a read (viewer; the public address only for an admin); its fixes
 // (put the forwarded port into qBittorrent, reconnect the tunnel, restart qBittorrent) are admin and confirmed on the
-// page (ARR_CONFIRM). Refused to API tokens by name. No master password: nothing permanent changes.
+// page (ARR_CONFIRM). Refused to API tokens by name. No master password: nothing permanent changes. The server list and its
+// timings are a read (viewer); measuring again, saving a provider's login in the vault, and switching the place or the provider
+// are admin (the default for a POST), and the two switches are confirmed on the page.
 // Arr Stack Seerr requests (routes/arr-requests.ts): the list, its health and posters are a read (viewer; who asked is shown
 // to an admin only). Approve, decline, retry, "Fix Seerr's settings" and reconnect are admin and confirmed on the page
 // (ARR_CONFIRM). Refused to API tokens by name. No master password: nothing is deleted.
@@ -127,7 +129,11 @@ export function bypassesLock(path: string): boolean {
 // nothing; saving the rules, "Undo / move to…", moving the finished shows, and starting, stopping or undoing a library sort are
 // admin and confirmed on the page (ARR_CONFIRM). Refused to
 // API tokens by name. No master password: nothing is deleted, and every move can be moved back.
-const ARR_CONFIRM = /^\/api\/plugins\/arrstack\/(better\/grab|vpn\/actions|requests\/actions|tunarr\/actions|router\/(settings|move|graduate|library\/(apply|stop|undo)))$/
+const ARR_CONFIRM = /^\/api\/plugins\/arrstack\/(better\/grab|vpn\/(actions|switch|provider\/switch)|requests\/actions|tunarr\/actions|router\/(settings|move|graduate|library\/(apply|stop|undo)))$/
+
+// Storage space (routes/space.ts): the reading is a read (viewer; what is inside a recycle bin only to an admin). Emptying a
+// recycle bin is admin (the default for a POST) and confirmed on the page. Refused to API tokens by name. No master password.
+const STORAGE_SPACE_CONFIRM = /^\/api\/storage\/space\/bins\/empty$/
 
 // Guest power actions. Both route families exist: /api/infra (infrastructure.ts)
 // and /api/proxmox (proxmox.ts).
@@ -625,6 +631,7 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
   if (m === 'POST' && MIKROTIK_LAN_GUARD.test(p)) return true
   // Arr Stack: downloading a better copy, the VPN panel's fixes, and the folder sorter's changes.
   if (m === 'POST' && ARR_CONFIRM.test(p)) return true
+  if (m === 'POST' && STORAGE_SPACE_CONFIRM.test(p)) return true
   if (m === 'PUT' && SETTINGS_SAVE.test(p)) return true
   if (m === 'POST' && SETTINGS_TEST.test(p)) return true
   for (const [rm, re] of REMOTE_RECONFIRM) if (m === rm && re.test(p)) return true

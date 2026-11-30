@@ -490,10 +490,7 @@ export function buildMeshVisual(publicUrl: string | undefined): MeshVisual {
     kind: 'meshcentral',
     connected: false,
     publicUrl: url ? url.origin : null,
-    needs: [
-      'A MeshCentral login for HyperProx: a dedicated user with view-only rights to the device groups you want to see.',
-      'A plug-in setting to hold it in the vault. This plug-in has none yet, so it only watches MeshCentral for updates.',
-    ],
+    needs: [],
   }
 }
 
@@ -514,9 +511,9 @@ export const meshcentralPlugin: Plugin = {
     auth: { kind: 'none' },
     settings: [
       { key: 'public_url', label: 'Public URL', type: 'text', required: false,
-        hint: 'https://mesh.example.com — the address people sign in on. Several may be listed, comma separated. Left empty: taken from the proxy hosts HyperProx manages that forward to the MeshCentral guest.' },
-      { key: 'insecure_tls', label: 'Accept a self-signed certificate on the public URL', type: 'text', required: false,
-        hint: 'yes or no (default no).' },
+        hint: 'https://mesh.example.com — the address people sign in on. Several may be listed, comma separated.' },
+      { key: 'insecure_tls', label: 'Accept a self-signed certificate on the public URL', type: 'toggle', required: false,
+        hint: 'Turn on only if MeshCentral uses a certificate your browser does not trust.' },
     ],
   },
 

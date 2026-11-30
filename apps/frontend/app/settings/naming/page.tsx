@@ -13,7 +13,9 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { apiJson } from '@/lib/api'
+import { apiJson, atLeast } from '@/lib/api'
+import { useSession } from '@/lib/session'
+import { ConfirmDialog } from '@/components/vault/ConfirmDialog'
 import { GhostButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
 import { HudHeader, Page, Panel, Pill, styles } from '@/components/visual/kit'
 import { alpha } from '@/lib/theme'
@@ -87,7 +89,12 @@ export default function NamingSettingsPage() {
   const [problems, setProblems] = useState<string[]>([])
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
 
-  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm(f => ({ ...f, [k]: v }))
+  // Something typed or picked since the last save or fill-in: shown as "Unsaved changes", and asked about before a fill-in overwrites it.
+  const [touched, setTouched] = useState(false)
+  const [askFill, setAskFill] = useState(false)
+  const { role } = useSession()
+  const edit = () => { setTouched(true); setMsg(m => (m?.kind === 'info' ? null : m)) }
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => { setForm(f => ({ ...f, [k]: v })); edit() }
 
   const detect = async (fill: boolean) => {
     setDetecting(true)
@@ -102,6 +109,7 @@ export default function NamingSettingsPage() {
     setForm(f => ({ ...f, nodeIndex: Object.fromEntries(names.map(n => [n, f.nodeIndex[n] ?? trailing(n) ?? ''])) }))
     if (fill && d.proposal) {
       setForm(f => ({ ...toForm(d.proposal!), nodeIndex: { ...Object.fromEntries(names.map(n => [n, trailing(n) ?? ''])), ...toForm(d.proposal!).nodeIndex } }))
+      setTouched(false)
       setMsg({ kind: 'info', text: 'Filled in from your guests. Check it, then save.' })
     } else if (fill) setMsg({ kind: 'info', text: 'Your guests do not follow node + address numbering, so nothing was filled in.' })
   }
@@ -128,17 +136,27 @@ export default function NamingSettingsPage() {
     const r = await apiJson<{ data: { settings: Saved } }>('/api/catalogue/wizard/naming', 'PUT', { settings: body })
     setSaving(false)
     if (!r.ok) { setProblems((r.body as any)?.problems ?? []); setMsg({ kind: 'error', text: r.error ?? 'Could not save.' }); return }
-    setSaved(r.body!.data.settings); setForm(toForm(r.body!.data.settings))
+    setSaved(r.body!.data.settings); setForm(toForm(r.body!.data.settings)); setTouched(false)
     setMsg({ kind: 'info', text: 'Saved. Every wizard uses it from the next install.' })
   }
 
   const firstNode = nodes.find(n => form.nodeIndex[n])
+  if (role && !atLeast(role, 'admin')) {
+    return (
+      <Page>
+        <Panel title="Naming & addresses">
+          <p className={styles.empty} style={{ margin: 0 }}>Only owners and admins can change how new guests are named and addressed.</p>
+        </Panel>
+      </Page>
+    )
+  }
   return (
     <Page>
       <HudHeader level={2} eyebrow="Settings" icon="network" label="Naming and addresses"
-        title={saved ? exampleLine(toForm(saved), firstNode) : 'Not set yet'}
+        title={saved ? exampleLine(toForm(saved), firstNode) : 'Nothing saved yet: the form shows defaults'}
         chips={[
           { label: 'IDs', value: (saved ?? form).idScheme === 'node-ip' ? 'Node + address' : 'Next free', tone: 'accent' },
+          ...(touched ? [{ label: 'status', value: 'Unsaved changes', tone: 'warn' as const }] : []),
           { label: 'DHCP', value: saved ? { never: 'Never', warn: 'With a warning', allowed: 'Allowed' }[saved.dhcp] : 'Not set', tone: saved?.dhcp === 'never' ? 'good' : 'warn' },
         ]}
         actions={<Link href="/settings" className={styles.btn} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>← Settings</Link>}>
@@ -154,7 +172,7 @@ export default function NamingSettingsPage() {
         <div className="space-y-4 w-full" style={{ maxWidth: 820 }}>
           <Panel title="Auto-detect" sub="Read the numbering your guests already use.">
             <div className="flex flex-wrap items-center gap-3">
-              <GhostButton type="button" onClick={() => void detect(true)} disabled={detecting}>{detecting ? 'Reading the cluster…' : 'Fill in from my guests'}</GhostButton>
+              <GhostButton type="button" onClick={() => (touched ? setAskFill(true) : void detect(true))} disabled={detecting}>{detecting ? 'Reading the cluster…' : 'Fill in from my guests'}</GhostButton>
               {detection && (
                 <span className="text-sm" style={{ color: 'var(--text-soft)' }}>
                   <Pill tone={detection.verdict === 'follows' ? 'good' : detection.verdict === 'mixed' ? 'warn' : undefined}>
@@ -211,7 +229,7 @@ export default function NamingSettingsPage() {
                     {nodes.map(n => (
                       <Field key={n} label={n} hint={form.nodeIndex[n] && form.rangeStart ? exampleLine(form, n) : undefined}>
                         <input type="number" min={1} max={999} value={form.nodeIndex[n] ?? ''} inputMode="numeric" style={INPUT}
-                          onChange={e => setForm(f => ({ ...f, nodeIndex: { ...f.nodeIndex, [n]: e.target.value } }))} />
+                          onChange={e => { setForm(f => ({ ...f, nodeIndex: { ...f.nodeIndex, [n]: e.target.value } })); edit() }} />
                       </Field>
                     ))}
                     {!nodes.length && <p className={styles.empty}>reading the nodes…</p>}
@@ -241,6 +259,11 @@ export default function NamingSettingsPage() {
             </span>
             <PrimaryButton type="button" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</PrimaryButton>
           </div>
+          {askFill && (
+            <ConfirmDialog title="Replace what you typed?" confirmLabel="Fill in"
+              message="Filling in from your guests replaces everything you have typed on this page."
+              onConfirm={() => { setAskFill(false); void detect(true) }} onCancel={() => setAskFill(false)} />
+          )}
         </div>
       )}
     </Page>
