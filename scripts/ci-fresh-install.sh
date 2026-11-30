@@ -57,7 +57,7 @@ r="$(api -X POST "${API}/lxc" \
   --data-urlencode "ostemplate=${PVE_TEMPLATE}" --data-urlencode "storage=${PVE_STORAGE}" \
   --data-urlencode "rootfs=${PVE_STORAGE}:16" --data-urlencode "cores=4" --data-urlencode "memory=6144" --data-urlencode "swap=512" \
   --data-urlencode "net0=name=eth0,bridge=${BRIDGE},ip=dhcp" \
-  --data-urlencode "features=nesting=1,keyctl=1" --data-urlencode "unprivileged=0" \
+  --data-urlencode "features=nesting=1" --data-urlencode "unprivileged=1" \
   --data-urlencode "pool=${PVE_POOL}" --data-urlencode "ssh-public-keys=${PUB}" --data-urlencode "start=1" \
   --data-urlencode "description=HyperProx CI fresh-install test (pipeline ${CI_PIPELINE_ID:-local}); destroyed by the job")"
 wait_task "$(jq -r .data <<<"$r")"
