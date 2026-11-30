@@ -16,7 +16,8 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { apiJson } from '@/lib/api'
+import { apiJson, atLeast } from '@/lib/api'
+import { useSession } from '@/lib/session'
 import { GhostButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
 import { HudHeader, Page, Panel } from '@/components/visual/kit'
 import { Switch } from '@/components/ha/ui'
@@ -57,6 +58,7 @@ export default function BalanceSettingsPage() {
     if (r.ok && r.body) { setS(r.body.data); setSaved(JSON.stringify(r.body.data)); setMsg({ kind: 'info', text: 'Saved.' }) } else setMsg({ kind: 'error', text: r.error ?? 'Not saved.' })
   }
 
+  const { role } = useSession()
   const num = (k: keyof PlacementSettings, label: string, scale = 1, step = 1) => s && (
     <label className="grid gap-1">
       <span style={LABEL}>{label}</span>
@@ -64,6 +66,16 @@ export default function BalanceSettingsPage() {
         onChange={e => set(k, (Number(e.target.value) / scale) as any)} />
     </label>
   )
+
+  if (role && !atLeast(role, 'admin')) {
+    return (
+      <Page>
+        <Panel title="Load balancing & quiet windows">
+          <p className="text-sm" style={{ margin: 0, color: 'var(--text-muted)' }}>Only owners and admins can change how HyperProx balances guests.</p>
+        </Panel>
+      </Page>
+    )
+  }
 
   return (
     <Page>
