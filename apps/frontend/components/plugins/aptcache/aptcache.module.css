@@ -77,3 +77,5 @@
 .check b { color: var(--text-bright); font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) { .dash { animation: none; } }
+
+.more { display: block; }
