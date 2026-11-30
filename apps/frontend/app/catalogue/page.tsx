@@ -18,6 +18,7 @@ import { IN_PAGE } from '@/lib/confirm-bus'
 import { apiJson } from '@/lib/api'
 import { InstallWizard, type WizardRecipe } from '@/components/catalogue/InstallWizard'
 import { matchesSearch } from '@/components/catalogue/search'
+import { RecipeBrowser } from '@/components/catalogue/RecipeBrowser'
 import { Page, HudHeader, Panel, Pill, Tiles, styles } from '@/components/visual/kit'
 import { RunSteps, HORIZONTAL_MAX } from '@/components/visual/RunSteps'
 import { NodeLoginAction } from '@/components/vault/NodeLoginAction'
@@ -177,8 +178,7 @@ export default function CataloguePage() {
   const loginCount = nodes.filter(n => n.hasLogin).length
   const configured = recipes.filter(r => r.installedAt || (running?.[r.id]?.length ?? 0) > 0).length
   const unfinished = leftovers.filter(l => l.jobId !== job?.jobId)
-  const categories = [...new Set(recipes.map(r => r.category))]
-  const shown = (category === 'all' ? recipes : recipes.filter(r => r.category === category)).filter(r => matchesSearch(r, query))
+  const shown = recipes.filter(r => matchesSearch(r, query))
 
   return (
     <Page>
@@ -400,84 +400,8 @@ export default function CataloguePage() {
           style={{ width: '100%', maxWidth: 420, minHeight: 40, padding: '8px 12px', borderRadius: 8, border: '1px solid var(--border-strong)', background: 'var(--ground-inset)', color: 'var(--text)' }} />
         {query.trim() && shown.length === 0 && <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-dim)' }}>Nothing matches &ldquo;{query.trim()}&rdquo;. Try a plainer word, or clear the search.</p>}
       </div>
-      {categories.length > 1 && (
-        <div role="group" aria-label="Filter by category" className={styles.row} style={{ flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-          {['all', ...categories].map(c => (
-            <button key={c} type="button" onClick={() => setCategory(c)} aria-pressed={category === c}
-              className={`${styles.btn} ${category === c ? styles.btnPri : ''}`} style={{ minHeight: 34, padding: '4px 12px' }}>
-              {c === 'all' ? `All (${recipes.length})` : `${categoryLabel({ category: c, categoryLabel: recipes.find(r => r.category === c)?.categoryLabel })} (${recipes.filter(r => r.category === c).length})`}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(min(330px,100%),1fr))' }}>
-        {shown.map(r => { const here = running?.[r.id] ?? []; const isHere = here.length > 0 || !!r.installedAt; return (
-          <div key={r.id} className={styles.card} style={{ display: 'flex', flexDirection: 'column', borderColor: isHere ? alpha('var(--good)', 40) : undefined }}>
-            <div className={styles.row} style={{ marginBottom: 8, flexWrap: 'wrap' }}>
-              <h2 className="font-display" style={{ margin: 0, fontSize: 20, fontWeight: 600, lineHeight: 1.15, color: 'var(--text-bright)' }}>{r.name}</h2>
-              <span className={styles.tag}>{categoryLabel(r)}</span>
-              <span style={{ marginLeft: 'auto' }}>
-                <Pill tone={isHere ? 'good' : undefined}>{here.length ? 'running' : r.installedAt ? 'configured' : detectState === 'loading' ? 'looking…' : 'not found'}</Pill>
-              </span>
-            </div>
-            <p style={{ margin: '0 0 14px', fontSize: 14, lineHeight: 1.6, color: 'var(--text-muted)' }}>{r.summary}</p>
-
-            <div style={{ marginBottom: 14 }}>
-              <Tiles label={`${r.name} size`} items={[
-                { label: 'cores', value: r.defaults.cores },
-                /* recommended size; the wizard warns below the minimum */
-                { label: 'MB RAM', value: r.defaults.memoryMb },
-                { label: 'GB disk', value: r.defaults.diskGb },
-                { label: 'port', value: r.port },
-              ]} />
-              {(r.needsDocker || r.vm) && <div style={{ marginTop: 8, display: 'flex', gap: 6 }}>{r.needsDocker && <Pill tone="violet">docker</Pill>}{r.vm && <Pill tone="violet">virtual machine</Pill>}</div>}
-            </div>
-
-            {r.notes.length > 0 && (
-              <ul style={{ margin: '0 0 14px', padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {r.notes.map((n, i) => (
-                  <li key={i} style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--text-dim)' }}>· {n}</li>
-                ))}
-              </ul>
-            )}
-            {r.firstLogin && (
-              <p className={styles.callout}
-                style={{ margin: '0 0 14px', borderStyle: 'solid', background: alpha('var(--warn)', 10), color: 'var(--warn-2)', borderColor: alpha('var(--warn)', 35) }}>
-                First login — {r.firstLogin}
-              </p>
-            )}
-
-            {here.length > 0 && (
-              <ul style={{ margin: '0 0 12px', padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6 }} aria-label={`Where ${r.name} runs`}>
-                {here.map(x => (
-                  <li key={`${x.target}|${x.publicUrl}`} className={styles.row} style={{ gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 13, color: 'var(--text-soft)', overflowWrap: 'anywhere', flex: 1, minWidth: 0 }}>
-                      Running on {where(x)}{x.service && x.service !== r.name ? ` · ${x.service}` : ''}{x.version ? ` · ${x.version}` : ''}
-                    </span>
-                    {(x.publicUrl ?? x.url ?? (x.target ? `http://${x.target}` : null)) && (
-                      <a className={styles.btn} href={x.publicUrl ?? x.url ?? `http://${x.target}`} target="_blank" rel="noreferrer" style={{ minHeight: 32, padding: '4px 10px', textDecoration: 'none' }}>Open</a>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className={styles.row} style={{ marginTop: 'auto' }}>
-              <button onClick={() => install(r)} disabled={!canInstall || job?.status === 'running'}
-                className={`${styles.btn} ${isHere ? '' : styles.btnPri}`}
-                style={isHere ? { color: ACCENT, borderColor: ACCENT } : undefined}>
-                {isHere ? 'Install another…' : 'Install…'}
-              </button>
-              {r.installedAt && (
-                <span className="font-mono truncate" style={{ fontSize: 11, color: 'var(--text-dim)' }}>{r.installedAt}</span>
-              )}
-              {!canInstall && (
-                <span style={{ fontSize: 13, color: 'var(--warn)' }}>needs a node login</span>
-              )}
-            </div>
-          </div>
-        ) })}
-      </div>
+      <RecipeBrowser recipes={recipes} running={running} detectState={detectState} filter={category} onFilter={setCategory}
+        shown={shown} categoryLabel={categoryLabel} where={where} canInstall={canInstall} installing={job?.status === 'running'} onInstall={install} />
     </Page>
   )
 }
