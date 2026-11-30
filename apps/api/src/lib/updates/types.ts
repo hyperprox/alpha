@@ -147,6 +147,7 @@ export type UpdatesAppNote = {
   version: string; url?: string; text: string
   /** A line of the notes talks about a breaking change, a migration or a deprecation. */
   breaking?: boolean
+  /** Those lines, for the highlight. */
   breakingLines?: string[]
 }
 
@@ -165,7 +166,9 @@ export type UpdatesApp = {
   isSecurity:     boolean
   securityNote?:  string            // the line or advisory that made it a security update
   notes:          UpdatesAppNote[]  // release notes between installed and latest, newest first, trimmed
+  /** The page with the full release notes. */
   notesUrl?:      string
+  /** An update is waiting but no release notes could be read for it: the dialog says "No changelog available" with the link. */
   notesMissing?:  boolean
   issues:         UpdatesAppIssue[]
   rollback:       string            // how to undo an update, in words
