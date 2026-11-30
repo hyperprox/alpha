@@ -27,6 +27,7 @@ import { hasRole } from '../lib/roles'
 import { onLock } from '../lib/vault/state'
 import { trackSocket } from '../lib/session-sockets'
 import { requireConfirm } from '../lib/confirm'
+import { editorView, editPolicy, checkOp, precheck, PolicyEditError } from '../lib/updates/policy-edit'
 import { policyStatus, unmatchedSections, sectionKeyFor, type PolicyLoad } from '../lib/updates/policy'
 import { type UpdatesExecutor } from '../lib/updates/executor'
 import { annotatePlanSafety } from '../lib/updates/ceph-checks'
@@ -64,6 +65,8 @@ export interface UpdatesRouteDeps {
   remoteExec?: (clusterId: string) => UpdatesExecutor
   /** The policy file; its top level is home's, `clusters:` holds the remotes'. */
   loadPolicy?: () => PolicyLoad
+  /** Where the Policy editor reads and writes (tests); default the policy file's path. */
+  policyFile?: string
   /** Where the daily check keeps its result. Default data/updates-check.json. */
   checkState?: CheckStateStore
   /** The daily check's pauses between machines. */
@@ -188,6 +191,42 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     const treeFor = (s: ClusterUpdates, inv: Parameters<UpdatesRuntime['treeFor']>[1], guards?: GuardContext) => rt.treeFor(s, inv, guards)
 
     fastify.addHook('preHandler', adminOnly)
+
+    // --- The Policy editor: admin only, home only, every change confirmed on the page and audited. Never an API token. ---
+    const editorRefusal = (reply: FastifyReply, e: unknown) => {
+      if (!(e instanceof PolicyEditError)) return sendError(reply, e)
+      if (e.code === 'stale') return sendRefusal(reply, 409, 'policy_changed', e.message)
+      if (e.code === 'typed') return sendRefusal(reply, 400, 'typed_required', e.message)
+      if (e.code === 'unreadable') return sendRefusal(reply, 409, 'policy_unreadable', e.message)
+      return sendRefusal(reply, 400, 'invalid_request', e.message)
+    }
+    fastify.get('/policy/editor', async (req, reply) => {
+      if (isTokenSession(req)) return sendRefusal(reply, 403, 'token_refused', 'An API token cannot open the policy editor. Sign in to edit the policy.')
+      if (svc().remote) return sendRefusal(reply, 400, 'not_available', "A remote cluster's policy is edited in config/updates.yaml.")
+      try { return editorView(deps.policyFile) } catch (e) { return editorRefusal(reply, e) }
+    })
+    fastify.put<{ Body: { op?: unknown; etag?: unknown; typed?: unknown } }>('/policy/editor', async (req, reply) => {
+      const s = svc()
+      if (isTokenSession(req)) return sendRefusal(reply, 403, 'token_refused', 'An API token cannot change the updates policy. Sign in to edit it.')
+      if (s.remote) return sendRefusal(reply, 400, 'not_available', "A remote cluster's policy is edited in config/updates.yaml.")
+      const { etag, typed } = req.body ?? {}
+      if (typeof etag !== 'string' || !etag) return sendRefusal(reply, 400, 'invalid_request', 'etag is what the editor was showing')
+      if (typed !== undefined && typeof typed !== 'string') return sendRefusal(reply, 400, 'invalid_request', 'typed is text')
+      let op
+      try {
+        op = checkOp(req.body?.op)
+        // Stale file and the typed confirmation are checked before the in-page confirmation is spent.
+        precheck({ op, etag, typed, file: deps.policyFile })
+      } catch (e) { return editorRefusal(reply, e) }
+      if (!(await confirmed(req, reply))) return reply
+      try {
+        const r = await editPolicy({
+          op, etag, typed, file: deps.policyFile, by: req.session?.email ?? 'an admin',
+          audit: async i => { await s.store.audit('updates.policy.edit', s.ref.id, { ...i, ...auditBy(actorOf(req)) }) },
+        })
+        return r.view
+      } catch (e) { return editorRefusal(reply, e) }
+    })
 
     fastify.get('/policy', async () => {
       const s = svc()
