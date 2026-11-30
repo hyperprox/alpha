@@ -30,7 +30,7 @@ import { readInventory, findSelfGuest, selfVmidOf, type InventoryResult } from '
 import { buildPlan, detailKey, DETAIL, orderNodes } from './planner'
 import { guestPolicyRefusal, nodePolicyRefusal, immovableReason, inPlaceAllowed, newestKernel, nodeRebootNeeded, parseQuorumTool, QUORUM_VOTES_COMMAND, rebootQuorumGate, SELF_GUEST_WORDS, type HaRule, type QuorumVotes } from './reboots'
 import {
-  preflight, quorumGate, cephGate, cephGateRetrying, haGate, holdsPinGate, freeSpaceGate, streamGate, judgeCeph, judgeCephSettled,
+  preflight, quorumGate, cephGate, cephGateRetrying, haGate, haGateRetrying, holdsPinGate, freeSpaceGate, streamGate, judgeCeph, judgeCephSettled,
   unknownPolicyNodes, quorumHaGates, type GateResult,
 } from './gates'
 import {
@@ -78,6 +78,8 @@ export interface RunnerTiming {
   /** A Ceph gate that fails only on transient warnings re-checks this often, for this long, before it pauses. */
   transientPollMs?: number
   transientWaitMs?: number
+  /** Maintenance this run set on a node is given this long to end before the HA gate pauses the run. */
+  haMaintenanceWaitMs?: number
   guestBootMs:     number
   handoffPollMs:   number
   handoffMaxMs:    number
@@ -208,6 +210,8 @@ export class UpdatesRunner {
   private runStartedAt = new Map<string, number>()
   /** Whether the cluster has Ceph, asked once per job (see executor.cephPresent). */
   private cephKnown = new Map<string, boolean>()
+  /** Nodes this run put into HA maintenance (so the HA gate can wait for them to leave it, and only them). */
+  private ownMaintenance = new Set<string>()
   /** Nodes whose reboot a run deferred. Seeded from the last finished job at start-up. */
   readonly rebootPending = new Set<string>()
   /** Jobs this process is driving now (an automatic reboot run found after a restart is not, until it is continued). */
@@ -1873,6 +1877,7 @@ export class UpdatesRunner {
   private async setFlags(peer: string, node: string, ceph: boolean, log: LineSink, maintenance = true): Promise<void> {
     if (ceph) await this.mustExec(peer, CEPH_NOOUT_SET, log)
     if (!maintenance) return
+    this.ownMaintenance.add(node)
     try { await this.mustExec(peer, haMaintenance(node, true), log) }
     catch (e: any) {
       if (!ceph) throw e
@@ -2257,7 +2262,7 @@ export class UpdatesRunner {
   /** Quorum, Ceph and HA: what must hold before anything that can take a machine down. */
   private async clusterGates(jobId: string, policy: Policy): Promise<GateResult> {
     if (this.remote) return this.combine([...await quorumHaGates(this.exec, true), this.cephGateFor(jobId, policy)].map(g => Promise.resolve(g)))
-    return this.combine([quorumGate(this.exec), this.cephGateFor(jobId, policy), haGate(this.exec)])
+    return this.combine([quorumGate(this.exec), this.cephGateFor(jobId, policy), haGateRetrying(this.exec, () => [...this.ownMaintenance], { now: () => this.exec.now(), sleep: ms => this.exec.sleep(ms), log: l => this.log(l), everyMs: this.timing.transientPollMs ?? 30_000, maxMs: this.timing.haMaintenanceWaitMs ?? 10 * 60_000 })])
   }
 
   /** The cluster gates, waited for up to cephSettleMs (never skipped): the last answer when they never pass. */
