@@ -17,6 +17,7 @@ Start with the [README](../README.md) for the pitch and the one-line install.
 - [Updates](features/updates.md) (more in [Updates, in depth](updates.md))
 - [AI assistant](features/ai-assistant.md)
 - [Websites](features/websites.md)
+- [Single sign-on](features/sso.md) (OIDC and LDAP)
 - [Settings](features/settings.md)
 - [Catalogue](catalogue.md) (and the [install wizard](catalogue-wizard.md))
 

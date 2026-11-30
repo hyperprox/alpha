@@ -7,6 +7,7 @@
 - **Secrets**: names of everything in the vault. Owners and admins can reveal a value, send it as an
   expiring one-view link (a Bitwarden Send), or generate and store a new password.
 - **API tokens** for scripts: see [Security model](../security-model.md#security-model).
+- **Single sign-on**: let people sign in with your identity provider (OIDC) or directory (LDAP) and map groups to roles. It never unlocks the vault. See [Single sign-on](sso.md).
 - **Notifications**: channels for lock alerts, update runs, updates waiting to be applied, certificate changes, Prometheus alerts and Home Assistant security actions, with severity
   filters, quiet hours and a test button. See [docs/notifications.md](../notifications.md).
 - **Naming & addresses**: see below.

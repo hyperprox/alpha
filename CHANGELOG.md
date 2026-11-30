@@ -21,6 +21,16 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — Single sign-on
+
+### New
+- **Sign in with your own provider.** Settings → Single sign-on lets people sign in with Authentik, Authelia, Pocket ID, Keycloak, Google and other OpenID Connect providers, or with a directory such as LLDAP, Active Directory or OpenLDAP.
+- **Groups decide what people can do.** You say which group is a viewer, an operator or an admin. Someone in none of them is refused, and nobody can become the owner this way.
+- **It never opens the vault.** Single sign-on cannot unlock HyperProx, reveal a secret, open Users or API tokens, change the sign-in settings or save into the vault. Your vault sign-in always works, even if the provider is down.
+- **New plug-ins for LLDAP, Authelia and Authentik** show your users and groups, recent sign-ins and failures (and Authentik's apps and outposts), with a fix button on every problem and **Use as HyperProx's sign-in**.
+- **New Catalogue installs for LLDAP, Authelia and Authentik.** Authentik needs more memory (2 GB at least, 4 GB recommended).
+    - Technical: `lib/sso` (openid-client with PKCE, state, nonce and a signature check; ldapts with LDAPS or StartTLS), sessions with an `sso:` id that are never vault sessions (`lib/auth.ts`, `lib/gate.ts`), settings in the vault item `auth/sso`, `PUT /api/sso/settings` owner-only with the master password.
+
 ## 2026-11-30 — Change your mind about a download
 
 ### New
