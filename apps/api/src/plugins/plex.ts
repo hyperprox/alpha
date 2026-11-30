@@ -1,5 +1,5 @@
 // =============================================================================
-//  Plug-in — Plex activity
+//  Plug-in — Plex
 //
 //  Plex itself is the source: now streaming from /status/sessions, plays from
 //  its own history, libraries from /library/sections (lib/plex-direct.ts).
@@ -399,7 +399,7 @@ async function plexVisual(ctx: PluginContext): Promise<PlexVisual> {
 export const plexPlugin: Plugin = {
   manifest: {
     id:   'plex',
-    name: 'Plex activity',
+    name: 'Plex',
     about: 'Shows who is watching right now, what is transcoding and what nobody watches,, with a tool to clear out what is never played.',
     description: 'Who is watching right now, what they are watching, what is transcoding, and what nobody watches.',
     kind: 'tile',

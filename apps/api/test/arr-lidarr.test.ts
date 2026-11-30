@@ -651,7 +651,7 @@ test('tile: Lidarr is read on v1, counted in the queue, and named in the tile ro
   assert.equal(tile.headline, '1 artist · 1 downloading now · 1 stuck', 'the tile counts artists, not rows, and says what it counts')
   assert.equal(tile.tone, 'bad', 'a blocked import in Lidarr needs a person, like in Sonarr')
   assert.ok(tile.rows.some(r => r.label === 'Needs you' && /1 item/.test(r.value)))
-  assert.ok(tile.rows.some(r => r.label === 'Counted as' && /^shows, films and artists, not episodes/.test(r.value)))
+  assert.ok(!tile.rows.some(r => r.label === 'Counted as'), 'the unit sentence is explanation, not a row')
   assert.ok(ctx.asked.filter(a => a.startsWith('lidarr:')).every(a => a.startsWith('lidarr:/api/v1/')), 'Lidarr is only ever asked on v1')
   assert.ok(ctx.asked.some(a => a.startsWith('lidarr:/api/v1/queue?') && a.includes('includeArtist=true') && a.includes('includeAlbum=true')))
 })

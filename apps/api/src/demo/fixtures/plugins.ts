@@ -16,7 +16,7 @@ const PLUGINS = [
     description: 'What has stopped responding, what is out of battery, and what is waiting to update.',
     auth: { kind: 'header', header: 'Authorization', fromSetting: 'token', prefix: 'Bearer ' },
     settings: [s('url', 'Home Assistant URL', 'url', true, 'http://10.0.2.11:8123'), s('token', 'Long-lived token', 'secret', true), s('battery_warn', 'Battery warning level (%)', 'text', false, '20')] },
-  { id: 'plex', name: 'Plex activity', icon: '🎬', kind: 'tile', baseUrlSetting: 'url', refreshSeconds: 60, description: 'Who is watching right now, what they are watching, and what is transcoding.',
+  { id: 'plex', name: 'Plex', icon: '🎬', kind: 'tile', baseUrlSetting: 'url', refreshSeconds: 60, description: 'Who is watching right now, what they are watching, and what is transcoding.',
     auth: { kind: 'query', param: 'apikey', fromSetting: 'apikey' }, settings: [s('url', 'Tautulli address', 'url', true, 'http://10.0.3.11:8181'), s('apikey', 'API key', 'secret', true)] },
   { id: 'arrstack', name: 'Arr Stack', icon: '📺', kind: 'device', baseUrlSetting: 'sonarr_url', refreshSeconds: 30,
     description: 'The whole pipeline — Sonarr, Radarr, Prowlarr and qBittorrent — as one view, with search across every indexer.',
