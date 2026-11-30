@@ -29,8 +29,9 @@ know or do before they install. Newest entry at the top.
 
 ### Fixed
 - Your nodes' SSH host keys are now verified by themselves after you create the owner account. On a fresh install they used to stay unverified until you pressed Verify automatically, and anything that needed a node login failed with "has no pinned host key".
+- If you say no to reading Proxmox's own metrics, the metrics exporter is no longer started to fail with errors in its log. It starts once it has a token.
 - The DNS question now says to skip it if you use a provider other than GoDaddy.
-    - Technical: `verifyHomeHostKeys` no longer returns early when no pin exists yet.
+    - Technical: `verifyHomeHostKeys` no longer returns early when no pin exists yet; `pve-exporter` is in compose profile `pve-metrics`, added to `COMPOSE_PROFILES` when `pve.yml` holds a token.
 
 ## 2026-11-30 — An Ollama plug-in
 
