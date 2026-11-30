@@ -409,10 +409,10 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
       const target = req.body?.target
       if (typeof target !== 'string' || !/^\d{1,9}$/.test(target)) return sendRefusal(reply, 400, 'invalid_request', 'target must be a guest id')
       const s = svc()
+      if (checker.running) return sendRefusal(reply, 409, 'check_busy', CHECK_BUSY)
       if (!(await s.store.getJob(req.params.id).catch(() => null))) return sendRefusal(reply, 404, 'not_found', `No job ${req.params.id}`)
       // Always confirmed on the page (never an API token): it restores a guest from a snapshot and drops what changed since.
       if (!(await confirmed(req, reply))) return reply
-      if (checker.running) return sendRefusal(reply, 409, 'check_busy', CHECK_BUSY)
       try {
         const job = await s.runner.rollbackGuest(req.params.id, target, req.session?.email)
         return reply.status(202).send({ job: jobView(job, await s.store.getSteps(job.id)) })
