@@ -124,6 +124,7 @@ export function cleanPolicy(v: any, prev: TierPolicy = DEFAULT_POLICY): TierPoli
     securityDomains: v.securityDomains !== undefined ? domains(v.securityDomains) : prev.securityDomains,
     normalRole:      role,
     notifySecurity:  v.notifySecurity === undefined ? prev.notifySecurity : v.notifySecurity === true,
+    ignored:         v.ignored !== undefined ? ids(v.ignored, 'Ignored devices').slice(0, 500) : prev.ignored ?? [],
   }
 }
 

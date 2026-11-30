@@ -222,9 +222,11 @@ export interface TierPolicy {
   normalRole:      'operator' | 'admin'
   /** Send `ha.security.action` to notification channels after a security action. */
   notifySecurity:  boolean
+  /** Entities the owner chose to leave out of "needs attention" (known to be offline, say). Never affects controls. */
+  ignored?:        string[]
 }
 
-export const DEFAULT_POLICY: TierPolicy = { protected: [], securityDomains: [], everyday: [], normalRole: 'operator', notifySecurity: true }
+export const DEFAULT_POLICY: TierPolicy = { protected: [], securityDomains: [], everyday: [], normalRole: 'operator', notifySecurity: true, ignored: [] }
 
 export const ENTITY_ID = /^[a-z_][a-z0-9_]{0,63}\.[a-z0-9_]{1,128}$/
 
