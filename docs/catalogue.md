@@ -834,6 +834,87 @@ Open WebUI gives you chat, documents and several people on top of your own model
 - Connects it to the Ollama HyperProx already knows, or offers to install one.
 - Gives its API key only the few paths the plug-in uses.
 
+### LLDAP
+
+*Sign-in* · `lldap`
+
+**A small LDAP directory for your people and groups, with a friendly web page.**
+
+LLDAP keeps users and groups in one light directory that other apps can sign in against. HyperProx installs it, connects its plug-in, and can use it as HyperProx’s own directory sign-in.
+
+- **Links:** [Website](https://github.com/lldap/lldap) · [Docs](https://github.com/lldap/lldap/blob/main/README.md) · [Source](https://github.com/lldap/lldap)
+- **Licence:** [GPL-3.0-only](https://github.com/lldap/lldap/blob/main/LICENSE)
+- **Requirements:** a fresh install gets 1 core · 256 MB RAM · 2 GB disk; the wizard warns below 1 core · 256 MB RAM · 2 GB disk.
+- **Plug-in:** `lldap` (Plug-ins → lldap)
+- **Updates:** A pinned image tag in /opt/app/docker-compose.yml; a new version is a changed tag, then docker compose pull and up -d.
+
+**What HyperProx sets up**
+
+- Makes an unprivileged container (1 core, 256 MB RAM, 2 GB disk) on the node you choose, numbered for you. It starts on boot.
+- Installs Docker in it and runs the app from /opt/app/docker-compose.yml.
+- Waits for the app to answer on port 17170 before it says the install is done.
+- Generates the admin password and the database passwords, shows the admin one once and keeps them all in the vault.
+- Fills in the lldap plug-in’s address for you.
+- Optionally makes a public name: a DNS record, a proxy host and a certificate, with the same helpers as the Websites wizard.
+- Runs the official image, pinned by tag, from /opt/app, with its data in SQLite.
+- Generates the administrator password, the signing secret and the key seed, and keeps them in the vault.
+- Connects the LLDAP plug-in, which can then use it as HyperProx’s sign-in once you press the button.
+- Turning that on never unlocks the vault: your vault account still works if the directory is down.
+
+### Authelia
+
+*Sign-in* · `authelia`
+
+**A small sign-in portal with two-step login and OpenID Connect, for the apps behind your proxy.**
+
+Authelia sits in front of your apps and asks people to sign in, with two-step checks and rules for who may open what. It needs a domain and HTTPS in front of it to be useful, which the Catalogue’s proxy option can provide.
+
+- **Links:** [Website](https://www.authelia.com) · [Docs](https://www.authelia.com/overview/prologue/introduction/) · [Source](https://github.com/authelia/authelia)
+- **Licence:** [Apache-2.0](https://github.com/authelia/authelia/blob/master/LICENSE)
+- **Requirements:** a fresh install gets 1 core · 256 MB RAM · 2 GB disk; the wizard warns below 1 core · 256 MB RAM · 2 GB disk.
+- **Plug-in:** `authelia` (Plug-ins → authelia)
+- **Updates:** A pinned image tag in /opt/app/docker-compose.yml; a new version is a changed tag, then docker compose pull and up -d.
+
+**What HyperProx sets up**
+
+- Makes an unprivileged container (1 core, 256 MB RAM, 2 GB disk) on the node you choose, numbered for you. It starts on boot.
+- Installs Docker in it.
+- Waits for the app to answer on port 9091 before it says the install is done.
+- Generates the admin password and the database passwords, shows the admin one once and keeps them all in the vault.
+- Fills in the authelia plug-in’s address for you.
+- Optionally makes a public name: a DNS record, a proxy host and a certificate, with the same helpers as the Websites wizard.
+- Runs the official image, pinned by tag, with its configuration in /opt/authelia/config.
+- Generates its secrets, an administrator with a generated password (hashed in the file, kept in the vault) and an OpenID Connect signing key.
+- Starts with access denied by default except the portal itself, and OpenID Connect ready for the HyperProx client.
+- Connects the Authelia plug-in, which can use it as HyperProx’s sign-in once you press the button; that never unlocks the vault.
+
+### Authentik
+
+*Sign-in* · `authentik`
+
+**A full identity provider: single sign-on over OpenID Connect, SAML and LDAP, with flows and policies.**
+
+Authentik is the heavy, complete option for single sign-on, with a server, a worker and a database. It needs at least 2 GB of memory, and 4 GB is comfortable.
+
+- **Links:** [Website](https://goauthentik.io) · [Docs](https://docs.goauthentik.io/) · [Source](https://github.com/goauthentik/authentik)
+- **Licence:** [MIT](https://github.com/goauthentik/authentik/blob/main/LICENSE)
+- **Requirements:** a fresh install gets 2 cores · 4 GB RAM · 10 GB disk; the wizard warns below 2 cores · 2 GB RAM · 10 GB disk. Needs 2 GB of memory at least (4 GB recommended).
+- **Plug-in:** `authentik` (Plug-ins → authentik)
+- **Updates:** Pinned image tags in /opt/app/docker-compose.yml; a new version is a changed tag, then docker compose pull and up -d.
+
+**What HyperProx sets up**
+
+- Makes an unprivileged container (2 cores, 4 GB RAM, 10 GB disk, 1024 MB swap) on the node you choose, numbered for you. It starts on boot.
+- Installs Docker in it and runs the app from /opt/app/docker-compose.yml.
+- Waits for the app to answer on port 9000 before it says the install is done.
+- Generates the admin password and the database passwords, shows the admin one once and keeps them all in the vault.
+- Fills in the authentik plug-in’s address for you.
+- Optionally makes a public name: a DNS record, a proxy host and a certificate, with the same helpers as the Websites wizard.
+- Runs the official server and worker with PostgreSQL, pinned by tag, from /opt/app.
+- Generates the secret key, the database password and the first administrator’s password and API token, and keeps them in the vault.
+- Connects the Authentik plug-in, which can create HyperProx’s client and use it as sign-in once you press the button.
+- Turning that on never unlocks the vault: your vault account still works if Authentik is down.
+
 <!-- catalogue-apps:end -->
 
 ## Home Assistant, Immich and Open WebUI
