@@ -8,6 +8,7 @@
 //  it stays open while you move between pages; the provider and model settings are still on AI.
 // =============================================================================
 
+import { CopyButton } from '@/components/visual/CopyButton'
 import { useEffect, useState, useRef } from 'react'
 import { wsBase } from '@/lib/ws'
 import { alpha } from '@/lib/theme'
@@ -284,8 +285,10 @@ function ExecutionView({ job, onDone }: { job: JobProgress; onDone: () => void }
                   {/* Manual install commands */}
                   {step.commands && step.commands.length > 0 && (
                     <div style={{ marginTop: 6 }}>
-                      <div style={{ fontSize: 13, color: 'var(--warn-2)', marginBottom: 4 }}>
-                        <GearIcon size={13} /> Run these commands in CT {job.lxcVmid ?? '?'} console:
+                      <div style={{ fontSize: 13, color: 'var(--warn-2)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span><GearIcon size={13} /> These commands finish this step by hand, inside the container:</span>
+                        <CopyButton text={step.commands.filter(c => !c.startsWith('#')).join('\n')} label="Copy commands" />
+                        <a href="/terminal" style={{ color: 'var(--accent)', fontSize: 12 }}>Open the terminal</a>
                       </div>
                       <div style={{ background: 'var(--ground-deep)', border: '1px solid var(--border-strong)', borderRadius: 6, padding: '8px 10px', overflow: 'auto', maxHeight: 160 }}>
                         {step.commands.map((cmd, ci) => (
