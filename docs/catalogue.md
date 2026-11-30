@@ -3,7 +3,7 @@
 Installs a service you do not run yet into a new unprivileged container, checks that it answers, and
 connects it to HyperProx: Nginx Proxy Manager, HAProxy, Ollama, Tautulli, Nextcloud, Jellyfin, Vaultwarden,
 Gitea, Uptime Kuma, Homepage, Grafana, Proxmox Backup Server, the Arr Stack, Unmanic, Tdarr, Plex, the 3proxy
-forward proxy, K3s, a package cache for Updates ([see its plug-in page](plugins/package-cache.md)), Home Assistant, Immich and Open WebUI (below), and three proxies: NGINX, Caddy and Envoy (see [NGINX, Caddy and Envoy](features/settings.md#nginx-caddy-and-envoy)). Websites are not listed here: they have their own section,
+forward proxy, K3s, a package cache for Updates ([see its plug-in page](plugins/package-cache.md)), Home Assistant, Immich and Open WebUI (below), and three proxies: NGINX, Caddy and Envoy (see [NGINX, Caddy and Envoy](plugins/nginx-caddy-envoy.md)). Websites are not listed here: they have their own section,
 [Websites](features/websites.md#websites), and a banner on the Catalogue page links to it.
 
 **Layout.** The list is compact rows grouped under their category: name, state, one line about it, what a fresh install is given (cores, memory, disk, port) and the Install button. Filter chips above it (All, Installed and each category) work with the search. Press a row for the full description, notes, first login and where it already runs.

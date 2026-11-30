@@ -1,60 +1,58 @@
 # Settings
 
-- **Setup checklist**: the installer's questions, whether each is done on every node, and a button to
-  do it now.
-- **Credentials** for Proxmox, your first Nginx Proxy Manager, GoDaddy and Cloudflare, each with a **Test** button
-  (other proxies are added on the Proxy page).
-- **Secrets**: names of everything in the vault. Owners and admins can reveal a value, send it as an
-  expiring one-view link (a Bitwarden Send), or generate and store a new password.
+Settings is for owners and admins. The page has two parts: **Connections**, the logins HyperProx uses, and
+**Settings areas**, one tile for each other settings page. A small **About** panel at the foot shows the version,
+the commit and how long the vault stays unlocked when nobody is signed in.
+
+## Connections
+
+Five tabs. Each provider has its fields (a tick beside a field means a value is saved; a secret is never shown),
+a **Save** button that sends only what you typed, and a **Test** button (the HyperProx tab has none).
+
+| Tab | Providers |
+|---|---|
+| Proxmox | Proxmox VE |
+| Proxy | Your first Nginx Proxy Manager. More proxies of any kind are added on the Proxy page. |
+| DNS | GoDaddy, Cloudflare |
+| Remote access | Tailscale, NetBird, MikroTik WireGuard (a separate, limited RouterOS login for peers only) |
+| System | HyperProx's own address |
+
+Only Proxmox and the proxy manager are needed for HyperProx to work. The header counts them separately from the
+optional connections, so an unused provider never makes setup look unfinished. Saving or testing a connection
+sends a stored secret somewhere, so HyperProx shows what will happen and asks you to confirm first.
+
+## Settings areas
+
+- **Setup checklist**: the installer's questions, whether each is done on every node, and a button to do it now.
+  **Check now** reads the nodes again.
+- **Users**: who can sign in and with which role. Invite someone with a one-time link; an admin confirms them after
+  comparing a key fingerprint. Inviting or confirming an operator or admin, and changing a role, is the owner's, and
+  every change asks for the master password.
+- **Single sign-on**: let people sign in with your identity provider (OIDC) or directory (LDAP) and map groups to
+  roles. It never unlocks the vault. See [Single sign-on](sso.md).
+- **Secrets**: the names of everything in the vault, never the values. **Add a secret** stores a key you already
+  have; **Generate password** makes a random one and stores it without showing it. Reveal, Send (an expiring,
+  limited-view link) and Delete need the master password again; Delete moves the item to the vault's trash. Items
+  HyperProx keeps for itself are listed as system and cannot be changed here.
 - **API tokens** for scripts: see [Security model](../security-model.md#security-model).
-- **Single sign-on**: let people sign in with your identity provider (OIDC) or directory (LDAP) and map groups to roles. It never unlocks the vault. See [Single sign-on](sso.md).
-- **Notifications**: channels for lock alerts, update runs, updates waiting to be applied, certificate changes, Prometheus alerts and Home Assistant security actions, with severity
-  filters, quiet hours and a test button. See [docs/notifications.md](../notifications.md).
-- **Naming & addresses**: see below.
+- **Notifications**: channels for lock alerts, update runs, updates waiting to be applied, certificate changes,
+  Prometheus alerts and Home Assistant security actions, with severity filters, quiet hours and a test button. The
+  page also saves the address you open HyperProx at, so messages carry a one-tap link. See
+  [Notifications](../notifications.md).
+- **Load balancing & quiet windows**: what a balancing plan evens out and when guests may be moved. See
+  [Load balancing](load-balancing.md).
+- **Naming & addresses**: see below. Once it is saved it is the only ID and address rule in use.
+- **Container ID rule**: the older ID pattern in the Catalogue's settings. It is used only until Naming & addresses
+  is saved, and its tile disappears after that.
+- **Audit log**: the last 200 recorded actions (when, who, what, on what, and how it went), filterable by person or
+  API token name. Read-only, for owners and admins. It never shows a password, token or key.
+- **HyperProx updates**: this version, the update channel and installing a newer HyperProx (the Updates page).
 
-## NGINX, Caddy and Envoy
+## How long the vault stays unlocked
 
-Three proxies in the Catalogue (Reverse proxy), each with its own plug-in page.
-
-| | Installs | Its admin or status interface | On the Proxy page |
-|---|---|---|---|
-| NGINX | 1.31.8 mainline from nginx.org's Debian repository | status page on the container's own 127.0.0.1:8081 | yes, as a managed NGINX |
-| Caddy | 2.11.7 from Caddy's Debian repository, run with `--resume` | admin API on the container's own 127.0.0.1:2019 | yes, as a managed Caddy |
-| Envoy | 1.40.2, the release binary checked against the checksum Envoy publishes | admin on the container's own 127.0.0.1:9901 | no: its routes stay in its own files |
-
-Each goes into a new Debian 13 container, without Docker. A repository key is trusted only when its
-fingerprint is the one HyperProx expects, and a download only when its checksum matches. None of the admin
-interfaces can be reached from your network: HyperProx reaches them through the container, the same way it
-runs every command in a guest, so a guest tagged `hyperprox-ignore` or on Remote access's "never look inside"
-list is left alone. When the install answers, an NGINX or Caddy is added to the Proxy page by itself, so you
-can publish apps through it straight away. HyperProx's hosts on NGINX live in
-`/etc/nginx/conf.d/hyperprox-hosts.conf`; every change is checked with `nginx -t` first, and a change NGINX
-refuses is put back as it was.
-
-**The plug-ins connect by themselves.** A proxy the Catalogue installed (or one the Catalogue sees running, or a
-container whose notes say the Catalogue made it) is connected after one read-only look inside. **Stop watching**
-is remembered. Nothing is typed in: there is no address or login to give.
-
-What each page shows, drawn as a route map (the names on the left, a wire through the proxy, every target with
-a dot that says whether the container can reach it), gauges and bars:
-
-- **NGINX**: connections and requests from its status page, every site and upstream, the `nginx -t` result,
-  every certificate the configuration names with its remaining life, and the requests of the last five minutes
-  by status (the error rate is the 5xx share).
-- **Caddy**: its routes and where they forward, each upstream's requests and failures, every certificate it
-  holds, and the names still waiting for one.
-- **Envoy**: its clusters with every host's health, its listeners, and its requests and 5xx since it started.
-
-Every problem shown has its fix when one exists: **Start** a stopped proxy, **Turn on the status page**,
-**Test the configuration**, **Renew certificates** (NGINX with certbot), **Retry certificates** (Caddy),
-**Undrain** a drained Envoy. Other actions sit beside them: **Reload** (NGINX checks its configuration first;
-Caddy reloads through its API; Envoy picks its listener and cluster files up again, and says so when it
-refuses one), **Drain** an Envoy (its health check answers failed, so a load balancer in front stops sending
-it traffic) and, for an Envoy whose configuration is all in its startup file, **Restart** after a check.
-Actions are for admins signed in to HyperProx (never an API token); each shows what it does and asks first, runs
-only if a reading taken at that moment still offers it, and is recorded in the audit log. Anyone signed in can read
-the pages; reading a proxy again on demand, and the list of proxies found but not connected, are for admins.
-Envoy runs as its own user with only the right to bind its ports, and a read-only view of the system.
+HyperProx locks itself after a stretch with no request from any signed-in session. The About panel shows the length
+and where it came from. The owner changes it there, from 5 to 240 minutes; until a value is saved the install's
+`VAULT_IDLE_LOCK_MINUTES` setting (default 30) applies. A change takes effect from the next activity.
 
 ## Naming & addresses
 

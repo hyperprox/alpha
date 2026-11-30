@@ -38,7 +38,7 @@ Bitwarden-compatible, zero-knowledge vault. Every install runs its own, stock an
   proxy logins, and so on) are read from the vault into process memory, and a fresh random session-signing
   key is generated. Neither is ever written to disk. Nothing in the database, `.env` or a backup can mint a
   session or be decrypted into a credential.
-- **Auto-lock.** After `VAULT_IDLE_LOCK_MINUTES` (default 30) with no request from any signed-in session,
+- **Auto-lock.** After 30 minutes by default (the owner changes it in Settings, About, from 5 to 240; `VAULT_IDLE_LOCK_MINUTES` is the fallback until one is saved) with no request from any signed-in session,
   HyperProx wipes the cache and the key and voids every session. The keyholder keeps this timer, so it
   holds even if the API is down. `hyperprox lock` and **Lock now** do the same on demand.
 - **Lock alert.** When HyperProx locks by itself (idle, keyholder stopped, reboot while unlocked) it posts

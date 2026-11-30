@@ -7,8 +7,8 @@ not protected, are in [docs/security.md](security.md).
   `127.0.0.1:8222` over TLS. The API does not start without it. Public sign-ups are off.
 - **One login.** You sign in with your vault account: email, master password and two-factor code.
 - **Locked by default.** After a reboot nothing is decrypted and every route except health and sign-in
-  answers `423`. Signing in unlocks it. It locks again after `VAULT_IDLE_LOCK_MINUTES` (default 30)
-  with no activity, or at once with **Lock now** or `hyperprox lock`.
+  answers `423`. Signing in unlocks it. It locks again after 30 minutes with no activity (the owner changes this in Settings, About; an install can also set
+  `VAULT_IDLE_LOCK_MINUTES`), or at once with **Lock now** or `hyperprox lock`.
 - **Secrets in memory only.** Credentials are read from the vault into memory on unlock and never
   written to disk. A small `hyperprox-keyholder` service holds the unlocked state so `deploy.sh` does
   not lock you out; restarting the keyholder, or rebooting, locks.
