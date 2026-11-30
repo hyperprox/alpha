@@ -360,6 +360,16 @@ export default function PluginsPage() {
 
   useEffect(() => { load() }, [load])
 
+  // `/plugins?settings=<id>` (from a "add its address in settings" message) opens that plug-in's dialog once the list is in.
+  const deepLinked = useRef(false)
+  useEffect(() => {
+    if (deepLinked.current || !plugins.length) return
+    deepLinked.current = true
+    const id = new URLSearchParams(window.location.search).get('settings')
+    const p = id ? plugins.find(x => x.id === id) : null
+    if (p) setEditing(p)
+  }, [plugins])
+
   // Re-read quietly once a minute while the tab is showing, and keep the "read … ago" words moving.
   const pluginsRef = useRef<PluginCard[]>([])
   pluginsRef.current = plugins
@@ -418,6 +428,21 @@ export default function PluginsPage() {
     } else {
       readOne(f.pluginId)
     }
+  }
+
+  // The one button that gets a plug-in set up (or into its settings): shared by the full cards and the compact rows.
+  const setupAction = (p: PluginCard, autoWord: ReturnType<typeof autoConnectWord>) => {
+    if (autoWord?.pick) return <a href="#auto-connect" className={`${styles.btn} ${styles.btnPri}`} style={{ textDecoration: 'none' }}>Pick one</a>
+    if (autoWord) return null
+    if (p.settings.length === 0) {
+      if (p.configured && p.hasDetail) return null
+      return (
+        <Link href={`/plugins/${p.id}`} className={`${styles.btn} ${styles.btnPri}`} style={{ textDecoration: 'none' }}>
+          {p.configured ? 'Open' : 'Add one'}
+        </Link>
+      )
+    }
+    return <button onClick={() => setEditing(p)} className={`${styles.btn} ${styles.btnPri}`}>{p.configured ? 'Settings' : 'Set up'}</button>
   }
 
   const configuredCount = plugins.filter(p => p.configured).length
@@ -530,7 +555,7 @@ export default function PluginsPage() {
         )}
 
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))' }}>
-          {plugins.map(p => {
+          {plugins.filter(p => p.configured).map(p => {
             const d    = data[p.id]
             const tone = !p.configured ? 'idle' : d && !d.ok ? (isNotConfigured(d.error, d.code) ? 'idle' : 'bad') : d ? (d.tone ?? 'good') : 'idle'
             const autoWord = !p.configured ? autoConnectWord(p.id, auto) : null
@@ -586,26 +611,41 @@ export default function PluginsPage() {
                         Refresh
                       </button>
                     )}
-                    {autoWord?.pick ? (
-                      <a href="#auto-connect" className={`${styles.btn} ${styles.btnPri}`} style={{ textDecoration: 'none' }}>Pick one</a>
-                    ) : !autoWord && p.settings.length === 0 ? (
-                      !(p.configured && p.hasDetail) && (
-                        <Link href={`/plugins/${p.id}`} className={`${styles.btn} ${styles.btnPri}`} style={{ textDecoration: 'none' }}>
-                          {p.configured ? 'Open' : 'Add one'}
-                        </Link>
-                      )
-                    ) : !autoWord && (
-                      <button onClick={() => setEditing(p)}
-                        className={`${styles.btn} ${styles.btnPri}`}>
-                        {p.configured ? 'Settings' : 'Set up'}
-                      </button>
-                    )}
+                    {setupAction(p, autoWord)}
                   </div>
                 </div>
               </article>
             )
           })}
         </div>
+
+        {/* Plug-ins not set up are one compact row each, so a page of empty cards does not bury the ones that work. */}
+        {plugins.some(p => !p.configured) && (
+          <details className={styles.card} style={{ padding: 0 }} open={plugins.every(p => !p.configured)}>
+            <summary className="cursor-pointer px-5 py-4 font-display text-[18px] font-semibold" style={{ color: 'var(--text-bright)' }}>
+              Available to set up ({plugins.filter(p => !p.configured).length})
+              <span className="ml-3 font-sans text-[13px] font-normal" style={{ color: 'var(--text-muted)' }}>nothing here is wrong; connect what you use</span>
+            </summary>
+            <div className="grid gap-2 border-t p-3" style={{ borderColor: BORDER, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))' }}>
+              {plugins.filter(p => !p.configured).map(p => {
+                const autoWord = autoConnectWord(p.id, auto)
+                return (
+                  <div key={p.id} className="flex items-center gap-3 rounded border px-3 py-2.5" style={{ borderColor: 'var(--border-dim)', background: 'var(--ground-deep)' }}>
+                    <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded border text-base"
+                      style={{ borderColor: 'var(--border-strong)', background: 'var(--ground)' }}>{p.icon}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[15px] font-semibold" style={{ color: 'var(--text-bright)' }}>{p.name}</div>
+                      <div className="text-[12.5px] leading-snug" style={{ color: 'var(--text-dimmer)' }}>
+                        {autoWord ? autoWord.word : `needs ${p.needs || p.missing.join(' and ') || 'setting up'}`}
+                      </div>
+                    </div>
+                    {setupAction(p, autoWord)}
+                  </div>
+                )
+              })}
+            </div>
+          </details>
+        )}
 
         {/* ── Not built yet ──────────────────────────────────────────────── */}
         {ideas.length > 0 && (
