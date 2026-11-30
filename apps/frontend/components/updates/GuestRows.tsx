@@ -27,7 +27,7 @@ function GuestRow({ g, targets, disabled, onUpdate, onAppUpdated }: { g: Updates
         </span>
         <span className="font-mono text-xs" style={{ color: g.snapshotCapable ? 'var(--good)' : 'var(--text-dim)' }}
               title={g.snapshotCapable ? 'A snapshot is taken first' : 'No snapshot possible here: bind mounts or storage block it'}>
-          {g.snapshotCapable ? 'snap ✓' : 'snap –'}
+          {g.snapshotCapable ? 'snapshot first' : 'no snapshot'}
         </span>
         {g.haManaged && <Badge tone="muted" title="Managed by HA">HA</Badge>}
         <span className="flex flex-wrap gap-1">

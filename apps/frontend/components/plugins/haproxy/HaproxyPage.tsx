@@ -185,7 +185,7 @@ function LoadBalancer({ inst, algorithms, onRemoved }: { inst: Instance; algorit
     return r.ok
   }
 
-  const fix = (p: Problem, f: Problem['fixes'][number]) => {
+  const fix = async (p: Problem, f: Problem['fixes'][number]) => {
     if (f.id === 'add-server') { const b = data?.reading?.backends.find(x => x.name === p.backend); if (b) setManage(b); return }
     if (f.confirm && !(await askConfirm({ summary: f.confirm }))) return
     let server = p.server
