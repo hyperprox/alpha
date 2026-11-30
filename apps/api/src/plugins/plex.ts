@@ -427,6 +427,8 @@ export const plexPlugin: Plugin = {
         hint: 'Tautulli → Settings → Web Interface → API key.' },
       { key: 'notify_new', label: 'Tell me when something new is added', type: 'toggle', required: false, section: 'Notifications',
         hint: 'Off by default. Sends one message per batch to your notification channels that take "Plex: new in the library". If Tautulli already tells you, you will get these twice.' },
+      { key: 'preferred_folders',   label: 'Preferred folders for duplicate copies', type: 'text', required: false, section: 'Duplicate copies',
+        hint: 'Folder names or paths, comma-separated. When a film exists as several copies, the one in a preferred folder is suggested to keep. Nothing is removed unless you choose it.' },
       // Clear-out keep rules. Blank uses the default shown; "none" turns a rule off.
       { key: 'keep_before_year',    label: 'Keep anything released before', type: 'text', required: false, section: 'Clear-out keep rules',
         hint: 'A year. Default 2000.' },

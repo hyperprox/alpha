@@ -25,6 +25,7 @@ export type Via = 'sonarr' | 'radarr' | 'plex'
 export type Step =
   | { kind: 'arr-movie'; arrId: number; path: string | null }
   | { kind: 'arr-series'; arrId: number; path: string | null }
+  | { kind: 'arr-moviefile'; arrId: number; fileId: number; path: string; unmonitor: boolean }
   | { kind: 'arr-files'; seriesId: number; fileIds: number[]; episodeIds: number[]; unmonitor: boolean; season: number | null }
   | { kind: 'plex-item'; ratingKey: string; expect: PlexExpect }
   | { kind: 'plex-media'; ratingKey: string; mediaId: string; expect: PlexExpect }
@@ -146,6 +147,22 @@ async function runStep(it: PlanItem, d: EngineDeps): Promise<{ removed: boolean;
     await c.delete(`${base}?deleteFiles=true&${s.kind === 'arr-movie' ? 'addImportExclusion=true' : 'addImportListExclusion=true'}`, SLOW)
     const ok = await gone(() => c.get(base, SLOW), x => x.id === s.arrId)
     return { removed: ok, message: ok ? `Removed from ${svc} with its files, and excluded from import lists.` : `${svc} said yes but still lists it. Check ${svc}.` }
+  }
+  if (s.kind === 'arr-moviefile') {
+    // One file of a film Radarr owns: never the film, never Plex. It must still be the file the preview named.
+    const c = await d.radarr()
+    if (!c) return { removed: false, message: 'Radarr is not set up.' }
+    const base = `/api/v3/moviefile/${s.fileId}`
+    const before = await c.get(base, SLOW).catch(() => null)
+    if (!before || before.id !== s.fileId || before.movieId !== s.arrId || before.path !== s.path) return { removed: false, message: 'Radarr no longer has this file as previewed, so it was left alone.' }
+    // Unmonitor FIRST: a monitored film with its file gone is what makes Radarr download it straight back.
+    if (s.unmonitor) {
+      const movie = await c.get(`/api/v3/movie/${s.arrId}`, SLOW)
+      if (movie?.monitored) await c.put(`/api/v3/movie/${s.arrId}`, { ...movie, monitored: false }, SLOW)
+    }
+    await c.delete(base, SLOW)
+    const ok = await gone(() => c.get(base, SLOW), x => x.id === s.fileId)
+    return { removed: ok, message: ok ? 'That file was deleted in Radarr, and the film is unmonitored so it is not downloaded again.' : 'Radarr said yes but still has the file. Check Radarr.' }
   }
   if (s.kind === 'arr-files') {
     const c = await d.sonarr()
