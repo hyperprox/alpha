@@ -2113,7 +2113,7 @@ default:
   verify_ssl: false
 PVEYML
     if pct push "$CTID" "$_pveyml" /opt/hyperprox/config/pve-exporter/pve.yml --perms 0600 --user 101 --group 101; then
-      pct exec "$CTID" -- docker restart hyperprox-pve-exporter >/dev/null 2>&1 || true
+      pct exec "$CTID" -- bash -c 'cd /opt/hyperprox && { docker restart hyperprox-pve-exporter || docker compose --profile pve-metrics up -d --no-deps pve-exporter; }' >/dev/null 2>&1 || true
       ok "PVE exporter configured with its read-only token"
     else
       warn "Could not write the exporter's pve.yml; after setup, run in the container: hyperprox pve-exporter"

@@ -97,7 +97,12 @@ export function tokenPve(
 /** Restart the exporter so it reads the new pve.yml. False when it is not there to restart. */
 export function restartExporter(): Promise<boolean> {
   return new Promise(resolve => {
-    execFile('docker', ['restart', EXPORTER_CONTAINER], { timeout: 60_000 }, err => resolve(!err))
+    execFile('docker', ['restart', EXPORTER_CONTAINER], { timeout: 60_000 }, err => {
+      if (!err) return resolve(true)
+      // Not created yet (it only exists once it has a token): create and start it from the compose file.
+      execFile('docker', ['compose', '--profile', 'pve-metrics', 'up', '-d', '--no-deps', 'pve-exporter'],
+        { timeout: 120_000, cwd: process.env.HYPERPROX_DIR || '/opt/hyperprox' }, err2 => resolve(!err2))
+    })
   })
 }
 

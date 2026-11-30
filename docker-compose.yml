@@ -154,11 +154,13 @@ services:
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
       - grafana_data:/var/lib/grafana
 
+  # Only runs once it has a token (profile pve-metrics): the setup wizard, bootstrap.sh and `hyperprox pve-exporter`
+  # start it when they write config/pve-exporter/pve.yml. Without one it only logged 401 errors.
   pve-exporter:
     image: prompve/prometheus-pve-exporter:3.8.3@sha256:4527b8080c4bd53ae8d7326ff7a3469dad0c1abb5753ff0bae9f1ef1c23cb2c9
     container_name: hyperprox-pve-exporter
     restart: unless-stopped
-    profiles: [monitoring]
+    profiles: [pve-metrics]
     volumes:
       - ./config/pve-exporter/pve.yml:/etc/prometheus/pve.yml:ro
     ports:
