@@ -8,7 +8,7 @@
 // =============================================================================
 
 /** The one place the repository is named. When the project is renamed, change this line (and the site's copy). */
-export const PLUGIN_REQUEST_REPO = 'hyperprox/alpha'
+export const PLUGIN_REQUEST_REPO = 'hyperprox/hyperprox'
 export const PLUGIN_REQUEST_LABEL = 'plugin-request'
 export const CACHE_MS = 6 * 60 * 60_000
 

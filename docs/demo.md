@@ -22,7 +22,7 @@ same guard.
 ## Run it locally
 
 ```bash
-git clone https://github.com/hyperprox/alpha.git hyperprox && cd hyperprox
+git clone https://github.com/hyperprox/hyperprox.git hyperprox && cd hyperprox
 pnpm install
 bash scripts/demo-fonts.sh   # optional: the typefaces, served by the demo itself
 pnpm demo                    # first run builds both halves, then open http://127.0.0.1:3100

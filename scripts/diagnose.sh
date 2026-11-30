@@ -2,7 +2,7 @@
 # HyperProx diagnostics: collects what is needed to work out why an install is not (fully) working.
 # Read-only: it changes nothing. Passwords, tokens, keys and secrets are blanked before anything is written.
 #
-#   curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/scripts/diagnose.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/hyperprox/hyperprox/main/scripts/diagnose.sh | sudo bash
 #   (or, from an install: sudo bash /opt/hyperprox/scripts/diagnose.sh)
 #
 # The report is saved to /tmp/hyperprox-diagnose-<time>.txt. Read it before sharing it.
@@ -18,7 +18,7 @@ if [ ! -d "$DIR" ] && command -v pct >/dev/null 2>&1 && [ -z "${HPX_DIAG_INNER:-
     if [ "$st" = running ] && pct exec "$id" -- test -d "$DIR" 2>/dev/null; then
       found=1; echo "HyperProx found in container $id: running the diagnostics inside it..."
       if [ -f "$self" ]; then pct push "$id" "$self" /tmp/hyperprox-diagnose.sh >/dev/null
-      else curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/scripts/diagnose.sh -o /tmp/hpx-diag.sh && pct push "$id" /tmp/hpx-diag.sh /tmp/hyperprox-diagnose.sh && rm -f /tmp/hpx-diag.sh; fi
+      else curl -fsSL https://raw.githubusercontent.com/hyperprox/hyperprox/main/scripts/diagnose.sh -o /tmp/hpx-diag.sh && pct push "$id" /tmp/hpx-diag.sh /tmp/hyperprox-diagnose.sh && rm -f /tmp/hpx-diag.sh; fi
       pct exec "$id" -- env HPX_DIAG_INNER=1 bash /tmp/hyperprox-diagnose.sh | tail -3
       f=$(pct exec "$id" -- sh -c 'ls -t /tmp/hyperprox-diagnose-*.txt 2>/dev/null | head -1')
       [ -n "$f" ] && pct pull "$id" "$f" "/tmp/ct$id-$(basename "$f")" && chmod 600 "/tmp/ct$id-$(basename "$f")" && echo "Copied to this host: /tmp/ct$id-$(basename "$f")"

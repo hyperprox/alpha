@@ -90,11 +90,11 @@ test('release.sh: bumps the versions, commits, makes an annotated tag with notes
 test('install.sh --ref and bootstrap.sh --ref: pinned installs, validated refs, the mirror passed through', () => {
   const install = read('install.sh'), boot = read('bootstrap.sh')
   assert.match(install, /--ref=\*\)\s+HYPERPROX_REF=/)
-  assert.match(install, /REPO_URL="\$\{HYPERPROX_REPO_URL:-https:\/\/github\.com\/hyperprox\/alpha\.git\}"/)
+  assert.match(install, /REPO_URL="\$\{HYPERPROX_REPO_URL:-https:\/\/github\.com\/hyperprox\/hyperprox\.git\}"/)
   assert.match(install, /checkout --quiet -B main "\$sha"/, 'pinned, but on the main branch')
   assert.match(boot, /--ref\) REF="\$\{2:-\}"; shift 2;;/)
   assert.match(boot, /HYPERPROX_REF='\$REF' HYPERPROX_REPO_URL='\$REPO_URL_ARG' bash \/tmp\/install\.sh/)
-  assert.match(boot, /raw\.githubusercontent\.com\/hyperprox\/alpha\/\$REF/)
+  assert.match(boot, /raw\.githubusercontent\.com\/hyperprox\/hyperprox\/\$REF/)
   // The same validation in both: what reaches a shell is a plain ref.
   const re = /\^\[A-Za-z0-9\._\/-\]\{1,100\}\$/
   assert.match(install, re); assert.match(boot, re)

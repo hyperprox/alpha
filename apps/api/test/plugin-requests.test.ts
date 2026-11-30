@@ -19,7 +19,7 @@ test('plug-in requests: junk is dropped, pull requests too, and the list is most
 
 test('plug-in requests: cached six hours, a failure keeps the last answer, an outage is not hammered', async () => {
   let t = 1_000_000, calls = 0, down = false
-  const c = new RequestsCache(async url => { calls++; assert.match(url, /^https:\/\/api\.github\.com\/repos\/hyperprox\/alpha\/issues\?labels=plugin-request&state=open/); if (down) throw new Error('x'); return [issue(1, 'Plug-in request: A', '', 2)] }, () => t)
+  const c = new RequestsCache(async url => { calls++; assert.match(url, /^https:\/\/api\.github\.com\/repos\/hyperprox\/hyperprox\/issues\?labels=plugin-request&state=open/); if (down) throw new Error('x'); return [issue(1, 'Plug-in request: A', '', 2)] }, () => t)
   assert.equal((await c.get()).requests.length, 1); assert.equal(calls, 1)
   t += CACHE_MS - 1; await c.get(); assert.equal(calls, 1)
   down = true; t += 2

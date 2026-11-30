@@ -2,7 +2,7 @@
 #
 # HyperProx — one-command install, run on a Proxmox host.
 #
-#   curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/bootstrap.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/hyperprox/hyperprox/main/bootstrap.sh | bash
 #
 # Everything the README used to ask you to do by hand, this does: asks for a
 # container ID and an address (offering free ones), picks a storage, fetches the right template for this host's CPU,
@@ -391,7 +391,7 @@ ui_table_bottom() { printf '  %s╚%s╧%s╝%s\n' "$C_ACC" "$(ui_rep '═' 14)"
 # ui_failure_card ERROR CLEANUP LOG: the red card when an install stops (plain: the same facts as lines).
 ui_failure_card() {
   local where="step ${UI_STEP}/${UI_STEPS} · ${UI_STEP_TITLE}" l
-  local try="curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/scripts/diagnose.sh | bash"
+  local try="curl -fsSL https://raw.githubusercontent.com/hyperprox/hyperprox/main/scripts/diagnose.sh | bash"
   if [ "$UI_FANCY" -ne 1 ]; then
     printf '[fail] Install stopped at %s: %s\n' "$where" "$1"
     [ -z "$2" ] || printf '       %s\n' "$2"
@@ -1219,7 +1219,7 @@ choose_dns() {   # sets DNS, DNS_FROM, DNS_NOTE
 # ---------------------------------------------------------------------------
 #  Node scripts and running them
 # ---------------------------------------------------------------------------
-RAW_BASE="${HPX_RAW_BASE:-https://raw.githubusercontent.com/hyperprox/alpha/main}"
+RAW_BASE="${HPX_RAW_BASE:-https://raw.githubusercontent.com/hyperprox/hyperprox/main}"
 NODE_DIR=""
 node_scripts_dir() {   # sets NODE_DIR
   local here="" f
@@ -1499,7 +1499,7 @@ main() {
   if [ -n "$REF" ]; then
     [[ "$REF" =~ ^[A-Za-z0-9._/-]{1,100}$ && "$REF" != *..* && "$REF" != -* ]] || die "--ref must be a tag, branch or commit id."
     # The installer and the node scripts come from that same version (HPX_RAW_BASE, when set, is used as given).
-    [ -n "${HPX_RAW_BASE:-}" ] || RAW_BASE="https://raw.githubusercontent.com/hyperprox/alpha/$REF"
+    [ -n "${HPX_RAW_BASE:-}" ] || RAW_BASE="https://raw.githubusercontent.com/hyperprox/hyperprox/$REF"
   fi
   if [ -n "$DNS_FROM" ]; then
     dns_list_ok "$DNS" || die "--dns must be one to three IPv4 or IPv6 addresses, separated by commas."

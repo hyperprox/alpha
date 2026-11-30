@@ -37,7 +37,7 @@ export interface Upstream {
   source: Source
   /** A mirror of the configured upstream rather than the upstream itself: never used by the automatic install. */
   mirror?: boolean
-  /** Where it is, for the page ("github.com/hyperprox/alpha"). */
+  /** Where it is, for the page ("github.com/hyperprox/hyperprox"). */
   where: string
   releases(): Promise<Release[]>
   tags(): Promise<string[]>

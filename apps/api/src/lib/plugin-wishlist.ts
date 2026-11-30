@@ -66,5 +66,5 @@ export const PLUGIN_IDEAS: PluginIdea[] = [
 
 /** Where a request goes. Overridable so a fork does not file issues upstream. */
 export function repoSlug(): string {
-  return process.env.GITHUB_REPO || 'hyperprox/alpha'
+  return process.env.GITHUB_REPO || 'hyperprox/hyperprox'
 }

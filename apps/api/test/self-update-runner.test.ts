@@ -243,7 +243,7 @@ test('a non-https upstream is refused before anything is fetched', async () => {
   try {
     assert.equal(end.status, 'failed')
     assert.ok(!f.calls.some(c => c.startsWith('git fetch')))
-    assert.equal(upstreamAllowed('https://github.com/hyperprox/alpha.git', false), true)
+    assert.equal(upstreamAllowed('https://github.com/hyperprox/hyperprox.git', false), true)
     assert.equal(upstreamAllowed('ext::sh -c touch% /tmp/x', true), false)
     assert.equal(upstreamAllowed('file:///srv/up.git', false), false)
     assert.equal(upstreamAllowed('file:///srv/up.git', true), true)

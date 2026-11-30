@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://www.gnu.org/licenses/agpl-3.0"><img src="https://img.shields.io/badge/License-AGPL_v3-blue.svg" alt="License: AGPL v3"></a>
-  <a href="https://github.com/hyperprox/alpha/stargazers"><img src="https://img.shields.io/github/stars/hyperprox/alpha?style=flat" alt="GitHub Stars"></a>
+  <a href="https://github.com/hyperprox/hyperprox/stargazers"><img src="https://img.shields.io/github/stars/hyperprox/hyperprox?style=flat" alt="GitHub Stars"></a>
   <a href="https://hyperprox.dev"><img src="https://img.shields.io/badge/website-hyperprox.dev-2fd6e8?style=flat" alt="Website: hyperprox.dev"></a>
 </p>
 
@@ -57,7 +57,7 @@ The full list is in [docs/features.md](docs/features.md).
 Open a shell on a Proxmox node (**Node → Shell** in the Proxmox web interface, or `ssh root@<your-node>` from Windows PowerShell, macOS Terminal or Linux), then run:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/bootstrap.sh | bash
+curl -fsSL https://raw.githubusercontent.com/hyperprox/hyperprox/main/bootstrap.sh | bash
 ```
 
 When it finishes, open the setup link it prints (`https://<container-ip>/setup#k=<setup key>`), finish the
@@ -82,7 +82,7 @@ Details, and what is not protected: [docs/security-model.md](docs/security-model
 
 ## Contributing and licence
 
-Bug reports, ideas and pull requests are welcome through [GitHub Issues](https://github.com/hyperprox/alpha/issues). See [Reporting a bug](docs/reporting-bugs.md) for what to include and how to redact it.
+Bug reports, ideas and pull requests are welcome through [GitHub Issues](https://github.com/hyperprox/hyperprox/issues). See [Reporting a bug](docs/reporting-bugs.md) for what to include and how to redact it.
 
 Keep [CHANGELOG.md](CHANGELOG.md) updated: a change people will notice gets a plain-English line under today's
 entry (New, Improved, Fixed, or Before you update), written by hand, with any technical detail indented under it.

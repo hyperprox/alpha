@@ -15,13 +15,13 @@ The public key is in [.github/allowed_signers](../.github/allowed_signers) in th
 ## Check a tag
 
 ```bash
-git clone https://github.com/hyperprox/alpha.git && cd alpha
+git clone https://github.com/hyperprox/hyperprox.git && cd hyperprox
 git config gpg.ssh.allowedSignersFile .github/allowed_signers
 git fetch --tags
 git tag -v v0.9.0-beta
 ```
 
-A good tag prints `Good "git" signature for info.hyperprox@gmail.com` and the fingerprint above. If it says the signature is bad, or the fingerprint is different, do not install that tag; report it through [GitHub Issues](https://github.com/hyperprox/alpha/issues).
+A good tag prints `Good "git" signature for info.hyperprox@gmail.com` and the fingerprint above. If it says the signature is bad, or the fingerprint is different, do not install that tag; report it through [GitHub Issues](https://github.com/hyperprox/hyperprox/issues).
 
 Compare the fingerprint with the one on [hyperprox.dev](https://hyperprox.dev) too: the key file and this page live in the same repository, so a second place to read it is the safer check.
 

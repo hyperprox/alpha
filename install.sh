@@ -3,7 +3,7 @@
 #  HyperProx — One-Shot Installer
 #  Supports: Debian 12, Debian 13, Ubuntu 22.04, Ubuntu 24.04
 #  Targets:  Proxmox LXC (privileged), bare metal, VM
-#  Usage:    curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/install.sh | bash
+#  Usage:    curl -fsSL https://raw.githubusercontent.com/hyperprox/hyperprox/main/install.sh | bash
 #            — or —
 #            bash install.sh [--no-build] [--dev] [--ref=REF]
 #
@@ -33,7 +33,7 @@ done
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 HYPERPROX_DIR="/opt/hyperprox"
-REPO_URL="${HYPERPROX_REPO_URL:-https://github.com/hyperprox/alpha.git}"
+REPO_URL="${HYPERPROX_REPO_URL:-https://github.com/hyperprox/hyperprox.git}"
 INSTALL_REF="${HYPERPROX_REF:-}"
 NODE_VERSION="20"
 # 10: pnpm-workspace.yaml carries overrides and allowBuilds, which pnpm 9 ignores, so a frozen install fails.
@@ -394,7 +394,7 @@ ui_table_bottom() { printf '  %s╚%s╧%s╝%s\n' "$C_ACC" "$(ui_rep '═' 14)"
 # ui_failure_card ERROR CLEANUP LOG: the red card when an install stops (plain: the same facts as lines).
 ui_failure_card() {
   local where="step ${UI_STEP}/${UI_STEPS} · ${UI_STEP_TITLE}" l
-  local try="curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/scripts/diagnose.sh | bash"
+  local try="curl -fsSL https://raw.githubusercontent.com/hyperprox/hyperprox/main/scripts/diagnose.sh | bash"
   if [ "$UI_FANCY" -ne 1 ]; then
     printf '[fail] Install stopped at %s: %s\n' "$where" "$1"
     [ -z "$2" ] || printf '       %s\n' "$2"
