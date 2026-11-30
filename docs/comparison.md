@@ -5,6 +5,8 @@ projects were last checked against their own documentation, sites, repositories 
 interface and Portainer, are described as of writing, from their documentation). Sources are listed under every product. Tools change quickly: if a cell is out of date, open an issue with a link and it
 will be corrected.
 
+The table covers the core platform. Features that belong to one plug-in (routers, NAS, Kubernetes, Proxmox Backup Server and so on) are on the [Plug-ins page](plugins/overview.md), not here.
+
 **Key:** ✅ yes · ◐ partly (the note says which part) · — no · ? not confirmed either way
 
 ## The short version
@@ -36,14 +38,10 @@ Many people run HyperProx next to one of these, not instead of it.
 | Certificates | ✅ issue, deploy, watch | ◐ ACME for its own nodes | ◐ own cert | ◐ own UI cert | — | ◐ expiry warnings | — | ✅ | ✅ | ✅ | — | — | — | — |
 | Monitoring and alerts | ✅ Prometheus + Grafana, per-site traffic, hardware alerts (GPU not responding, hot CPU or GPU, stuck fan); Discord, Slack, Teams, ntfy, Gotify, Telegram, webhook | ◐ graphs and notification targets (incl. email, Gotify, webhook) | ◐ metrics; alerts planned | ✅ | ✅ | ✅ | — | ✅ | ✅ | ? | ◐ | ◐ status only | ◐ status only | ◐ metrics only |
 | Updates for hosts and guests | ✅ policy file, holds and kernel pin respected, Ceph-safe, automatic install and reboots (opt-in), choose single guests, packages or apps; updates itself | ◐ apt per node | ✅ hosts | ◐ rolling host updates | ✅ | ◐ alerts | ◐ per script | ◐ OS checks | ? | ◐ per app | ◐ image updates | — | — | ◐ own host |
-| Backups (PBS) | ✅ plug-in: datastores, stale guests, jobs, optional Verify; opt-in delete, prune, clean up. No restore, restore tests or backup-job creation | ✅ full: jobs, restore, PBS storage | ✅ PBS remotes | ✅ | ◐ host config | ✅ visibility + alerts | — | ◐ to S3 | ◐ to S3 | ◐ per app | — | ◐ widget | ? | — |
 | Secrets vault | ✅ zero-knowledge Vaultwarden | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | Sign-in and roles | ✅ owner, admin, operator, viewer; 2FA; API tokens. No LDAP/OIDC | ✅ realms: LDAP, AD, OIDC, 2FA, fine-grained ACLs | ✅ + LDAP/AD/OIDC | ✅ + LDAP/OIDC, 2FA | ◐ one login + 2FA | ◐ Pro only | — | ✅ | ✅ | ? | ◐ RBAC in Business | — | ✅ + OIDC/LDAP | ◐ system accounts |
 | Browser terminal | ✅ persistent tmux sessions, splits, saved layouts (SSH only: no noVNC console yet) | ✅ noVNC, xterm.js | ? | ◐ consoles | ✅ | — | — | ✅ | ✅ | ? | ✅ container console | — | ? | ✅ |
-| App control panels | ✅ 23 plug-ins (Home Assistant, Plex, Arr Stack, Unmanic, Immich, Open WebUI, Ollama, Nextcloud, K3s, Pi-hole, AdGuard Home, MikroTik, ASUS, QNAP, PBS and more) | — | — | ◐ plug-in system | — | — | — | — | — | — | — | ✅ 100+ read-only widgets | ✅ 91+ integrations | ◐ add-on apps |
-| Router management | ✅ MikroTik: forwards, fixed addresses, per-device block; each change self-undoes in 90 s unless confirmed, with history and Undo. ASUS: AiMesh nodes | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| NAS | ✅ QNAP plug-in, NAS on cluster cards | ◐ NFS/CIFS storage | ? | — | ✅ NAS VMs, shares | ◐ TrueNAS monitoring | — | — | — | — | — | ◐ widgets | ? | ◐ 45Drives add-on |
-| Kubernetes | ◐ K3s install and plug-in | — | — | — | — | ✅ monitoring | — | ? | ? | — | ✅ | — | — | ? |
+| Plug-ins for the apps you run | ✅ 23, each with its own page (see [Plug-ins](plugins/overview.md)); not compared here | — | — | ◐ plug-in system | — | — | — | — | — | — | — | ✅ 100+ read-only widgets | ✅ 91+ integrations | ◐ add-on apps |
 | Websites | ✅ wizard (static, WordPress, Ghost): DNS, proxy, certificate; traffic with bots apart | — | — | — | — | — | — | ✅ | ✅ | ✅ | — | — | — | — |
 | VPN / remote access | ✅ WireGuard, Tailscale, NetBird | — | — | — | ? | — | ◐ Tailscale add-on | — | — | ◐ Tailscale app | — | — | — | — |
 | AI assistant | ✅ local model first, then Haiku, Sonnet, Opus with a spend cap; answers and prepares actions, nothing runs unconfirmed | — | — | — | ◐ rewrites alerts | ✅ Patrol + MCP | — | ◐ MCP | ✅ | — | — | — | ? | — |
