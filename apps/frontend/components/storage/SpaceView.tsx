@@ -31,8 +31,8 @@ interface PoolRow {
 }
 export interface SpaceReport {
   readAt: number; ratios: { nearfull: number; backfillfull: number; full: number } | null; pools: PoolRow[]; purge: Purge[]; trash: Array<{ pool: string; name: string }>
-  bins: Bin[]; binsOff: string[]; folders: Array<{ mount: string; bytes: number; files: number; folders: Folder[] }>
-  images: Array<{ pool: string; name: string; provisioned: number; guest: { vmid: number; name: string; type: string } | null }>
+  bins: Bin[]; binsOff: string[]; foldersError: string | null; folders: Array<{ mount: string; bytes: number; files: number; folders: Folder[]; error?: string }>
+  images: Array<{ pool: string; name: string; provisioned: number; snapshots: number; guest: { vmid: number; name: string; type: string } | null }>
   activity: { pools: Array<{ name: string; readBps: number; writeBps: number; readIops: number; writeIops: number }>; guests: Array<{ id: string; vmid: number; name: string; readBps: number; writeBps: number }>
     recovery: { active: boolean; bytesPerSec: number; movingShare: number; etaSeconds: number | null; degraded: boolean } | null }
   problems: Problem[]; sources: { ceph: SourceRead; metrics: SourceRead; arr: SourceRead }
@@ -202,7 +202,7 @@ export function SpaceTab({ report, canEmpty, error, busy, reload, onEmpty }: { r
       </Panel>
 
       <Panel title="What is using it" sub={`CephFS folders by size · ${when(r.sources.ceph)}`} id={sectionDomId('folders')}>
-        {r.folders.length === 0 ? <p className={styles.empty}>No CephFS folder could be read on the node.</p> : r.folders.map(m => (
+        {r.foldersError || r.folders.every(f => f.error) ? <Notice kind="warn">{r.foldersError ?? 'No CephFS folder could be read on the node.'}</Notice> : r.folders.filter(f => !f.error).map(m => (
           <div key={m.mount}>
             <GlowBars label={`Folders in ${m.mount}`} max={100} items={m.folders.slice(0, 8).map(f => ({ key: f.path, label: f.name, value: Math.round(f.share * 100), text: `${bytes(f.bytes)} · ${Math.round(f.share * 100)}%`, title: `${f.path}: ${f.files.toLocaleString()} files` }))} />
             <Details summary="Inside the biggest folders" sub={`${m.mount} · ${bytes(m.bytes)} · ${m.files.toLocaleString()} files`}>
@@ -214,7 +214,7 @@ export function SpaceTab({ report, canEmpty, error, busy, reload, onEmpty }: { r
         ))}
         {r.images.length > 0 && <Details summary="Largest disk images" sub="provisioned size, not what is written">
           <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 4, fontSize: 13 }}>
-            {r.images.map(i => <li key={i.pool + i.name} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{i.guest ? `${i.guest.name} (${i.guest.type === 'qemu' ? 'VM' : 'CT'} ${i.guest.vmid})` : i.name} <span style={{ color: 'var(--text-muted)' }}>{i.name}</span></span><span>{bytes(i.provisioned)}</span></li>)}
+            {r.images.map(i => <li key={i.pool + i.name} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{i.guest ? `${i.guest.name} (${i.guest.type === 'qemu' ? 'VM' : 'CT'} ${i.guest.vmid})` : i.name} <span style={{ color: 'var(--text-muted)' }}>{i.name}</span>{i.snapshots > 0 && <span style={{ color: 'var(--text-muted)' }}> · +{i.snapshots} snapshot{i.snapshots === 1 ? '' : 's'}</span>}</span><span>{bytes(i.provisioned)}</span></li>)}
           </ul></Details>}
       </Panel>
 

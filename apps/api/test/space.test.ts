@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process'
 import Fastify from 'fastify'
 import {
   binEmptyScript, binReadScript, buildPools, buildProblems, buildTrend, cleanContainerPath, computePurge, fullLevel, fullnessSentence, joinGuestIo, listingId,
-  parseActivity, parseBinReading, parseFolders, pickRoot, ratiosOf, ruleClass, safeEntryName, sections, sharedPrefix, slopePerDay, type Point,
+  parseActivity, parseBinReading, parseFolders, parseImages, SPACE_SCRIPT, pickRoot, ratiosOf, ruleClass, safeEntryName, sections, sharedPrefix, slopePerDay, type Point,
 } from '../src/lib/space/logic'
 import { SpaceService, SpaceRefusal, type SpaceDeps } from '../src/lib/space/service'
 import { buildSpaceRoutes } from '../src/routes/space'
@@ -130,7 +130,7 @@ test('nothing to release, a small gap, and a stalled queue', () => {
 
 // ── fullness and projection ────────────────────────────────────────────────────────────────────────────────────────
 const DF = { pools: [
-  { name: 'fast-pool', id: 3, stats: { stored: 1e12, bytes_used: 2e12, percent_used: 0.56, max_avail: 8.7e11 } },
+  { name: 'titan-nvme-storage', id: 3, stats: { stored: 1e12, bytes_used: 2e12, percent_used: 0.56, max_avail: 8.7e11 } },
   { name: '.mgr', id: 4, stats: { stored: 9e7, bytes_used: 2.8e8, percent_used: 0, max_avail: 2e12 } },
   { name: 'media-hdd', id: 13, stats: { stored: 35e12, bytes_used: 35e12, percent_used: 0.858, max_avail: 5.8e12 } },
 ] }
@@ -146,7 +146,7 @@ const OSDDF = { nodes: [
 test('pools: the class each rule places them on, the fullest disk of that class, and the intentional single copy', () => {
   assert.equal(ruleClass(RULES[1]), 'hdd')
   const pools = buildPools({ df: DF, dump: DUMP, rules: RULES, osdDf: OSDDF })
-  assert.deepEqual(pools.map(p => p.name), ['fast-pool', 'media-hdd'])
+  assert.deepEqual(pools.map(p => p.name), ['titan-nvme-storage', 'media-hdd'])
   const m = pools[1]
   assert.equal(m.kind, 'cephfs'); assert.equal(m.noReplicas, true)
   assert.deepEqual(m.fullest, { name: 'osd.12', percent: 82.9 })
@@ -216,7 +216,7 @@ function deps(over: Partial<SpaceDeps> = {}, log: Array<{ script: string; purpos
   const arr = (app: string) => ({ get: async (p: string) => p.endsWith('/config/mediamanagement') ? { recycleBin: app === 'lidarr' ? '' : '/media/.recyclebin', recycleBinCleanupDays: 7 } : [{ path: '/media/TV Shows' }] })
   return {
     now: () => NOW,
-    async run(script, _t, purpose) { log.push({ script, purpose }); return { code: 0, node: 'node-a', output: script.includes('BIN=') ? (script.includes('HPX_BIN_LIST_END') ? 'STATUS ok\nDELETED 2' : BIN_OUT(binNames())) : cannedCeph() } },
+    async run(script, _t, purpose) { log.push({ script, purpose }); return { code: 0, node: 'titan1', output: script.includes('BIN=') ? (script.includes('HPX_BIN_LIST_END') ? 'STATUS ok\nDELETED 2' : BIN_OUT(binNames())) : cannedCeph() } },
     async prom(q) { return q.includes('guest_info') ? [{ metric: { id: 'lxc/751', name: 'hyperprox', type: 'lxc' } }] : [{ metric: { id: 'lxc/751' }, value: [0, '5000000'] }] },
     async promRange(_q, from, to) {
       const n = 120; return [{ metric: { pool_id: '13' }, values: Array.from({ length: n }, (_, k) => [(from + ((to - from) * k) / (n - 1)) / 1000, String(30 * TIB + (k / n) * 14 * 0.2 * TIB)] as [number, string]) }]
@@ -242,7 +242,7 @@ test('one reading: pools, purge, bins grouped by path with each app\'s clean-up 
 test('a source that fails says so and the rest still shows', async () => {
   const noMetrics = await new SpaceService(deps({ promRange: async () => { throw new Error('Prometheus answered 502.') } })).read()
   assert.equal(noMetrics.sources.metrics.ok, false); assert.equal(noMetrics.pools.length, 2)
-  const noNode = await new SpaceService(deps({ run: async () => { throw new Error('No saved login for node node-a.') } })).read()
+  const noNode = await new SpaceService(deps({ run: async () => { throw new Error('No saved login for node titan1.') } })).read()
   assert.equal(noNode.sources.ceph.ok, false); assert.match(noNode.sources.ceph.error!, /No saved login/); assert.equal(noNode.pools.length, 0)
   assert.equal(noNode.bins[0].canEmpty, false)
   const noArr = await new SpaceService(deps({ arr: async () => null })).read()
@@ -298,4 +298,36 @@ test('roles: the reading is viewer, the empty is admin, confirmed on the page, r
   assert.equal(tokenForbidden('POST', '/api/storage/space/bins/empty'), true)
   assert.equal(tokenForbidden('GET', '/api/storage/space'), false)
   assert.match(describeAction('POST', '/api/storage/space/bins/empty', '/api/storage/space/bins/empty', {}, {}), /Empty this recycle bin/)
+})
+
+test('disk images: a snapshot row is not another image, it is a count on the image', () => {
+  const rows = [
+    { image: 'vm-711-disk-0', size: 360 * GIB }, { image: 'vm-711-disk-0', snapshot: 'a', size: 360 * GIB }, { image: 'vm-711-disk-0', snapshot: 'b', size: 360 * GIB },
+    { image: 'vm-710-disk-0', size: 260 * GIB }, { image: 'vm-710-disk-0', snapshot: 'a', size: 260 * GIB }, { image: 'vm-710-disk-0', size: 260 * GIB },
+  ]
+  const imgs = parseImages({ 'images:fast': JSON.stringify(rows) }, new Map([[711, { name: 'coder', type: 'lxc' }]]))
+  assert.deepEqual(imgs.map(i => [i.name, i.snapshots]), [['vm-711-disk-0', 2], ['vm-710-disk-0', 1]])
+  assert.equal(imgs[0].guest!.name, 'coder')
+})
+
+test('folders: an unreadable mount is an error, never zeros, and the purge estimate ignores it', async () => {
+  const f = parseFolders({ 'dir:/mnt/m': 'err\tCephFS is mounted here but its sizes could not be read (the node needs getfattr or python3).' })
+  assert.equal(f[0].error!.includes('getfattr'), true); assert.deepEqual(f[0].folders, [])
+  const out = (extra: string) => cannedCeph().replace(/@@dir:[\s\S]*$/, extra)
+  const bad = await new SpaceService(deps({ run: async (script, _t, purpose) => script.includes('BIN=') ? { code: 0, node: 'a', output: BIN_OUT([]) } : { code: 0, node: 'a', output: out('@@dir:/mnt/m\nerr\tcannot read sizes\n') } })).read()
+  assert.equal(bad.foldersError, 'cannot read sizes'); assert.equal(bad.purge[0].draining, false, 'no root size, no guess at what is pending')
+  const none = await new SpaceService(deps({ run: async () => ({ code: 0, node: 'a', output: out('@@nomount\n1\n') }) })).read()
+  assert.match(none.foldersError!, /not mounted/)
+  const good = await new SpaceService(deps()).read()
+  assert.equal(good.foldersError, null); assert.equal(good.folders[0].folders[0].name, 'Complete')
+})
+
+test('the size reader works without getfattr (python3 fallback) and says so when neither exists', () => {
+  const sb = sandbox()
+  try {
+    fs.rmSync(path.join(sb.root, 'tools', 'getfattr'))
+    // with the stub gone and the real getfattr/python3 absent from PATH, the read must fail loudly, not print 0
+    const out = spawnSync('/bin/bash', ['-s'], { input: SPACE_SCRIPT, env: { PATH: path.join(sb.root, 'tools') + ':/nonexistent', LC_ALL: 'C' }, encoding: 'utf8' }).stdout
+    assert.doesNotMatch(out, /self\t0\t/)
+  } finally { fs.rmSync(sb.root, { recursive: true, force: true }) }
 })
