@@ -10,6 +10,7 @@
 // =============================================================================
 
 import { failureText } from '@/lib/api'
+import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useRef, useState, use } from 'react'
 import type { PluginVisual } from '@hyperprox/types'
 import { PluginIntro } from '@/components/plugins/PluginIntro'
@@ -57,7 +58,11 @@ interface Detail {
 function agoLabel(at: number | null): string {
   if (!at) return ''
   const s = Math.max(0, Math.round((Date.now() - at) / 1000))
-  return s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`
+  if (s < 60) return `${s}s ago`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m ago`
+  const h = Math.floor(m / 60)
+  return h < 24 ? `${h}h ago` : `${Math.floor(h / 24)}d ago`
 }
 
 const ACCENT = 'var(--accent)'
@@ -257,6 +262,7 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
   const loadStuck = useCallback(async () => {
     const r = await fetch(`/api/plugins/${params.id}/stuck`).then(x => x.json()).catch(() => null)
     if (r?.success) setStuck(r.data)
+    return r?.success ? (r.data as Stuck[]) : null
   }, [params.id])
 
   useEffect(() => { load() }, [load])
@@ -351,9 +357,16 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
     setRescuing(s.id); setRescueNote(null)
     const r = await fetch(`/api/plugins/${params.id}/stuck/${encodeURIComponent(s.id)}`, { method: 'POST' })
       .then(x => x.json()).catch(() => null)
-    setRescuing(null)
     setRescueNote(r?.success ? r.data.message : (r?.error ?? 'The rescue could not be started.'))
-    setTimeout(() => { load(); loadStuck() }, 4000)
+    if (!r?.success) { setRescuing(null); return }
+    // Keep "importing…" on the row and look again every few seconds until it has left the list, up to a minute.
+    for (let waited = 0; waited < 60_000; waited += 4000) {
+      await new Promise(res => setTimeout(res, 4000))
+      const now = await loadStuck()
+      if (now && !now.some(x => x.id === s.id)) break
+    }
+    setRescuing(null)
+    void load()
   }
 
   const v = detail?.ok ? detail.visual : undefined
@@ -454,10 +467,21 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
 
         {loading && !detail && <p className="text-sm" role="status" style={{ color: 'var(--text-dimmer)' }}>reading…</p>}
 
-        {detail && !detail.ok && (
+        {detail && !detail.ok && configured === false && (
+          <div className="rounded-lg border px-5 py-4" role="status" style={{ borderColor: 'var(--border-strong)', background: 'var(--surface)' }}>
+            <p className="font-mono text-[11px] uppercase tracking-[0.14em]" style={{ color: 'var(--text-muted)' }}>not set up</p>
+            <p className="mt-1.5 text-sm" style={{ color: 'var(--text-soft)' }}>{detail.error}</p>
+            <Link href="/plugins" className={`${vs.btn} ${vs.btnPri} mt-3`} style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Set it up</Link>
+          </div>
+        )}
+        {detail && !detail.ok && configured !== false && (
           <div className="rounded-lg border px-5 py-4" role="alert" style={{ borderColor: 'color-mix(in srgb, var(--crit) 33%, transparent)', background: 'var(--surface)' }}>
             <p className="font-mono text-[11px] uppercase tracking-[0.14em]" style={{ color: TONE.bad }}>not reporting</p>
             <p className="mt-1.5 text-sm" style={{ color: 'var(--text-soft)' }}>{detail.error}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => void load()} disabled={loading} className={vs.btn}>Try again</button>
+              <Link href="/plugins" className={vs.btn} style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Check settings</Link>
+            </div>
           </div>
         )}
 
