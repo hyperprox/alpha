@@ -95,7 +95,7 @@ failure, so you can look inside the container.
 Pass options through `bash -s --`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/bootstrap.sh | bash -s -- --ip 192.0.2.50/24 --gateway 192.0.2.1 -y
+curl -fsSL https://raw.githubusercontent.com/hyperprox/hyperprox/main/bootstrap.sh | bash -s -- --ip 192.0.2.50/24 --gateway 192.0.2.1 -y
 ```
 
 | Option | Default | Meaning |
@@ -150,7 +150,7 @@ not stop it half-way (if it does stop, run it again: see below):
 
 ```bash
 apt update && apt install -y git curl
-git clone https://github.com/hyperprox/alpha.git /opt/hyperprox
+git clone https://github.com/hyperprox/hyperprox.git /opt/hyperprox
 bash /opt/hyperprox/install.sh
 ```
 
@@ -288,7 +288,7 @@ you sign in with this vault account from now on.
 Run the diagnostics script and read what it finds. It changes nothing, and it blanks passwords, tokens and keys:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/scripts/diagnose.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/hyperprox/hyperprox/main/scripts/diagnose.sh | sudo bash
 ```
 
 It checks the services and containers, the local health endpoints, DNS and HTTPS to everything the install
@@ -356,7 +356,7 @@ is. HyperProx checks every 6 hours, and when you press **Check now**.
   maintenance window you set, only with trusted keys configured, never from the mirror, and never retried for a
   version that did not succeed).
 - **Where updates come from** is set in `.env`, not in the app: `HYPERPROX_UPDATE_REPO` (default
-  `https://github.com/hyperprox/alpha.git`; `install.sh` writes the repository it installed from),
+  `https://github.com/hyperprox/hyperprox.git`; `install.sh` writes the repository it installed from),
   `HYPERPROX_UPDATE_BRANCH` (the branch the alpha channel follows; `install.sh` writes the branch it installed,
   else `main`), `HYPERPROX_UPDATE_MIRROR` (a GitLab mirror, tried when GitHub does
   not answer or its hourly limit for requests without a token is used up), and `HYPERPROX_UPDATE_TRUSTED_KEYS`

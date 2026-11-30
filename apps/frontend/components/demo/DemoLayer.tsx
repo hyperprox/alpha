@@ -19,7 +19,7 @@ import { GhostButton, Modal, PrimaryButton } from '@/components/vault/ui'
 import s from './demo.module.css'
 
 const SITE = 'https://hyperprox.dev'
-const GITHUB = 'https://github.com/hyperprox/alpha'
+const GITHUB = 'https://github.com/hyperprox/hyperprox'
 const INSTALL = `${SITE}/#install`
 const TOUR_KEY = 'hyperprox-demo-tour'
 

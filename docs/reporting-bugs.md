@@ -4,7 +4,7 @@ Bug reports are what make the beta better. The fastest way to get one fixed is t
 
 ## Where
 
-Open an issue on GitHub: <https://github.com/hyperprox/alpha/issues/new/choose>. The form asks for what is below.
+Open an issue on GitHub: <https://github.com/hyperprox/hyperprox/issues/new/choose>. The form asks for what is below.
 The same instructions are at <https://hyperprox.dev/report-a-bug.html>.
 
 A security problem is different: do not open a public issue. Use the repository's private security advisory

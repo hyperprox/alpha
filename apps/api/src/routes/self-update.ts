@@ -36,7 +36,7 @@ export interface SelfUpdateRouteDeps {
 
 /** The install's root: four directories up from src/routes and dist/routes alike. */
 export const INSTALL_DIR = process.env.HYPERPROX_DIR || path.resolve(__dirname, '..', '..', '..', '..')
-export const DEFAULT_REPO = 'https://github.com/hyperprox/alpha.git'
+export const DEFAULT_REPO = 'https://github.com/hyperprox/hyperprox.git'
 
 /** A branch name the alpha channel may follow (install.sh writes the one it installed from); main otherwise. */
 export function updateBranch(raw: string | undefined): string {

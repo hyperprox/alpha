@@ -280,8 +280,8 @@ test('rate limit: a spent limit stops every request until its reset, and a mirro
 })
 
 test('repo URLs: GitHub and GitLab parsing', () => {
-  assert.deepEqual(githubRepo('https://github.com/hyperprox/alpha.git'), { owner: 'hyperprox', repo: 'alpha' })
-  assert.deepEqual(githubRepo('git@github.com:hyperprox/alpha.git'), { owner: 'hyperprox', repo: 'alpha' })
+  assert.deepEqual(githubRepo('https://github.com/hyperprox/hyperprox.git'), { owner: 'hyperprox', repo: 'alpha' })
+  assert.deepEqual(githubRepo('git@github.com:hyperprox/hyperprox.git'), { owner: 'hyperprox', repo: 'alpha' })
   assert.equal(githubRepo('https://gitlab.example.com/root/hyperprox.git'), null)
   assert.deepEqual(gitlabProject('https://gitlab.example.com/root/hyperprox.git'), { base: 'https://gitlab.example.com', project: 'root/hyperprox' })
   assert.equal(gitlabProject('http://gitlab.example.com/root/x'), null)

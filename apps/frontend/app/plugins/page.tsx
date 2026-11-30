@@ -303,7 +303,7 @@ function requestUrl(repo: string, idea?: PluginIdea): string {
 
 export default function PluginsPage() {
   const [ideas, setIdeas] = useState<PluginIdea[]>([])
-  const [repo,  setRepo]  = useState('hyperprox/alpha')
+  const [repo,  setRepo]  = useState('hyperprox/hyperprox')
 
   useEffect(() => {
     fetch('/api/plugins/wishlist')

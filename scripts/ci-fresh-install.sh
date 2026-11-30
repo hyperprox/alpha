@@ -13,7 +13,7 @@ set -euo pipefail
 : "${PVE_API_URL:?}" "${PVE_API_TOKEN:?}" "${PVE_NODE:?}" "${PVE_STORAGE:?}" "${PVE_TEMPLATE:?}" "${PVE_POOL:?}" "${PVE_VMID_BASE:?}"
 BRIDGE="${PVE_BRIDGE:-vmbr0}"
 VMID="${PVE_VMID_BASE}"
-INSTALL_URL="${HYPERPROX_INSTALL_URL:-https://raw.githubusercontent.com/hyperprox/alpha/main/install.sh}"
+INSTALL_URL="${HYPERPROX_INSTALL_URL:-https://raw.githubusercontent.com/hyperprox/hyperprox/main/install.sh}"
 API="${PVE_API_URL%/}/api2/json/nodes/${PVE_NODE}"
 KEY_DIR="$(mktemp -d)"
 H=(-H "Authorization: PVEAPIToken=${PVE_API_TOKEN}")

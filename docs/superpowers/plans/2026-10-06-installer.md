@@ -77,8 +77,8 @@
 **Interfaces:**
 - Produces:
   - `hp_log <msg>`, `hp_ok`, `hp_warn`, `hp_die <msg>` (exit 1, names `$HP_LOG`)
-  - `hp_resolve_version <requested>` → prints `vX.Y.Z`; `latest` queries `https://api.github.com/repos/hyperprox/alpha/releases/latest`; a concrete version is returned unchanged without any network call
-  - `hp_release_url <version> <file>` → `https://github.com/hyperprox/alpha/releases/download/<version>/<file>`
+  - `hp_resolve_version <requested>` → prints `vX.Y.Z`; `latest` queries `https://api.github.com/repos/hyperprox/hyperprox/releases/latest`; a concrete version is returned unchanged without any network call
+  - `hp_release_url <version> <file>` → `https://github.com/hyperprox/hyperprox/releases/download/<version>/<file>`
   - `hp_download_verified <version> <destdir>` → downloads the tarball and `SHA256SUMS`, verifies, prints the tarball path; exit 2 on checksum mismatch, leaving nothing in `<destdir>`
   - `hp_free_gb <path>` → integer GB free
 

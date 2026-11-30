@@ -421,7 +421,7 @@ Ideas, not plans. None of these has code today.
 
 ## Contributing
 
-Bug reports, feature requests, and pull requests welcome via [GitHub Issues](https://github.com/hyperprox/alpha/issues).
+Bug reports, feature requests, and pull requests welcome via [GitHub Issues](https://github.com/hyperprox/hyperprox/issues).
 
 ---
 
