@@ -41,8 +41,8 @@ import { ArrActions, ArrQueue, useArrQueue } from '@/components/plugins/arr/Queu
 import { ArrNeeds } from '@/components/plugins/arr/Needs'
 import { ArrHeader, readTab, type ArrTab } from '@/components/plugins/arr/ArrHeader'
 import { ArrBehindNumbers } from '@/components/plugins/arr/Advanced'
-import { needsCount, summaryLine } from '@/components/plugins/arr/arr-plain'
-import { ArrVpn } from '@/components/plugins/arr/Vpn'
+import { needsCount, otherNeeds, summaryLine } from '@/components/plugins/arr/arr-plain'
+import { ArrVpn, useVpnStatus, vpnProblemCount } from '@/components/plugins/arr/Vpn'
 import { ArrRouter } from '@/components/plugins/arr/Router'
 import { ArrRequests } from '@/components/plugins/arr/Requests'
 import { ArrLiveTv } from '@/components/plugins/arr/LiveTv'
@@ -311,6 +311,14 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
   const showArrQueue = () => { setArrTab('downloading'); window.scrollTo({ top: 0 }) }
   // The grouped queue every few seconds from one light call (like Plex's /live), paused while the tab is hidden.
   const arrQ = useArrQueue(isArr && live && configured === true)
+  // What is wrong outside the queue (VPN, an app not answering, failing indexers) counts on "Needs you" too.
+  const arrVpn = useVpnStatus(isArr && configured === true)
+  const arrOther = isArr ? otherNeeds(detail?.ok && detail.visual?.kind === 'arrstack' ? detail.visual : null, vpnProblemCount(arrVpn.v)) : []
+  const [advTab, setAdvTabRaw] = useState<'pipeline' | 'vpn' | 'sorting' | 'details'>('pipeline')
+  const setAdvTab = (t: 'pipeline' | 'vpn' | 'sorting' | 'details') => { setAdvTabRaw(t); try { window.localStorage.setItem('hp.arr.adv', t) } catch { /* no storage */ } }
+  useEffect(() => {
+    try { const t = window.localStorage.getItem('hp.arr.adv'); if (t === 'pipeline' || t === 'vpn' || t === 'sorting' || t === 'details') setAdvTabRaw(t) } catch { /* no storage */ }
+  }, [])
   const setPlexTab = (t: 'now' | 'clearout' | 'library') => { setPlexTabRaw(t); try { window.localStorage.setItem('hp.plex.tab', t) } catch { /* no storage */ } }
   const [liveAt, setLiveAt] = useState<number | null>(null)
   const sessionKeys = useRef<string | null>(null)
@@ -463,9 +471,9 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
           ? (() => {
               const at = arrQ.at
               const last = Math.max(at ?? 0, fetchedAt ?? 0)
-              return <ArrHeader summary={summaryLine(arrQ.data?.plain, arrUnfiled.length)} live={live} fresh={!!at && Date.now() - at < 15_000} lastWord={last ? agoLabel(last) : null}
+              return <ArrHeader summary={summaryLine(arrQ.data?.plain, arrUnfiled.length, arrOther.length)} live={live} fresh={!!at && Date.now() - at < 15_000} lastWord={last ? agoLabel(last) : null}
                 onLive={everySeconds > 0 ? () => setLive(!live) : undefined} onRefresh={() => { void load(); arrQ.refresh() }} loading={loading}
-                tab={arrTab} onTab={setArrTab} needs={needsCount(arrQ.data?.plain, arrUnfiled.length)} />
+                tab={arrTab} onTab={setArrTab} needs={needsCount(arrQ.data?.plain, arrUnfiled.length, arrOther.length)} />
             })()
           : <HudHeader level={2} eyebrow={`Plug-in${detail?.ok ? ' · live data' : ''}`} title={name} icon={PLUGIN_ICON[params.id] ?? 'plugin'} chips={chips} label={`${name} overview`} />}
 
@@ -510,6 +518,7 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
             {v?.kind === 'arrstack' && (
               <ArrActions q={arrQ}>
                 {arrTab === 'needs' && <ArrNeeds data={arrQ.data} error={arrQ.error} stuck={stuck} unfiled={arrUnfiled} rescueNote={rescueNote} onMap={rescue}
+                  other={arrOther} vpn={arrVpn} onGoto={() => { setAdvTab(arrVpn.v?.present && arrVpn.v.problems.length && !arrOther.some(o => o.key !== 'vpn') ? 'vpn' : 'pipeline'); setArrTab('advanced') }}
                   summary={arrQ.data ? `${arrQ.data.plain.summary.text.replace(/ · nothing stuck$/, '')}.` : undefined} />}
                 {arrTab === 'downloading' && <ArrQueue q={arrQ} />}
                 {arrTab === 'requests' && <ArrRequests />}
@@ -517,11 +526,25 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
                 {arrTab === 'livetv' && <ArrLiveTv />}
                 {arrTab === 'advanced' && (
                   <div className="flex flex-col gap-3">
-                    <ArrBehindNumbers data={arrQ.data} v={v} />
-                    <ArrView v={v} stuck={stuck} rescuing={rescuing} onRescue={rescue} rescueNote={rescueNote} />
-                    <ArrVpn />
-                    <details className="min-w-0"><summary className="flex min-h-10 cursor-pointer items-center font-display text-[15px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--text-soft)' }}>Folder sorting</summary><ArrRouter /></details>
-                    {(tableCount > 0 || !!detail.stats?.length) && <DetailsSection count={tableCount}>{statsGrid}{tables}</DetailsSection>}
+                    <div role="tablist" aria-label="Advanced views" className="flex flex-wrap gap-2">
+                      {([['pipeline', 'Pipeline'], ['vpn', 'VPN'], ['sorting', 'Folder sorting'], ['details', 'Details']] as const).map(([k, label]) => (
+                        <button key={k} role="tab" aria-selected={advTab === k} onClick={() => setAdvTab(k)}
+                          className="min-h-10 rounded-md border px-4 font-display text-sm font-semibold uppercase tracking-[0.1em]"
+                          style={{ borderColor: advTab === k ? 'color-mix(in srgb, var(--accent) 45%, transparent)' : 'var(--border-strong)',
+                            color: advTab === k ? 'var(--accent)' : 'var(--text)', background: advTab === k ? 'color-mix(in srgb, var(--accent) 10%, transparent)' : 'transparent' }}>
+                          {label}{k === 'vpn' && vpnProblemCount(arrVpn.v) > 0 && <span aria-label="has a problem" style={{ color: 'var(--crit)' }}> ●</span>}
+                        </button>
+                      ))}
+                    </div>
+                    {advTab === 'pipeline' && (<>
+                      <ArrBehindNumbers data={arrQ.data} v={v} />
+                      <ArrView v={v} stuck={stuck} rescuing={rescuing} onRescue={rescue} rescueNote={rescueNote} />
+                    </>)}
+                    {advTab === 'vpn' && <ArrVpn vpn={arrVpn} />}
+                    {advTab === 'sorting' && <ArrRouter />}
+                    {advTab === 'details' && ((tableCount > 0 || !!detail.stats?.length)
+                      ? <DetailsSection count={tableCount}>{statsGrid}{tables}</DetailsSection>
+                      : <p className="text-sm" style={{ color: 'var(--text-dimmer)' }}>No detail tables for this reading.</p>)}
                   </div>
                 )}
               </ArrActions>

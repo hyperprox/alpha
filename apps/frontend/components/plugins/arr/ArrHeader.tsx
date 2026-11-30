@@ -36,6 +36,8 @@ export function ArrHeader({ summary, live, fresh, lastWord, onLive, onRefresh, l
         <p className={c.summary} aria-live="polite">{summary}</p>
         {/* The top bar already names the page and shows the live dot, so this marker appears only when the readings are stale. */}
         {live && !fresh && <span className={c.live} role="status" data-fresh={fresh}><i aria-hidden />{lastWord ? `updated ${lastWord}` : 'connecting…'}</span>}
+        {/* Paused means the numbers stop moving, so say how old they are. */}
+        {!live && onLive && lastWord && <span className={c.live} role="status" data-fresh={false}><i aria-hidden />{`paused · updated ${lastWord}`}</span>}
         <span className={c.ctl}>
           {onLive && <button type="button" aria-pressed={live} onClick={onLive} title={live ? 'The queue updates every 4 s, the rest every 30 s. Tap to pause.' : 'Updates are paused. Tap to resume.'}>{live ? 'Pause' : 'Paused'}</button>}
           <button type="button" onClick={onRefresh} disabled={loading}>{loading ? '…' : 'Refresh'}</button>
