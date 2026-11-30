@@ -10,6 +10,9 @@ import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 import { currentContext, isReconfirmed } from '../lib/auth'
 import { contextActor } from '../lib/http/request-actor'
 import { sendRefusal } from '../lib/failure'
+import { auditOrThrow } from '../lib/audit'
+import { inviteOrigin } from './users'
+import { normalisePublicUrl, savePublicUrl, savedPublicUrl } from '../lib/notify/public-url'
 import { getNotifyService } from '../lib/notify'
 import {
   NotifyForbiddenError, NotifyInputError, NotifyNotFoundError, NotifyUnavailableError, publicUrlFrom,
@@ -53,14 +56,17 @@ export function buildNotifyRoutes(deps: { service?: NotifyService } = {}): Fasti
       return contextActor()
     }
 
-    fastify.get('/channels', async (_req, reply) => {
+    fastify.get('/channels', async (req, reply) => {
       try {
         return {
           ok: true,
           channels: await svc().listChannels(),
           meta: {
             kinds: CHANNEL_KINDS, families: FAMILIES, selfHostable: SELF_HOSTABLE, lockedOk: LOCKED_OK,
-            canSetUsableWhileLocked: actor().role === 'owner', publicUrlSet: !!publicUrlFrom(process.env),
+            canSetUsableWhileLocked: actor().role === 'owner', publicUrlSet: !!(publicUrlFrom(process.env) ?? savedPublicUrl()),
+            publicUrl: publicUrlFrom(process.env) ?? savedPublicUrl() ?? null,
+            publicUrlFromEnv: !!publicUrlFrom(process.env),
+            publicUrlSuggest: inviteOrigin(req),
           },
         }
       } catch (e) { return fail(reply, e) }
@@ -77,6 +83,19 @@ export function buildNotifyRoutes(deps: { service?: NotifyService } = {}): Fasti
       return !c || !isReconfirmed(c.sid)
     }
     const RECONFIRM = { ok: false, code: 'reconfirm_required', error: 'Re-enter your master password to mark a channel private' }
+
+    // PUT /public-url { url }: the address messages link to (an empty url clears it). Admin (every /api/settings route),
+    // audited first, never an API token's. The environment variable, when set, still wins.
+    fastify.put<{ Body: { url?: unknown } }>('/public-url', async (req, reply) => {
+      const raw = typeof req.body?.url === 'string' ? req.body.url : ''
+      if (raw.trim() !== '' && !normalisePublicUrl(raw)) return sendRefusal(reply, 400, 'bad_input', 'That is not a web address. Use the address you open HyperProx at, such as https://hyperprox.example.com.')
+      try {
+        const who = actor()
+        await auditOrThrow('notify.public-url', 'notifications', { by: who.email, set: raw.trim() !== '' })
+        const url = await savePublicUrl(raw, who.email)
+        return { ok: true, publicUrl: publicUrlFrom(process.env) ?? url ?? null }
+      } catch (e) { return fail(reply, e) }
+    })
 
     fastify.post('/channels', async (req, reply) => {
       if (await privateNeedsReconfirm(req.body, null)) return reply.status(403).send(RECONFIRM)

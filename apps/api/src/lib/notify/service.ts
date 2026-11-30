@@ -9,6 +9,7 @@
 //  out through here: views carry a mask, results carry a status and a code.
 // =============================================================================
 
+import { savedPublicUrl } from './public-url'
 import { unmarkPlain } from './render'
 import crypto from 'node:crypto'
 import dns from 'node:dns/promises'
@@ -124,7 +125,7 @@ export class NotifyService {
   }
 
   private env(): Env { return this.d.env ?? process.env }
-  private publicUrl(): string | undefined { return this.d.publicUrl ? this.d.publicUrl() : publicUrlFrom(this.env()) }
+  private publicUrl(): string | undefined { return this.d.publicUrl ? this.d.publicUrl() : publicUrlFrom(this.env()) ?? savedPublicUrl() }
   private now(): Date { return this.d.now?.() ?? new Date() }
   private log(m: string): void { this.d.log?.(`[notify] ${m}`) }
   /** A problem on a timer is logged once until it changes, so a down database is one line, not one every five seconds. */

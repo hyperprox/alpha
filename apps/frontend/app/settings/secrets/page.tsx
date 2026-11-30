@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { apiJson, atLeast } from '@/lib/api'
-import { useSession } from '@/lib/session'
+import { useReconnected, useSession } from '@/lib/session'
+import { ErrorNotice } from '@/components/layout/ErrorNotice'
 import { ReconfirmModal } from '@/components/vault/ReconfirmModal'
 import { BusyNote, CopyButton, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
-import { Details, HudHeader, Page, Panel, Pill, styles as ks, type StatChip } from '@/components/visual/kit'
+import { HudHeader, Page, Panel, Pill, styles as ks, type StatChip } from '@/components/visual/kit'
 import ss from '../settings.module.css'
 import { exact, inWords } from '../when'
 import { deleteArmed, deleteBody, deleteOutcome } from '@/lib/vault-delete'
@@ -188,6 +189,42 @@ function GenerateModal({ onDone, onClose }: { onDone: () => void; onClose: () =>
   )
 }
 
+function AddModal({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
+  const [name, setName] = useState('')
+  const [purpose, setPurpose] = useState('')
+  const [value, setValue] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true); setError('')
+    const r = await apiJson('/api/secrets/add', 'POST', { name: name.trim(), purpose: purpose.trim(), value })
+    if (!r.ok) { setError(r.error ?? 'Could not save it'); setBusy(false); return }
+    onDone()
+  }
+  return (
+    <Modal title="Add a secret" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <p className="text-sm" style={{ color: 'var(--text-soft)' }}>
+          Keep a key or password you already have in the vault. The value is saved there and never shown in this list; revealing it later asks for your master password.
+        </p>
+        <div><label htmlFor="a-name" style={LABEL}>Name</label>
+          <input id="a-name" autoFocus value={name} onChange={e => setName(e.target.value)} style={{ ...INPUT, fontFamily: 'var(--font-mono)' }} /></div>
+        <div><label htmlFor="a-purpose" style={LABEL}>What it is for</label>
+          <input id="a-purpose" value={purpose} onChange={e => setPurpose(e.target.value)} style={INPUT} /></div>
+        <div><label htmlFor="a-value" style={LABEL}>Value</label>
+          <input id="a-value" type="password" autoComplete="new-password" value={value} onChange={e => setValue(e.target.value)} style={{ ...INPUT, fontFamily: 'var(--font-mono)' }} /></div>
+        {error && <Notice kind="error">{error}</Notice>}
+        <div className="flex gap-2 justify-end">
+          <GhostButton type="button" onClick={onClose}>Cancel</GhostButton>
+          <PrimaryButton type="submit" disabled={busy || !name.trim() || !purpose.trim() || !value}>{busy ? 'Saving...' : 'Save to the vault'}</PrimaryButton>
+        </div>
+        {busy && <BusyNote>Saving to the vault — this takes about 10 seconds.</BusyNote>}
+      </form>
+    </Modal>
+  )
+}
+
 /** Delete one item: type its name to arm the button; the master password is asked again; it goes to the vault's trash. */
 function DeleteModal({ item, onDone, onClose }: { item: { id: string; name: string }; onDone: (message: string) => void; onClose: () => void }) {
   const name = item.name
@@ -243,17 +280,26 @@ export default function SecretsPage() {
   const [revealed, setRevealed] = useState<null | { name: string; values: Array<[string, string]> }>(null)
   const [sendFor, setSendFor] = useState<string | null>(null)
   const [generating, setGenerating] = useState(false)
+  const [adding, setAdding] = useState(false)
+  // The list could not be read (as opposed to: the vault is empty).
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [loadRef, setLoadRef] = useState<string | undefined>(undefined)
+  const [readAt, setReadAt] = useState<Date | null>(null)
   const [deleteFor, setDeleteFor] = useState<SecretRow | null>(null)
   const [toast, setToast] = useState('')
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const load = useCallback(async () => {
     const r = await apiJson('/api/secrets')
-    if (r.status === 403) { setError('Your role cannot view secrets.'); setRows([]); return }
-    if (!r.ok) { setError(r.error ?? 'Could not load secrets'); setRows([]); return }
-    setError(''); setRows(parseRows(r.body))
+    if (r.status === 403) { setError('Your role cannot view secrets.'); setLoadFailed(false); setRows([]); return }
+    // Not an empty list: the count stays unknown and the page offers Try again.
+    if (!r.ok) { setError(r.error ?? 'Could not load secrets'); setLoadRef(r.requestId); setRows(null); setLoadFailed(true); return }
+    setLoadFailed(false); setLoadRef(undefined)
+    setError(''); setRows(parseRows(r.body)); setReadAt(new Date())
   }, [])
   useEffect(() => { load() }, [load])
+  // HyperProx was restarting and is back: read the list again instead of leaving the error up.
+  useReconnected(() => { void load() })
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
   const flash = (m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 4000) }
@@ -287,19 +333,20 @@ export default function SecretsPage() {
     <Page>
       <HudHeader level={2} label="Secrets overview" icon="lock"
         eyebrow={<><Link href="/settings" style={{ color: 'inherit' }}>&larr; Settings</Link> · Secrets</>}
-        title={rows === null ? 'Loading secrets...' : `${rows.length} item${rows.length === 1 ? '' : 's'} in the vault`}
+        title={rows === null ? (loadFailed ? 'Secrets' : 'Loading secrets...') : `${rows.length} item${rows.length === 1 ? '' : 's'} in the vault`}
         chips={chips}
-        actions={canUse && <PrimaryButton onClick={() => setGenerating(true)}>Generate password</PrimaryButton>}>
-        <p className="text-sm" style={{ margin: 0, color: 'var(--text-soft)' }}>
+        actions={canUse && <span className="flex gap-2 flex-wrap"><PrimaryButton onClick={() => setAdding(true)}>Add a secret</PrimaryButton><GhostButton onClick={() => setGenerating(true)}>Generate password</GhostButton></span>}
+        intro={<p className="text-sm" style={{ margin: 0, color: 'var(--text-soft)' }}>
           What HyperProx holds in its vault. Values are never listed; revealing one needs your master password again.
-        </p>
-      </HudHeader>
+        </p>} />
 
       {toast && <Notice kind="info">{toast}</Notice>}
-      {error && <Notice kind="error">{error}</Notice>}
+      {error && (loadFailed ? <ErrorNotice message={error} reference={loadRef}><GhostButton onClick={() => { setError(''); void load() }}>Try again</GhostButton></ErrorNotice> : <Notice kind="error">{error}</Notice>)}
 
-      <Panel title="Vault items" sub="names only, never values">
-        {rows === null ? (
+      <Panel title="Vault items" sub={readAt ? `names only, never values · read ${readAt.toLocaleTimeString()}` : 'names only, never values'}>
+        {rows === null && loadFailed ? (
+          <p className={ks.empty}>The vault list is not available right now.</p>
+        ) : rows === null ? (
           <p className={`${ks.empty} animate-pulse`}>Loading secrets...</p>
         ) : rows.length === 0 && !error ? (
           <Notice kind="info">No secrets stored yet.</Notice>
@@ -315,7 +362,7 @@ export default function SecretsPage() {
                   </span>
                 </div>
                 <p className={ss.meta} title={exact(r.updatedAt)}>
-                  {r.updatedAt ? `updated ${inWords(r.updatedAt) ?? fmtDate(r.updatedAt)}` : 'no change date'}
+                  {r.updatedAt ? `updated ${inWords(r.updatedAt) ?? fmtDate(r.updatedAt)} (${fmtDate(r.updatedAt)})` : 'no change date'}
                 </p>
                 {canUse && (
                   r.managed ? <p className={ss.meta} style={{ marginTop: 'auto' }}>read-only</p> : (
@@ -333,32 +380,6 @@ export default function SecretsPage() {
         {role && !canUse && <div style={{ marginTop: 12 }}><Notice kind="info">Only owners and admins can reveal, send, generate or delete secrets.</Notice></div>}
       </Panel>
 
-      {rows && rows.length > 0 && (
-        <Details summary="Details" sub="every item, exact times">
-          <div className={ks.tableWrap}>
-            <table className={ks.table}>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Updated</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(r => (
-                  <tr key={r.id || r.name}>
-                    <td className="break-all" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-bright)' }}>
-                      {r.name}
-                      {r.managed && <span className="ml-2"><Pill>system</Pill></span>}
-                    </td>
-                    <td className="whitespace-nowrap" style={{ color: 'var(--text-soft)' }}>{fmtDate(r.updatedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Details>
-      )}
-
       {askConfirm && (
         <ReconfirmModal
           onClose={() => setAskConfirm(null)}
@@ -368,6 +389,7 @@ export default function SecretsPage() {
       {revealed && <RevealModal name={revealed.name} values={revealed.values} onClose={() => setRevealed(null)} />}
       {sendFor && <SendModal name={sendFor} fieldNames={rows?.find(x => x.name === sendFor)?.fields} onClose={() => setSendFor(null)} />}
       {deleteFor && <DeleteModal item={deleteFor} onClose={() => setDeleteFor(null)} onDone={m => { setDeleteFor(null); flash(m); load() }} />}
+      {adding && <AddModal onClose={() => setAdding(false)} onDone={() => { setAdding(false); flash('Secret saved to the vault.'); load() }} />}
       {generating && <GenerateModal onClose={() => setGenerating(false)} onDone={() => { setGenerating(false); flash('Password generated and saved to the vault.'); load() }} />}
     </Page>
   )

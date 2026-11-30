@@ -2,8 +2,8 @@
 
 import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
-import { atLeast, failureText } from '@/lib/api'
-import { useSession } from '@/lib/session'
+import { apiJson, atLeast, failureText } from '@/lib/api'
+import { useReconnected, useSession } from '@/lib/session'
 import { ErrorNotice } from '@/components/layout/ErrorNotice'
 import { HudHeader, Icon, Page, Panel, Pill, styles as ks, type StatChip } from '@/components/visual/kit'
 import ss from './settings.module.css'
@@ -66,7 +66,8 @@ const AREAS: Array<{ href: string; label: string; icon: string; sub: string }> =
   { href: '/settings/notifications',   label: 'Notifications',   icon: 'alarm',  sub: 'Where HyperProx tells you something needs attention.' },
   { href: '/settings/balance',         label: 'Load balancing & quiet windows', icon: 'check', sub: 'What a balancing plan evens out, and when guests may be moved: outside backups and your busy hours. Bandwidth for moves.' },
   { href: '/settings/naming',          label: 'Naming & addresses', icon: 'network', sub: 'The network, address range, ID scheme and DHCP policy for new guests.' },
-  { href: '/catalogue/settings',       label: 'Container ID rule', icon: 'plugin', sub: 'The older ID pattern, used only when Naming & addresses is not saved.' },
+  { href: '/catalogue/settings',       label: 'Container ID rule', icon: 'plugin', sub: 'The older ID pattern, used only until Naming & addresses is saved. This tile goes away once it is.' },
+  { href: '/settings/audit',           label: 'Audit log',       icon: 'check',  sub: 'Who did what and when: the last 200 recorded actions. Read-only.' },
   { href: '/updates#hyperprox',        label: 'HyperProx updates', icon: 'check', sub: 'This version, the update channel, and installing a newer HyperProx.' },
 ]
 
@@ -202,6 +203,61 @@ function ProviderSection({
 }
 
 // ---------------------------------------------------------------------------
+//  How long the vault stays unlocked with nobody signed in (About panel)
+// ---------------------------------------------------------------------------
+
+interface IdleLock { minutes: number; source: 'saved' | 'env' | 'default'; min: number; max: number }
+
+function IdleLockRow({ isOwner }: { isOwner: boolean }) {
+  const [v, setV] = useState<IdleLock | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [readAt, setReadAt] = useState<Date | null>(null)
+
+  const load = useCallback(async () => {
+    const r = await apiJson<{ data: IdleLock }>('/api/settings/vault/idle-lock')
+    if (r.ok && r.body?.data) { setV(r.body.data); setReadAt(new Date()) }
+  }, [])
+  useEffect(() => { void load() }, [load])
+  useReconnected(() => { void load() })
+
+  async function save() {
+    setBusy(true); setError('')
+    const r = await apiJson<{ data: IdleLock }>('/api/settings/vault/idle-lock', 'PUT', { minutes: Number(value) })
+    setBusy(false)
+    if (!r.ok || !r.body?.data) { setError(r.error ?? 'Could not save it'); return }
+    setV(r.body.data); setReadAt(new Date()); setEditing(false)
+  }
+
+  return (
+    <>
+      <dt style={{ color: 'var(--text-muted)' }}>Locks after</dt>
+      <dd>
+        {v === null ? <span style={{ color: 'var(--text-muted)' }}>reading…</span> : (
+          <>
+            <span className="font-mono" title={readAt ? `read ${readAt.toLocaleTimeString()}` : undefined}>{v.minutes} min idle</span>
+            <span style={{ color: 'var(--text-muted)' }}> · {v.source === 'saved' ? 'set here' : v.source === 'env' ? 'set when HyperProx was installed' : 'the default'}</span>
+            {isOwner && !editing && <> · <button type="button" className={ss.mini} onClick={() => { setValue(String(v.minutes)); setEditing(true) }}>Change</button></>}
+            {!isOwner && <span style={{ color: 'var(--text-muted)' }}> · only the owner changes it</span>}
+            {editing && (
+              <form onSubmit={e => { e.preventDefault(); void save() }} className="flex flex-wrap items-center gap-2" style={{ marginTop: 6 }}>
+                <input type="number" min={v.min} max={v.max} value={value} onChange={e => setValue(e.target.value)} aria-label="Minutes idle before the vault locks" className={ks.input} style={{ width: 96 }} />
+                <span style={{ color: 'var(--text-muted)' }}>minutes ({v.min} to {v.max})</span>
+                <button type="submit" className={`${ks.btn} ${ks.btnPri}`} disabled={busy || !value}>{busy ? 'Saving...' : 'Save'}</button>
+                <button type="button" className={`${ks.btn} ${ks.btnGhost}`} onClick={() => { setEditing(false); setError('') }}>Cancel</button>
+              </form>
+            )}
+            {error && <span role="alert" style={{ display: 'block', color: 'var(--crit-soft)', marginTop: 4 }}>{error}</span>}
+          </>
+        )}
+      </dd>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------------------
 //  Main settings page
 // ---------------------------------------------------------------------------
 
@@ -211,6 +267,11 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const { role, status } = useSession()
+  // Whether Naming & addresses is saved: if so the older Container ID rule is dead and its tile is hidden.
+  const [namingSaved, setNamingSaved] = useState<boolean | null>(null)
+  useEffect(() => {
+    void apiJson<{ data: { settings: unknown | null } }>('/api/catalogue/wizard/naming').then(r => { if (r.ok) setNamingSaved(!!r.body?.data?.settings) })
+  }, [])
 
   const fetchCategory = useCallback(async (category: string) => {
     const res  = await fetch(`/api/settings/${category}`)
@@ -242,6 +303,8 @@ export default function SettingsPage() {
     const want = new URLSearchParams(window.location.search).get('tab')
     if (want && want in CATEGORY_META) setTab(want as any)
   }, [loadAll])
+
+  useReconnected(loadAll)
 
   // Saving or testing a connection sends a stored secret somewhere, so the API asks for a confirmation first; the
   // shared dialog shows it and sends the request again (lib/confirm-bus.ts).
@@ -373,7 +436,7 @@ export default function SettingsPage() {
       {/* Section tiles: every other settings page, one tap away */}
       <Panel title="Settings areas" sub="everything else lives here">
         <ul className={ss.areas}>
-          {AREAS.map(a => (
+          {AREAS.filter(a => !(a.href === '/catalogue/settings' && namingSaved)).map(a => (
             <li key={a.href}>
               <Link href={a.href} className={ss.area}>
                 <span><Icon name={a.icon} />{a.label}<i aria-hidden>&rarr;</i></span>
@@ -389,6 +452,7 @@ export default function SettingsPage() {
           <dt style={{ color: 'var(--text-muted)' }}>Version</dt><dd className="font-mono">{APP_VERSION === 'unknown' ? 'dev' : `v${APP_VERSION}`}</dd>
           <dt style={{ color: 'var(--text-muted)' }}>Commit</dt><dd className="font-mono">{GIT_SHA || 'unknown'}</dd>
           <dt style={{ color: 'var(--text-muted)' }}>Build</dt><dd className="font-mono" title={GIT_DESCRIBE ? `git describe: ${GIT_DESCRIBE}` : undefined}>{versionLabel()}</dd>
+          <IdleLockRow isOwner={role === 'owner'} />
         </dl>
       </Panel>
 

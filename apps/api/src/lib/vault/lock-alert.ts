@@ -100,7 +100,7 @@ export function lockEvent(reason: AlertReason, idleMinutes?: number): NotifyEven
     type: 'vault.locked', severity: 'critical', title: 'HyperProx is locked',
     lines: [lockMessage(reason, idleMinutes)],
     link: `/login?locked=1&reason=${reason}`, linkLabel: 'Unlock',
-    hint: 'Sign in at /login on HyperProx to unlock (set HYPERPROX_PUBLIC_URL for a one-tap link).',
+    hint: 'Sign in at /login on HyperProx to unlock (save the address you open HyperProx at in Settings, Notifications, for a one-tap link).',
     subject: { kind: 'vault', name: reason }, fingerprint: 'vault.locked',
   }
 }
