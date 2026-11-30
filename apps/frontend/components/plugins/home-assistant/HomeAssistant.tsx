@@ -14,7 +14,8 @@
 // =============================================================================
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { IN_PAGE } from '@/lib/confirm-bus'
+import Link from 'next/link'
+import { IN_PAGE, askConfirm } from '@/lib/confirm-bus'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { useClusters } from '@/lib/clusters'
@@ -470,7 +471,7 @@ function InstanceForm({ inst, onSaved, onCancel }: { inst: Instance | null; onSa
   }
 
   const remove = async () => {
-    if (!inst || !window.confirm(`Remove ${inst.name} from HyperProx? Its token is deleted from the vault. Home Assistant itself is not touched.`)) return
+    if (!inst || !(await askConfirm({ summary: `Remove ${inst.name} from HyperProx? Its token is deleted from the vault. Home Assistant itself is not touched.` }))) return
     const r = await apiJson(`${API}/instances/${inst.id}`, 'DELETE', undefined, IN_PAGE)
     if (!r.ok) { setErr(r.error ?? 'Could not remove'); return }
     onSaved()
@@ -605,7 +606,7 @@ export function ClusterHomeTab({ clusterId, kind }: { clusterId: string; kind: '
   const [sel, setSel] = useState<string | null>(null)
   if (error) return <Notice kind="error">{error}</Notice>
   if (!list) return <BusyNote>Reading…</BusyNote>
-  if (!mine.length) return <Notice kind="info">No Home Assistant is linked to this server. Link one in Plug-ins → Home Assistant → Settings.</Notice>
+  if (!mine.length) return <Notice kind="info">No Home Assistant is linked to this server. <Link href="/plugins/home-assistant" style={{ color: 'var(--accent)' }}>Add a house</Link> on the Home Assistant page.</Notice>
   const inst = mine.find(i => i.id === sel) ?? mine[0]
   return (
     <div className="flex flex-col gap-3">
