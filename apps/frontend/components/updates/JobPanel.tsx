@@ -51,21 +51,30 @@ export function StepList({ steps, onRollback }: { steps: UpdatesStep[]; onRollba
   )
 }
 
-function LogTail({ lines, steps }: { lines: LogLine[]; steps: UpdatesStep[] }) {
+function LogTail({ lines, steps, selected, onClear }: { lines: LogLine[]; steps: UpdatesStep[]; selected: string | null; onClear: () => void }) {
   const el = useRef<HTMLPreElement>(null)
   const pinned = useRef(true)
+  const [wrap, setWrap] = useState(false)
+  const target = (id: string) => steps.find(x => x.id === id)?.target ?? ''
+  const shown = selected ? lines.filter(l => target(l.stepId) === selected) : lines
   // Follow the tail only while the reader is at the bottom; scrolling up to read must not be yanked back.
-  useEffect(() => { const e = el.current; if (e && pinned.current) e.scrollTop = e.scrollHeight }, [lines])
-  const label = (id: string) => { const s = steps.find(x => x.id === id); return s ? `${s.target}` : '' }
+  useEffect(() => { const e = el.current; if (e && pinned.current) e.scrollTop = e.scrollHeight }, [shown.length, selected])
   return (
-    <pre ref={el} tabIndex={0} aria-label="Live log" aria-live="off"
-         onScroll={e => { const t = e.currentTarget; pinned.current = t.scrollHeight - t.scrollTop - t.clientHeight < 24 }}
-         className="h-56 overflow-auto rounded-md border px-3 py-2 font-mono text-xs"
-         style={{ background: 'var(--ground-inset)', borderColor: 'var(--border)', color: 'var(--text)' }}>
-      {lines.length === 0
-        ? <span style={{ color: 'var(--text-dimmer)' }}>Waiting for output...</span>
-        : lines.map((l, i) => <div key={i}><span style={{ color: 'var(--text-dimmer)' }}>{label(l.stepId)} </span>{l.line}</div>)}
-    </pre>
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+        <span>{selected ? `Output of ${selected}` : 'Output of the whole run'}</span>
+        {selected && <button type="button" onClick={onClear} className="underline-offset-2 hover:underline" style={{ color: 'var(--text-soft)', minHeight: 32 }}>show everything</button>}
+        <button type="button" onClick={() => setWrap(w => !w)} aria-pressed={wrap} className="underline-offset-2 hover:underline" style={{ color: 'var(--text-soft)', minHeight: 32 }}>{wrap ? 'no wrap' : 'wrap lines'}</button>
+      </div>
+      <pre ref={el} tabIndex={0} aria-label="Live log" aria-live="off"
+           onScroll={e => { const t = e.currentTarget; pinned.current = t.scrollHeight - t.scrollTop - t.clientHeight < 24 }}
+           className="overflow-auto rounded-md border px-3 py-2 font-mono text-xs"
+           style={{ height: '50vh', minHeight: 360, whiteSpace: wrap ? 'pre-wrap' : 'pre', overflowWrap: wrap ? 'anywhere' : 'normal', background: 'var(--ground-inset)', borderColor: 'var(--border)', color: 'var(--text)' }}>
+        {shown.length === 0
+          ? <span style={{ color: 'var(--text-dimmer)' }}>Waiting for output...</span>
+          : shown.map((l, i) => <div key={i}><span style={{ color: 'var(--text-dimmer)' }}>{selected ? '' : `${target(l.stepId)} `}</span>{l.line}</div>)}
+      </pre>
+    </div>
   )
 }
 
@@ -93,6 +102,7 @@ export function JobPanel({ job, logs, busy, onConfirm, onCancel, onResume, onRol
   onRollback?: (target: string) => void
 }) {
   const awaiting = job.status === 'awaiting-confirm'
+  const [selected, setSelected] = useState<string | null>(null)
   const done = job.steps.filter(s => s.status === 'ok' || s.status === 'skipped').length
   return (
     <Panel
@@ -126,16 +136,16 @@ export function JobPanel({ job, logs, busy, onConfirm, onCancel, onResume, onRol
         ) : (
           <>
             {job.steps.length > 0 && <FlowPipeline stages={stepStages(job.steps)} label="Progress of this run by kind of step" />}
-            {job.steps.length > 0
-              ? <RunView job={job} onRollback={job.status === 'paused' && !busy ? onRollback : undefined} />
-              : <PlanList plan={job.plan} />}
-            <LogTail lines={logs} steps={job.steps} />
+            <LogTail lines={logs} steps={job.steps} selected={selected} onClear={() => setSelected(null)} />
             {(job.status === 'running' || job.status === 'paused') && (
               <div className="flex items-center gap-3">
                 <Btn kind="danger" onClick={onCancel} disabled={busy}>Cancel</Btn>
                 <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Stops after the current step finishes; it does not roll anything back.</span>
               </div>
             )}
+            {job.steps.length > 0
+              ? <RunView job={job} selected={selected} onSelect={t => setSelected(cur => cur === t ? null : t)} onRollback={job.status === 'paused' && !busy ? onRollback : undefined} />
+              : <PlanList plan={job.plan} />}
           </>
         )}
       </div>

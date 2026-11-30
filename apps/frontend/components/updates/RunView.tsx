@@ -21,7 +21,7 @@ function Cell({ s, action, open, onOpen }: { s: UpdatesStep | null; action: stri
     : <span {...common}><StepIcon status={s.status} /></span>
 }
 
-function Row({ m, cols, onRollback, tpl }: { m: Machine; cols: string[]; onRollback?: (target: string) => void; tpl: string }) {
+function Row({ m, cols, onRollback, tpl, selected, onSelect }: { m: Machine; cols: string[]; onRollback?: (target: string) => void; tpl: string; selected?: string | null; onSelect?: (t: string) => void }) {
   const [open, setOpen] = useState<string | null>(null)
   const bad = m.steps.filter(s => s.status === 'failed')
   const shown = m.steps.find(s => s.id === open)
@@ -30,7 +30,9 @@ function Row({ m, cols, onRollback, tpl }: { m: Machine; cols: string[]; onRollb
         style={{ borderColor: m.status === 'failed' ? 'var(--crit)' : 'var(--border-dim)', background: m.status === 'failed' ? 'var(--surface-notice)' : undefined }}>
       <div className="run-row" style={{ ['--tpl' as string]: tpl }}>
         <span className="flex min-w-0 items-baseline gap-2 text-sm">
-          <span className="truncate" style={{ color: 'var(--text-bright)' }} title={m.label}>{m.label}</span>
+          {onSelect
+            ? <button type="button" onClick={() => onSelect(m.target)} aria-pressed={selected === m.target} className="truncate text-left hover:underline" style={{ color: selected === m.target ? 'var(--accent)' : 'var(--text-bright)', minHeight: 32 }} title={`Show the output of ${m.label}`}>{m.label}</button>
+            : <span className="truncate" style={{ color: 'var(--text-bright)' }} title={m.label}>{m.label}</span>}
           {m.note && <span className="shrink-0 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{m.note}</span>}
         </span>
         <span className="run-cells">
@@ -50,7 +52,7 @@ function Row({ m, cols, onRollback, tpl }: { m: Machine; cols: string[]; onRollb
   )
 }
 
-function Group({ title, rows, onRollback, startOpen }: { title: string; rows: Machine[]; onRollback?: (t: string) => void; startOpen?: boolean }) {
+function Group({ title, rows, onRollback, startOpen, selected, onSelect }: { title: string; rows: Machine[]; onRollback?: (t: string) => void; startOpen?: boolean; selected?: string | null; onSelect?: (t: string) => void }) {
   const [showDone, setShowDone] = useState(!!startOpen)
   if (!rows.length) return null
   const cols = stageColumns(rows)
@@ -63,14 +65,14 @@ function Group({ title, rows, onRollback, startOpen }: { title: string; rows: Ma
         <h3 className="font-semibold">{title}</h3>
         <span className="run-cells" aria-hidden>{cols.map(a => <span key={a} className="inline-block text-center" style={{ width: CELL, fontSize: 10 }}>{short(a)}</span>)}</span>
       </div>
-      {active.length > 0 && <ul className="space-y-1">{active.map(m => <Row key={m.target} m={m} cols={cols} tpl={tpl} onRollback={onRollback} />)}</ul>}
+      {active.length > 0 && <ul className="space-y-1">{active.map(m => <Row key={m.target} m={m} cols={cols} tpl={tpl} onRollback={onRollback} selected={selected} onSelect={onSelect} />)}</ul>}
       {settled.length > 0 && (
         <>
           <button type="button" onClick={() => setShowDone(v => !v)} aria-expanded={showDone} className="inline-flex items-center text-sm underline-offset-2 hover:underline"
                   style={{ color: 'var(--text-soft)', minHeight: 44 }}>
             {settled.length} done ✓ · {showDone ? 'hide' : 'show'}
           </button>
-          {showDone && <ul className="space-y-1">{settled.map(m => <Row key={m.target} m={m} cols={cols} tpl={tpl} onRollback={onRollback} />)}</ul>}
+          {showDone && <ul className="space-y-1">{settled.map(m => <Row key={m.target} m={m} cols={cols} tpl={tpl} onRollback={onRollback} selected={selected} onSelect={onSelect} />)}</ul>}
         </>
       )}
     </section>
@@ -78,14 +80,14 @@ function Group({ title, rows, onRollback, startOpen }: { title: string; rows: Ma
 }
 
 /** The steps of a run as a matrix: one row per machine, one column per stage, a mark in each cell. */
-export function RunView({ job, onRollback, startOpen }: { job: Pick<UpdatesJob, 'plan' | 'steps'>; onRollback?: (target: string) => void; startOpen?: boolean }) {
+export function RunView({ job, onRollback, startOpen, selected, onSelect }: { job: Pick<UpdatesJob, 'plan' | 'steps'>; onRollback?: (target: string) => void; startOpen?: boolean; selected?: string | null; onSelect?: (target: string) => void }) {
   const rows = machinesOf(job.steps, job.plan)
   return (
     <div className="space-y-4" data-runview>
       <style>{`.run-row{display:grid;grid-template-columns:var(--tpl);align-items:center;column-gap:8px}.run-cells{display:flex;justify-content:flex-end}
         @media (max-width:640px){.run-row{grid-template-columns:1fr}.run-cells{justify-content:flex-start;flex-wrap:wrap}.run-head .run-cells{display:none}}`}</style>
-      <Group title="Guests" rows={rows.filter(m => m.kind === 'guest')} onRollback={onRollback} startOpen={startOpen} />
-      <Group title="Nodes and cluster" rows={rows.filter(m => m.kind === 'node')} onRollback={onRollback} startOpen={startOpen} />
+      <Group title="Guests" rows={rows.filter(m => m.kind === 'guest')} onRollback={onRollback} startOpen={startOpen} selected={selected} onSelect={onSelect} />
+      <Group title="Nodes and cluster" rows={rows.filter(m => m.kind === 'node')} onRollback={onRollback} startOpen={startOpen} selected={selected} onSelect={onSelect} />
     </div>
   )
 }
