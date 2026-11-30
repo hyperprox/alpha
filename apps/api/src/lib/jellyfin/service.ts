@@ -12,7 +12,6 @@ import { PreviewStore, executePlan, type EngineDeps, type ItemResult, type Plan,
 import { mapToHost, type HostDeleteStep } from '../plex-remove/host-delete'
 import { duplicateMovies, ffmpegFailures, libraryRows, neverWatched, scanTask, virtualFolders, type JfRow } from './logic'
 import { pbsSetupNodeRunner } from '../pbs/setup-deps'
-import { findPlugin } from '../../plugins'
 
 const SCOPE = 'jellyfin-library'
 const GUEST = /^([A-Za-z0-9-]{1,63}):(\d{3,9})$/
@@ -26,7 +25,8 @@ export interface JfFixDeps {
 export const realFixDeps = (): JfFixDeps => ({
   settings: () => getSettings('jellyfin').catch(() => ({} as Record<string, string>)),
   nodeRun: pbsSetupNodeRunner,
-  client: async () => { const p = findPlugin('jellyfin'); return p ? pluginEndpointClient(p, 'default') : null },
+  // Loaded when used: the plug-in list imports the Jellyfin plug-in, which imports this file.
+  client: async () => { const p = (await import('../../plugins')).findPlugin('jellyfin'); return p ? pluginEndpointClient(p, 'default') : null },
 })
 
 /** "node:ctid" from the plug-in's settings, or null. */

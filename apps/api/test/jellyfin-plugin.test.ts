@@ -68,7 +68,7 @@ test('library rows, never watched, duplicates', () => {
 
 test('the plug-in is registered, API-key authenticated, and declares its update provider', () => {
   assert.ok(PLUGINS.includes(jellyfinPlugin)); assert.equal(findPlugin('jellyfin'), jellyfinPlugin)
-  assert.deepEqual(jellyfinPlugin.manifest.auth, { kind: 'header', header: 'X-Emby-Token', fromSetting: 'jellyfin_key' })
+  assert.deepEqual(jellyfinPlugin.manifest.auth, { kind: 'header', header: 'Authorization', fromSetting: 'jellyfin_key', prefix: 'MediaBrowser Token=' })
   assert.equal(jellyfinPlugin.manifest.settings.find(s => s.key === 'jellyfin_key')?.type, 'secret')
   assert.equal(jellyfinPlugin.manifest.settings.find(s => s.key === 'jellyfin_password')?.type, 'secret')
   assert.equal(jellyfinPlugin.appUpdates?.[0].id, 'jellyfin')
