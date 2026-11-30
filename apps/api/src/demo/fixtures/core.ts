@@ -127,10 +127,11 @@ function spaceDemo() {
     bins: [{ id: '0123456789', path: '/media/.recyclebin', apps: [{ app: 'Sonarr', cleanupDays: 1 }, { app: 'Radarr', cleanupDays: 1 }], status: 'ok', bytes: 64 * GB, files: 212, oldest: now - 20 * 3600_000,
       itemCount: 3, more: false, odd: false, items: [], canEmpty: true, why: null, listing: '0123456789abcdef01234567', readAt: now }],
     binsOff: ['Lidarr'],
+    foldersError: null,
     folders: [{ mount: '/mnt/media', bytes: 14.2 * TB, files: 410_000, folders: [
       { path: '/mnt/media/Series', name: 'Series', bytes: 7.1 * TB, files: 200_000, share: 0.5, children: [{ path: '/mnt/media/Series/Example Show', name: 'Example Show', bytes: 1.2 * TB, files: 900, share: 0.08, children: [] }] },
       { path: '/mnt/media/Movies', name: 'Movies', bytes: 5.0 * TB, files: 3000, share: 0.35, children: [] }, { path: '/mnt/media/Music', name: 'Music', bytes: 1.4 * TB, files: 90_000, share: 0.1, children: [] }] }],
-    images: [{ pool: 'fast', name: 'vm-110-disk-0', provisioned: 200 * GB, guest: { vmid: 110, name: 'web', type: 'qemu' } }],
+    images: [{ pool: 'fast', name: 'vm-110-disk-0', provisioned: 200 * GB, snapshots: 2, guest: { vmid: 110, name: 'web', type: 'qemu' } }],
     activity: { pools: [{ name: 'media', readBps: 96e6, writeBps: 0, readIops: 43, writeIops: 49 }, { name: 'fast', readBps: 9e5, writeBps: 6e5, readIops: 46, writeIops: 60 }],
       guests: [{ id: 'lxc/210', vmid: 210, name: 'media-server', readBps: 80e6, writeBps: 2e6 }], recovery: null },
     problems: [{ id: 'fill:media', level: 'warn', title: 'media is on course to fill in about 5 weeks', detail: 'At the last 7 days\' rate (90 GB a day) it runs out of room.', action: { kind: 'open', section: 'folders' } }],

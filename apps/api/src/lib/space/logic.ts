@@ -43,6 +43,7 @@ export function json<T = any>(s: string | undefined): T | null {
 
 /** Read-only: the cluster's numbers, in one SSH session. Every command has its own timeout and its errors are dropped. */
 export const SPACE_SCRIPT = String.raw`export LC_ALL=C
+xa() { if command -v getfattr >/dev/null 2>&1; then getfattr -n "$1" --only-values "$2" 2>/dev/null; elif command -v python3 >/dev/null 2>&1; then python3 -c 'import os,sys; sys.stdout.write(os.getxattr(sys.argv[2], sys.argv[1]).decode())' "$1" "$2" 2>/dev/null; fi; }
 sec() { printf '\n@@%s\n' "$1"; }
 c() { local t="$1"; shift; timeout "$t" "$@" 2>/dev/null; }
 sec df;    c 25 ceph df -f json
@@ -60,21 +61,25 @@ for p in $(c 20 ceph osd pool ls | head -40); do
   sec "trash:$p";  c 15 rbd trash ls --pool "$p" --format json
   sec "images:$p"; c 25 rbd ls -l --pool "$p" --format json
 done
-for M in $(findmnt -rn -t ceph -o TARGET 2>/dev/null | head -3); do
+mounts="$(findmnt -rn -t ceph -o TARGET 2>/dev/null | head -3)"
+[ -n "$mounts" ] || { sec nomount; echo 1; }
+for M in $mounts; do
   [ -d "$M" ] || continue
   sec "dir:$M"
-  printf 'self\t%s\t%s\n' "$(getfattr -n ceph.dir.rbytes --only-values "$M" 2>/dev/null)" "$(getfattr -n ceph.dir.rfiles --only-values "$M" 2>/dev/null)"
+  rb="$(xa ceph.dir.rbytes "$M")"
+  case "$rb" in ''|*[!0-9]*) printf 'err\tCephFS is mounted here but its sizes could not be read (the node needs getfattr or python3).\n'; continue;; esac
+  printf 'self\t%s\t%s\n' "$rb" "$(xa ceph.dir.rfiles "$M")"
   kids=""
   for d in "$M"/*/ "$M"/.[!.]*/; do
     [ -d "$d" ] || continue; d="\${d%/}"; [ -L "$d" ] && continue
-    kids="$kids$(printf 'child\t%s\t%s\t%s' "$(getfattr -n ceph.dir.rbytes --only-values "$d" 2>/dev/null)" "$(getfattr -n ceph.dir.rfiles --only-values "$d" 2>/dev/null)" "$d")
+    kids="$kids$(printf 'child\t%s\t%s\t%s' "$(xa ceph.dir.rbytes "$d")" "$(xa ceph.dir.rfiles "$d")" "$d")
 "
   done
   printf '%s' "$kids"
   printf '%s' "$kids" | sort -t $'\t' -k2,2nr | head -3 | cut -f4 | while IFS= read -r top; do
     for d in "$top"/*/; do
       [ -d "$d" ] || continue; d="\${d%/}"; [ -L "$d" ] && continue
-      printf 'sub\t%s\t%s\t%s\n' "$(getfattr -n ceph.dir.rbytes --only-values "$d" 2>/dev/null)" "$(getfattr -n ceph.dir.rfiles --only-values "$d" 2>/dev/null)" "$d"
+      printf 'sub\t%s\t%s\t%s\n' "$(xa ceph.dir.rbytes "$d")" "$(xa ceph.dir.rfiles "$d")" "$d"
     done
   done
 done
@@ -125,6 +130,7 @@ export function pickRoot(bin: string, roots: string[]): { root: string; prefix: 
  */
 function findBin(bin: string, prefix: string, root: string): string {
   return String.raw`export LC_ALL=C
+xa() { if command -v getfattr >/dev/null 2>&1; then getfattr -n "$1" --only-values "$2" 2>/dev/null; elif command -v python3 >/dev/null 2>&1; then python3 -c 'import os,sys; sys.stdout.write(os.getxattr(sys.argv[2], sys.argv[1]).decode())' "$1" "$2" 2>/dev/null; fi; }
 BIN=${shellQuote(bin)}; PFX=${shellQuote(prefix)}; ROOT=${shellQuote(root)}
 rb="\${BIN#"$PFX"}"; rt="\${ROOT#"$PFX"}"
 real=""; mapped=""
@@ -148,8 +154,8 @@ if [ -z "$real" ]; then echo "STATUS absent"; exit 0; fi
 export function binReadScript(bin: string, prefix: string, root: string): string {
   return findBin(bin, prefix, root) + String.raw`echo "STATUS ok"
 echo "HOST $real"
-echo "BYTES $(getfattr -n ceph.dir.rbytes --only-values "$real" 2>/dev/null)"
-echo "FILES $(getfattr -n ceph.dir.rfiles --only-values "$real" 2>/dev/null)"
+echo "BYTES $(xa ceph.dir.rbytes "$real")"
+echo "FILES $(xa ceph.dir.rfiles "$real")"
 echo "OLDEST $(timeout 20 find "$real" -type f -printf '%T@\n' 2>/dev/null | sort -n | head -1)"
 n=0
 for e in "$real"/* "$real"/.[!.]*; do
@@ -157,7 +163,7 @@ for e in "$real"/* "$real"/.[!.]*; do
   name="\${e##*/}"
   case "$name" in *$'\n'*|*$'\r'*|*$'\t'*) echo "ODD 1"; continue;; esac
   n=$((n+1)); [ "$n" -gt 5000 ] && { echo "MORE 1"; break; }
-  if [ -d "$e" ] && [ ! -L "$e" ]; then b="$(getfattr -n ceph.dir.rbytes --only-values "$e" 2>/dev/null)"; else b="$(stat -c %s -- "$e" 2>/dev/null)"; fi
+  if [ -d "$e" ] && [ ! -L "$e" ]; then b="$(xa ceph.dir.rbytes "$e")"; else b="$(stat -c %s -- "$e" 2>/dev/null)"; fi
   printf 'ITEM\t%s\t%s\t%s\n' "$b" "$(stat -c %Y -- "$e" 2>/dev/null)" "$name"
 done
 `.replace(/\\\$\{/g, '${')
@@ -383,16 +389,19 @@ export function daysWords(d: number): string {
 
 export interface Folder { path: string; name: string; bytes: number; files: number; share: number; children: Folder[] }
 
-export function parseFolders(out: Record<string, string>): { mount: string; bytes: number; files: number; folders: Folder[] }[] {
-  const res: { mount: string; bytes: number; files: number; folders: Folder[] }[] = []
+export interface MountFolders { mount: string; bytes: number; files: number; folders: Folder[]; error?: string }
+
+export function parseFolders(out: Record<string, string>): MountFolders[] {
+  const res: MountFolders[] = []
   for (const key of Object.keys(out)) {
     if (!key.startsWith('dir:')) continue
     const mount = key.slice(4)
-    let total = 0; let files = 0
+    let total = 0; let files = 0; let error: string | undefined
     const kids: Folder[] = []; const subs: Folder[] = []
     for (const line of out[key].split('\n')) {
       const c = line.split('\t')
-      if (c[0] === 'self') { total = num(c[1]) ?? 0; files = num(c[2]) ?? 0 }
+      if (c[0] === 'err') error = c.slice(1).join(' ')
+      else if (c[0] === 'self') { total = num(c[1]) ?? 0; files = num(c[2]) ?? 0 }
       else if ((c[0] === 'child' || c[0] === 'sub') && c.length >= 4) {
         const path = c.slice(3).join('\t'); const bytes = num(c[1]); if (bytes === null) continue
         ;(c[0] === 'child' ? kids : subs).push({ path, name: path.slice(path.lastIndexOf('/') + 1), bytes, files: num(c[2]) ?? 0, share: 0, children: [] })
@@ -403,27 +412,33 @@ export function parseFolders(out: Record<string, string>): { mount: string; byte
       k.children = subs.filter(s => s.path.startsWith(k.path + '/') && !s.path.slice(k.path.length + 1).includes('/'))
         .sort((a, b) => b.bytes - a.bytes).slice(0, 6).map(s => ({ ...s, share: total > 0 ? s.bytes / total : 0 }))
     }
-    res.push({ mount, bytes: total, files, folders: kids.sort((a, b) => b.bytes - a.bytes).slice(0, 12) })
+    res.push(error ? { mount, bytes: 0, files: 0, folders: [], error } : { mount, bytes: total, files, folders: kids.sort((a, b) => b.bytes - a.bytes).slice(0, 12) })
   }
   return res
 }
 
-export interface RbdImage { pool: string; name: string; provisioned: number; guest: { vmid: number; name: string; type: string } | null }
+export interface RbdImage { pool: string; name: string; provisioned: number; snapshots: number; guest: { vmid: number; name: string; type: string } | null }
 
+/** `rbd ls -l` lists an image once and then once more for each snapshot ("image@snap"): one image, with its snapshots counted. */
 export function parseImages(out: Record<string, string>, guests: Map<number, { name: string; type: string }>): RbdImage[] {
-  const res: RbdImage[] = []
+  const res = new Map<string, RbdImage>()
+  const snaps = new Map<string, number>()
   for (const key of Object.keys(out)) {
     if (!key.startsWith('images:')) continue
     const pool = key.slice(7)
     const rows = json<any[]>(out[key]) ?? []
     for (const r of Array.isArray(rows) ? rows : []) {
       const size = num(r?.size); if (size === null || !r?.image) continue
+      const id = `${pool}/${r.image}`
+      if (r.snapshot) { snaps.set(id, (snaps.get(id) ?? 0) + 1); continue }
+      if (res.has(id)) continue
       const m = /^(?:vm|base)-(\d+)-/.exec(String(r.image))
       const g = m ? guests.get(Number(m[1])) : undefined
-      res.push({ pool, name: String(r.image), provisioned: size, guest: g ? { vmid: Number(m![1]), ...g } : null })
+      res.set(id, { pool, name: String(r.image), provisioned: size, snapshots: 0, guest: g ? { vmid: Number(m![1]), ...g } : null })
     }
   }
-  return res.sort((a, b) => b.provisioned - a.provisioned).slice(0, 8)
+  for (const [id, n] of snaps) { const i = res.get(id); if (i) i.snapshots = n }
+  return [...res.values()].sort((a, b) => b.provisioned - a.provisioned).slice(0, 8)
 }
 
 export interface TrashItem { pool: string; name: string; deletedAt: number | null }

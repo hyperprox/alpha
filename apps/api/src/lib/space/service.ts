@@ -11,7 +11,7 @@
 import {
   SPACE_SCRIPT, binEmptyScript, binReadScript, buildPools, buildProblems, buildTrend, cleanContainerPath, computePurge, fullnessSentence, fullLevel,
   joinGuestIo, json, listingId, parseActivity, parseBinReading, parseFolders, parseImages, parseTrash, pickRoot, ratiosOf, safeEntryName, sections,
-  type BinReading, type Folder, type GuestIo, type PoolActivity, type PoolSpace, type Problem, type Purge, type RbdImage, type Ratios, type Recovery, type Trend, type TrashItem, type Point,
+  type BinReading, type Folder, type MountFolders, type GuestIo, type PoolActivity, type PoolSpace, type Problem, type Purge, type RbdImage, type Ratios, type Recovery, type Trend, type TrashItem, type Point,
 } from './logic'
 import { createHash } from 'node:crypto'
 
@@ -45,7 +45,7 @@ export interface Bin {
 export interface SpaceReport {
   readAt: number; ratios: Ratios | null; pools: Array<PoolSpace & { sentence: string | null; level: string; trend: Trend | null }>
   purge: Purge[]; trash: TrashItem[]; bins: Bin[]; binsOff: string[]
-  folders: Array<{ mount: string; bytes: number; files: number; folders: Folder[] }>; images: RbdImage[]
+  folders: MountFolders[]; foldersError: string | null; images: RbdImage[]
   activity: { pools: PoolActivity[]; guests: GuestIo[]; recovery: Recovery | null }
   problems: Problem[]
   sources: { ceph: Source; metrics: Source; arr: Source }
@@ -102,7 +102,7 @@ export class SpaceService {
       const fs = k.slice(6)
       const pq = json<any>(sec[k])?.purge_queue ?? {}
       const cache = json<any>(sec[`cache:${fs}`])?.mds_cache ?? {}
-      const root = folders[0]?.bytes ?? null
+      const root = folders.find(f => !f.error)?.bytes ?? null
       purge.push(computePurge({
         fs, poolStored: dataPool?.stored ?? null, rootBytes: root, history: dataPool ? metrics?.recent.get(dataPool.id) ?? [] : [],
         queued: Number(pq.pq_item_in_journal) || 0, opsRunning: Number(pq.pq_executing_ops) || 0,
@@ -118,7 +118,7 @@ export class SpaceService {
     const poolRows = pools.map(p => ({ ...p, sentence: ratios ? fullnessSentence(p, ratios) : null, level: p.fullest && ratios ? fullLevel(p.fullest.percent, ratios) : 'ok', trend: trends.get(p.id) ?? null }))
     const problems = ratios ? buildProblems({ ratios, pools, trends: [...trends.values()], purge, bins, trash, fmt: fmtBytes }) : []
     return {
-      readAt: now, ratios, pools: poolRows, purge, trash, bins, binsOff, folders, images: parseImages(sec, guests),
+      readAt: now, ratios, pools: poolRows, purge, trash, bins, binsOff, folders, foldersError: !sources.ceph.ok ? null : 'nomount' in sec ? 'CephFS is not mounted on the node HyperProx reads from, so folder sizes cannot be shown.' : folders.length === 0 ? 'No CephFS file system was found on that node.' : folders.every(f => f.error) ? folders[0].error! : null, images: parseImages(sec, guests),
       activity: { pools: act.pools, guests: metrics?.guestIo ?? [], recovery: sources.ceph.ok ? act.recovery : null }, problems, sources,
     }
   }
