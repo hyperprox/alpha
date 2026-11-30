@@ -16,7 +16,7 @@ import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { BusyNote, Notice } from '@/components/vault/ui'
 import { HudHeader, Icon, Panel, Pill, ProgressBar, SemiGauge, styles as vs } from '@/components/visual/kit'
-import { PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
+import { NotSetUp, PluginSwitcher, ReadBar, useSetupState } from '@/components/plugins/visual/plugin-kit'
 import { AppUpdateButton } from '@/components/updates/AppUpdateDialog'
 import { MODEL_NAME, anyPulling, expiry, fitTone, gaugeMax, modelFacts, placement, plural, shelfOrder, shownRecommendations, size, type Consumer, type Model, type Overview, type PullView, type Problem, type Recommendation } from './logic'
 import { PluginUpdatesLine } from '@/components/updates/PluginUpdates'
@@ -145,10 +145,17 @@ export function OllamaPage() {
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null)
   const [typed, setTyped] = useState('')
   const [now, setNow] = useState(() => Date.now())
+  const [readAt, setReadAt] = useState<number | null>(null)
+  const [loading, setLoading] = useState(false)
+  const setup = useSetupState('ollama')
+  // "Expires in" counts down from the clock, not from the last read, so it keeps moving between reads.
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t) }, [])
 
   const load = useCallback(async () => {
+    setLoading(true)
     const r = await apiJson<{ data: Overview }>(`${API}/overview`)
-    if (r.ok) { setO(r.body!.data); setError(null); setNow(Date.now()) } else setError(r.error ?? 'Could not read Ollama.')
+    setLoading(false)
+    if (r.ok) { setO(r.body!.data); setError(null); setNow(Date.now()); setReadAt(Date.now()) } else setError(r.error ?? 'Could not read Ollama.')
   }, [])
   useEffect(() => { if (admin) void load() }, [admin, load])
   const pulling = anyPulling(o)
@@ -186,9 +193,11 @@ export function OllamaPage() {
   return (
     <div className={vs.page}>
       <PluginSwitcher current="ollama" />
-      <HudHeader eyebrow="Plug-in · AI" title="Ollama" icon="cloud" chips={chips} />
-      {error && <Notice kind="error">{error}{' '}<Link href="/ai" style={{ color: 'var(--hx-accent)' }}>Connect an Ollama on the AI page</Link>{' or '}<Link href="/catalogue?recipe=ollama" style={{ color: 'var(--hx-accent)' }}>install one from the Catalogue</Link></Notice>}
-      {!o && !error && <BusyNote>Reading Ollama…</BusyNote>}
+      <HudHeader eyebrow="Plug-in · AI" title="Ollama" icon="cloud" chips={chips} actions={<ReadBar readAt={readAt} loading={loading} onRefresh={() => void load()} />} />
+      {setup.configured === false && !o
+        ? <NotSetUp id="ollama" name="Ollama" needs={setup.needs} hasSettings={setup.hasSettings} installHref="/catalogue?recipe=ollama" installLabel="Install Ollama from the Catalogue" />
+        : error && <Notice kind="error">{error}{' '}<button type="button" onClick={() => void load()} disabled={loading} style={{ color: 'var(--hx-accent)', textDecoration: 'underline' }}>Check again</button>{' · '}<Link href="/ai" style={{ color: 'var(--hx-accent)' }}>Connect an Ollama on the AI page</Link></Notice>}
+      {!o && !error && setup.configured !== false && <BusyNote>Reading Ollama…</BusyNote>}
       {note && <p className="text-sm" role="status" style={{ color: note.ok ? 'var(--good)' : 'var(--warn-2)' }}>{note.text}</p>}
       {o && (
         <>

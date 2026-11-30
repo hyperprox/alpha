@@ -8,7 +8,7 @@
 export type Severity = 'error' | 'warning' | 'info' | 'success'
 
 export type ActionId =
-  | 'maintenance-window' | 'phone-region' | 'server-id' | 'disable-app-api' | 'install-notify-push' | 'notify-push-setup'
+  | 'maintenance-window' | 'phone-region' | 'server-id' | 'disable-app-api' | 'install-notify-push' | 'notify-push-setup' | 'trusted-proxies' | 'background-cron'
   | 'add-indices' | 'mimetype-repair' | 'enforce-2fa' | 'unenforce-2fa' | 'smtp' | 'update-apps' | 'update' | 'hpb-update'
 export type FlowId = 'smtp' | 'enforce-2fa' | 'client-push' | 'log' | 'cron' | 'app-api-daemon' | 'hpb-manual' | 'update-manual'
 

@@ -24,7 +24,7 @@ import type { SetupCheck, Severity } from './parse'
 export interface BusyHoursLike { days?: number[]; start: string; end: string; label?: string }
 
 export type ActionId =
-  | 'maintenance-window' | 'phone-region' | 'server-id' | 'disable-app-api' | 'install-notify-push' | 'notify-push-setup'
+  | 'maintenance-window' | 'phone-region' | 'server-id' | 'disable-app-api' | 'install-notify-push' | 'notify-push-setup' | 'trusted-proxies' | 'background-cron'
   | 'add-indices' | 'mimetype-repair' | 'enforce-2fa' | 'unenforce-2fa' | 'smtp' | 'update-apps' | 'update' | 'hpb-update'
 
 export type FlowId = 'smtp' | 'enforce-2fa' | 'client-push' | 'log' | 'cron' | 'app-api-daemon' | 'hpb-manual' | 'update-manual'
@@ -35,6 +35,8 @@ export const ACTIONS: Record<ActionId, { secure: boolean; long: boolean; label: 
   'phone-region':        { secure: false, long: false, label: 'Set the default phone region' },
   'server-id':           { secure: false, long: false, label: 'Set the server id' },
   'disable-app-api':     { secure: false, long: false, label: 'Turn off AppAPI' },
+  'background-cron':     { secure: false, long: false, label: 'Switch background jobs to cron' },
+  'trusted-proxies':     { secure: false, long: false, label: 'Trust the reverse proxy' },
   'install-notify-push': { secure: false, long: false, label: 'Install the Client Push app' },
   'notify-push-setup':   { secure: false, long: false, label: 'Point Client Push at its address' },
   'add-indices':         { secure: true,  long: true,  label: 'Add the missing database indices' },
@@ -124,7 +126,10 @@ export function remedyFor(c: SetupCheck, ctx: RemedyContext): Remedy {
       if (ctx.fromCli && /remote address could not be determined/i.test(c.description)) {
         return { kind: 'none', why: 'Only shown because HyperProx asked from the command line, where there is no visitor address. The admin page in a browser does not show it.' }
       }
-      return { kind: 'guided', flow: 'update-manual', label: 'How to fix it', why: 'Set trusted_proxies (and forwarded_for_headers if your proxy uses another header) in config.php to your reverse proxy\'s address, so Nextcloud sees each visitor\'s real address.' }
+      return { kind: 'fix', action: 'trusted-proxies', label: 'Trust the proxy', ...tier('trusted-proxies'),
+        params: { address: proxyFromDescription(c.description) ?? '' },
+        note: 'Use the address the proxy has on the network Nextcloud sits on. If your proxy uses a header other than X-Forwarded-For, forwarded_for_headers still has to be set in config.php.',
+        confirm: 'Adds the reverse proxy\'s address to trusted_proxies (occ config:system:set trusted_proxies), after what is already listed, so Nextcloud reads each visitor\'s real address from the proxy. Only add a proxy you run: a wrong address lets a visitor claim any address.' }
     case `${T}HighPerformanceBackend`:
       if (d?.signaling && d.kind !== 'bare') return { kind: 'fix', action: 'hpb-update', label: 'Update the signalling server', ...tier('hpb-update'),
         confirm: `Pulls the newest ${d.signaling.image} and recreates ${d.signaling.container}. Calls in progress drop for a few seconds; HyperProx refuses while a call is running.` }
@@ -143,6 +148,12 @@ export function remedyFor(c: SetupCheck, ctx: RemedyContext): Remedy {
       if (OPTIONAL_WORDS[c.id]) return { kind: 'optional', ...OPTIONAL_WORDS[c.id] }
       return { kind: 'guided', flow: 'update-manual', label: 'Read how to fix it', why: c.doc ? 'Nextcloud links its own instructions for this one.' : 'Nextcloud gives no link for this one; its words are above.' }
   }
+}
+
+/** The address Nextcloud says it saw the request come from ("Your remote address was identified as \"192.168.2.230\""), as a suggestion. */
+export function proxyFromDescription(text: string): string | null {
+  const m = /"((?:\d{1,3}\.){3}\d{1,3})"/.exec(text)
+  return m && m[1] !== '127.0.0.1' ? m[1] : null
 }
 
 const tier = (a: ActionId) => ({ secure: ACTIONS[a].secure, long: ACTIONS[a].long })

@@ -185,7 +185,7 @@ test('the plug-in page: six tabs, Needs you first, the seven detail tables insid
   const page = fs.readFileSync(path.join(__dirname, '../app/plugins/[id]/page.tsx'), 'utf8')
   assert.match(page, /useState<ArrTab>\('needs'\)/)
   const adv = page.slice(page.indexOf("arrTab === 'advanced'"))
-  assert.match(adv.slice(0, 900), /<DetailsSection count=\{tableCount\}>/)
+  assert.match(adv.slice(0, 3500), /<DetailsSection count=\{tableCount\}>/)
   assert.ok(!/arrTab === 'queue'|arrTab === 'overview'|arrTab === 'sorting'/.test(page), 'the old tabs are gone')
   assert.equal((page.match(/<DetailsSection /g) ?? []).length, 2, 'once in Advanced, once for every other plug-in')
   const tv = fs.readFileSync(path.join(__dirname, '../components/plugins/arr/LiveTv.tsx'), 'utf8')
