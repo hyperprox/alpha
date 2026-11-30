@@ -135,7 +135,7 @@ export function GuestsTab({ clusterId, clusterName, kind }: { clusterId: string;
   const shown = (rows ?? []).filter(r => !q || r.name.toLowerCase().includes(q.toLowerCase()) || String(r.vmid).includes(q))
   return (
     <div className="flex flex-col gap-3">
-      {act && <ActionDialog g={act.g} act={act.a} clusterId={clusterId} clusterName={clusterName} kind={kind} onClose={() => setAct(null)} onDone={() => { void load() }} />}
+      {act && <ActionDialog g={act.g} act={act.a} clusterId={clusterId} clusterName={clusterName} kind={kind} onClose={() => setAct(null)} onDone={() => { if (act.a.kind === 'delete') setOpen(null); void load() }} />}
       <input type="search" placeholder="Search name or ID" value={q} onChange={e => setQ(e.target.value)} className="text-sm px-3 rounded-md outline-none w-full sm:w-64" style={{ height: 36, background: 'var(--ground-deep)', border: '1px solid var(--border-strong)', color: 'var(--text-bright)' }} />
       {err && <Notice kind="error">{err}</Notice>}
       {rows === null && !err ? <BusyNote>Reading guests…</BusyNote> : (
@@ -185,7 +185,7 @@ export function GuestsTab({ clusterId, clusterName, kind }: { clusterId: string;
         </div>
         </>
       )}
-      {openRow && <GuestDrawer row={openRow} nodes={nodes} canOperate={canOperate} canAdmin={canAdmin} remote={kind === 'remote'} onClose={() => setOpen(null)} onRefresh={() => { void load() }} />}
+      {openRow && <GuestDrawer row={openRow} nodes={nodes} canOperate={canOperate} canAdmin={canAdmin} remote={kind === 'remote'} onClose={() => setOpen(null)} onRefresh={() => { void load() }} onDelete={g => setAct({ g, a: { kind: 'delete' } })} />}
     </div>
   )
 }
