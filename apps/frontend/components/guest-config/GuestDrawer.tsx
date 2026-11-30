@@ -12,7 +12,6 @@ import { formatBytes, formatUptime } from '@/lib/utils'
 import { ReconfirmModal } from '@/components/vault/ReconfirmModal'
 import { GhostButton, Modal, Notice, PrimaryButton, BusyNote, INPUT, LABEL } from '@/components/vault/ui'
 import { hasBindMount } from '@/lib/guest-mounts'
-import { deleteNameOk } from '@/lib/confirm-name'
 import { ConfigEditor, NetworkEditor, Section } from './ConfigEditor'
 import { GpuPanel } from './GpuPanel'
 import { PreviewDialog } from './PreviewDialog'
@@ -21,9 +20,11 @@ import { MiniBar, StatusDot, TypeBadge, VpnBadge, GpuBadge } from './GuestList'
 import { gpath, type GuestRow, type GuestView, type HistoryItem } from './types'
 import { HaPanel } from '@/components/ha'
 
-export function GuestDrawer({ row, nodes, canOperate, canAdmin, onClose, onRefresh, remote = false }: {
+export function GuestDrawer({ row, nodes, canOperate, canAdmin, onClose, onRefresh, onDelete, remote = false }: {
   row: GuestRow; nodes: Array<{ node: string; status: string }>; canOperate: boolean; canAdmin: boolean
   onClose: () => void; onRefresh: () => void
+  /** Delete goes through the page's one delete dialog (typed name, cleaning up what HyperProx kept, the proxy host and DNS name). */
+  onDelete?: (row: GuestRow) => void
   /**
    * The guest is on a remote cluster (Command center). The console opens the Terminal, which knows home guests
    * only, and HA and VPN are home features: those tabs are left out rather than pointing at a home guest with
@@ -79,7 +80,7 @@ export function GuestDrawer({ row, nodes, canOperate, canAdmin, onClose, onRefre
         </div>
         <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4">
           {viewErr && tab !== 'overview' && <Notice kind="error">{viewErr}</Notice>}
-          {tab === 'overview' && <OverviewTab row={row} view={view} nodes={nodes} canOperate={canOperate} canAdmin={canAdmin} onRefresh={saved} onClose={onClose} />}
+          {tab === 'overview' && <OverviewTab row={row} view={view} nodes={nodes} canOperate={canOperate} canAdmin={canAdmin} onRefresh={saved} onClose={onClose} onDelete={onDelete} />}
           {tab === 'config' && (view ? <ConfigEditor key={view.digest} view={view} canEdit={canAdmin} onSaved={saved} /> : <BusyNote>Reading the config…</BusyNote>)}
           {tab === 'network' && (view ? <NetworkEditor view={view} canEdit={canAdmin} onSaved={saved} /> : <BusyNote>Reading the config…</BusyNote>)}
           {tab === 'devices' && (view ? <GpuPanel view={view} nodes={nodes.map(n => n.node)} canEdit={canAdmin} onSaved={saved} /> : <BusyNote>Reading the config…</BusyNote>)}
@@ -96,14 +97,13 @@ export function GuestDrawer({ row, nodes, canOperate, canAdmin, onClose, onRefre
 
 // ── overview: live stats and actions ─────────────────────────────────────────
 
-function OverviewTab({ row, view, nodes, canOperate, canAdmin, onRefresh, onClose }: {
+function OverviewTab({ row, view, nodes, canOperate, canAdmin, onRefresh, onClose, onDelete }: {
+  onDelete?: (row: GuestRow) => void
   row: GuestRow; view: GuestView | null; nodes: Array<{ node: string; status: string }>; canOperate: boolean; canAdmin: boolean; onRefresh: () => void; onClose: () => void
 }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'info' | 'error'; text: string } | null>(null)
   const [reconfirm, setReconfirm] = useState<null | (() => void)>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [typedName, setTypedName] = useState('')
   const [target, setTarget] = useState('')
   const [restart, setRestart] = useState(false)
   const running = row.status === 'running'
@@ -194,17 +194,7 @@ function OverviewTab({ row, view, nodes, canOperate, canAdmin, onRefresh, onClos
 
       {canAdmin && (
         <Section title="Danger zone">
-          {!confirmDelete ? <GhostButton style={{ height: 36, color: 'var(--crit-soft)' }} disabled={busy || running || row.ha.managed} onClick={() => setConfirmDelete(true)}>Delete {row.type === 'lxc' ? 'container' : 'VM'}</GhostButton> : (
-            <div className="space-y-2 rounded-md border p-3" style={{ borderColor: 'color-mix(in srgb, var(--crit-2) 35%, transparent)' }}>
-              <p className="text-sm" style={{ color: 'var(--crit-soft)' }}>Delete {row.name} ({row.vmid}) and its disks? This cannot be undone. Type the name to confirm. You are asked to confirm before it is deleted.</p>
-              <div><label style={LABEL}>Type <b style={{ color: 'var(--text-bright)' }}>{row.name}</b> to delete it</label>
-                <input style={INPUT} value={typedName} onChange={e => setTypedName(e.target.value)} autoComplete="off" aria-label={`Type ${row.name} to confirm`} /></div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <GhostButton style={{ height: 32, color: 'var(--crit-soft)' }} disabled={busy || !deleteNameOk(typedName, row.name)} onClick={() => call('Delete', `/api/proxmox/nodes/${row.node}/${row.type}/${row.vmid}`, 'DELETE', undefined, onClose)}>Delete</GhostButton>
-                <GhostButton style={{ height: 32 }} onClick={() => { setConfirmDelete(false); setTypedName('') }}>Cancel</GhostButton>
-              </div>
-            </div>
-          )}
+          <GhostButton style={{ height: 36, color: 'var(--crit-soft)' }} disabled={busy || running || row.ha.managed || !onDelete} onClick={() => onDelete?.(row)}>Delete {row.type === 'lxc' ? 'container' : 'VM'}…</GhostButton>
           {running && <p className="text-[12px]" style={{ color: 'var(--text-dimmer)' }}>Stop it before deleting.</p>}
           {!running && row.ha.managed && <p className="text-[12px]" style={{ color: 'var(--text-dimmer)' }}>Remove it from HA before deleting.</p>}
         </Section>
