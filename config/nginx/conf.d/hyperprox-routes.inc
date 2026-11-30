@@ -163,6 +163,9 @@ location / {
     add_header         X-Frame-Options         SAMEORIGIN always;
     add_header         X-Content-Type-Options  nosniff always;
     add_header         Referrer-Policy         strict-origin-when-cross-origin always;
+    # The web app is restarting (a deploy swaps releases in about a second): a small page that retries by itself,
+    # never nginx's bare 502.
+    error_page         502 503 504 = @hpx_updating;
     proxy_pass         http://frontend;
     proxy_http_version 1.1;
     proxy_set_header   Upgrade           $http_upgrade;
@@ -172,4 +175,13 @@ location / {
     proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
     proxy_set_header   X-Forwarded-Proto $hpx_proto;
     proxy_set_header   X-Forwarded-Host  $http_host;
+}
+
+# Shown only while the web app is not answering. Plain HTML with no scripts or files of its own (nothing else may be
+# up), refreshing every 3 seconds; the 503 and Retry-After tell crawlers and monitors it is temporary.
+location @hpx_updating {
+    default_type text/html;
+    add_header Cache-Control "no-store" always;
+    add_header Retry-After "3" always;
+    return 503 '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="3"><title>HyperProx is updating</title><style>html,body{height:100%;margin:0;background:#0a111c;color:#e6edf5;font-family:system-ui,sans-serif}body{display:flex;align-items:center;justify-content:center;text-align:center}h1{font-size:1.4rem;margin:0 0 .5rem;color:#2fd6e8}p{margin:0;color:#9fb0c3}</style></head><body><main><h1>HyperProx is updating</h1><p>Back in a moment. This page reloads by itself.</p></main></body></html>';
 }
