@@ -125,8 +125,8 @@ test('browse refuses system folders before reaching the node', async () => {
 
 test('saved folders: remembered, audited, re-checked on read', async () => {
   const d = fakeDeps()
-  const r = await putSaved([F('/mnt/m/movies')], 'geoff-test', d)
-  assert.equal(r.saved?.updatedBy, 'geoff-test'); assert.equal(d.audits[0].a, 'catalogue.media-folders.save')
+  const r = await putSaved([F('/mnt/m/movies')], 'owner-test', d)
+  assert.equal(r.saved?.updatedBy, 'owner-test'); assert.equal(d.audits[0].a, 'catalogue.media-folders.save')
   assert.deepEqual((await getSaved(d)).folders, [F('/mnt/m/movies')])
   assert.ok((await putSaved([{ path: '/etc', kind: 'tv' }], 'x', d)).errors.length)
   d.saved.push({ folders: [{ path: '/etc', kind: 'tv' }] })
