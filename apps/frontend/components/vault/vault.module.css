@@ -45,3 +45,8 @@
 .copy:hover { border-color: var(--accent); }
 
 .notice { margin: 0; border-radius: 10px; border: 1px solid; border-left-width: 3px; padding: 9px 12px; font-size: .875rem; line-height: 1.5; }
+
+/* A finger-sized copy button on touch screens. */
+@media (pointer: coarse) {
+  .copy { min-height: 44px; }
+}
