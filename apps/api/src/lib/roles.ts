@@ -279,11 +279,11 @@ const FWDPROXY_RECONFIRM = /^\/api\/plugins\/3proxy\/proxies\/[^/]+\/(users(\/[^
 // it); its gallery card (/api/plugins/apt-cacher-ng/data) stays a viewer read. Who may use it, Updates' "Use the package
 // cache" and writing or removing the setting on every guest are also re-confirmed.
 const APTCACHE = /^\/api\/plugins\/apt-cacher-ng\/(caches|use|guests)(\/|$)/
-// Immich, Open WebUI and Ollama (routes/immich.ts, routes/openwebui.ts, routes/ollama-plugin.ts): admin for every method, reads included (the overview names
+// Immich, Open WebUI, Ollama, LLDAP, Authelia and Authentik (routes/immich.ts, routes/openwebui.ts, routes/ollama-plugin.ts, routes/lldap-plugin.ts, ...): admin for every method, reads included (the overview names
 // Immich's users and what each stores); each gallery card (/api/plugins/<id>/data) stays a viewer read. Every fix is
 // confirmed on the page and audited by the route before it runs.
-const APP_PLUGINS = /^\/api\/plugins\/((immich|openwebui)\/(overview|actions)|ollama\/(overview|show|actions))$/
-const APP_PLUGINS_FIX = /^\/api\/plugins\/(immich|openwebui|ollama)\/actions$/
+const APP_PLUGINS = /^\/api\/plugins\/((immich|openwebui|lldap|authelia|authentik)\/(overview|actions)|ollama\/(overview|show|actions))$/
+const APP_PLUGINS_FIX = /^\/api\/plugins\/(immich|openwebui|ollama|lldap|authelia|authentik)\/actions$/
 const APTCACHE_RECONFIRM = /^\/api\/plugins\/apt-cacher-ng\/(caches\/[^/]+\/settings|use|guests\/(repair|remove))$/
 // A plug-in's settings hold the address its stored credential is sent to: changing them is re-confirmed (which
 // also keeps API tokens out).
