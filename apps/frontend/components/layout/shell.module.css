@@ -105,6 +105,10 @@
   /* Break between words; a single word breaks only when it cannot fit a line on its own ("DASHB/OARD" was anywhere). */
   overflow-wrap: break-word; word-break: normal; hyphens: manual; }
 .topFull .title { font-size: 1.4rem; }
+/* Scrolled: the bar shrinks to a one-line title, so a tall page gives its room back to the content. */
+.top[data-compact="true"] { padding-top: 8px; padding-bottom: 6px; }
+.top[data-compact="true"] .title { font-size: 1.15rem; }
+.top[data-compact="true"] .crumb { display: none; }
 .topFull .crumb { margin-bottom: 2px; }
 .tools { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .live { display: inline-flex; align-items: center; gap: 7px; font: 500 .68rem var(--font-mono); letter-spacing: .12em; color: var(--accent); text-transform: uppercase; }
