@@ -536,6 +536,8 @@ export function requiredRole(method: string, path: string): Role | null {
     if (VPN.test(p)) return 'admin'
     // ── People in the vault (routes/users.ts): who has access, with their roles and emails. ──
     if (p === '/api/users' || p.startsWith('/api/users/')) return 'admin'
+    // The audit trail: who did what, and when. Admin.
+    if (p === '/api/audit') return 'admin'
     return 'viewer'
   }
 

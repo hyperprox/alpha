@@ -14,10 +14,10 @@ import { ErrorNotice } from '@/components/layout/ErrorNotice'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { apiJson, atLeast, type Role } from '@/lib/api'
-import { useSession } from '@/lib/session'
+import { useReconnected, useSession } from '@/lib/session'
 import { ReconfirmModal } from '@/components/vault/ReconfirmModal'
 import { CopyButton, DangerButton, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
-import { Details, HudHeader, Page, Panel, Pill, styles as ks, type PillTone, type StatChip } from '@/components/visual/kit'
+import { HudHeader, Page, Panel, Pill, styles as ks, type PillTone, type StatChip } from '@/components/visual/kit'
 import ss from '../settings.module.css'
 import { exact, inWords } from '../when'
 
@@ -222,6 +222,7 @@ export default function ApiTokensPage() {
     setError(''); setRows(Array.isArray(r.body?.data) ? r.body!.data : [])
   }, [])
   useEffect(() => { if (role === undefined || canUse) load() }, [load, role, canUse])
+  useReconnected(() => { if (role === undefined || canUse) void load() })
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
   const flash = (m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 4000) }
@@ -256,13 +257,12 @@ export default function ApiTokensPage() {
       <HudHeader level={2} label="API tokens overview" icon="plug" eyebrow={<><Link href="/settings" style={{ color: 'inherit' }}>&larr; Settings</Link> · API tokens</>}
         title={rows === null ? (loadFailed ? 'API tokens' : 'Loading API tokens...') : `${counts.active} active token${counts.active === 1 ? '' : 's'}`}
         chips={chips}
-        actions={canUse && <PrimaryButton onClick={() => setCreating(true)}>New token</PrimaryButton>}>
-        <p className="text-sm max-w-3xl" style={{ margin: 0, color: 'var(--text-soft)' }}>
+        actions={canUse && <PrimaryButton onClick={() => setCreating(true)}>New token</PrimaryButton>}
+        intro={<p className="text-sm max-w-3xl" style={{ margin: 0, color: 'var(--text-soft)' }}>
           For scripts and agents that call the HyperProx API. A token works only while HyperProx is unlocked, and never
           reaches secrets, terminals, or anything that needs your master password again. Creating or revoking one asks for it.
           The one exception is opt-in: an owner can let an admin token save plug-in settings without it.
-        </p>
-      </HudHeader>
+        </p>} />
 
       {toast && <Notice kind="info">{toast}</Notice>}
       {error && (loadFailed ? <ErrorNotice message={error} reference={loadRef} /> : <Notice kind="error">{error}</Notice>)}
@@ -288,11 +288,11 @@ export default function ApiTokensPage() {
                   </p>
                 )}
                 <p className={ss.said}>
-                  <span title={exact(r.lastUsedAt) ?? 'Not used yet'}>{lastUsedWords(r)}</span>
+                  <span title={exact(r.lastUsedAt) ?? 'Not used yet'}>{lastUsedWords(r)}{r.lastUsedAt ? ` (${fmtDate(r.lastUsedAt)})` : ''}</span>
                   {' · '}
                   <span title={r.state === 'revoked' ? exact(r.revokedAt) : exact(r.expiresAt) ?? 'No expiry'}>{expiryWords(r)}</span>
                 </p>
-                <p className={ss.meta} title={exact(r.createdAt)}>by {r.createdBy} · made {inWords(r.createdAt) ?? fmtDate(r.createdAt)}</p>
+                <p className={ss.meta} title={exact(r.createdAt)}>by {r.createdBy} · made {inWords(r.createdAt) ?? fmtDate(r.createdAt)} ({fmtDate(r.createdAt)})</p>
                 {canUse && r.state !== 'revoked' && (
                   <div className={ss.acts}>
                     {isOwner && (r.pluginSettingsWithoutReconfirm || (r.state === 'active' && r.role === 'admin')) && (
@@ -314,49 +314,6 @@ export default function ApiTokensPage() {
           On the HyperProx machine, root can also run <code style={{ fontFamily: 'var(--font-mono)' }}>hyperprox token create|list|revoke</code>.
         </p>
       </Panel>
-
-      {rows && rows.length > 0 && (
-        <Details summary="Details" sub="every token, exact times">
-          <div className={ks.tableWrap}>
-            <table className={ks.table}>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Role</th>
-                  <th>Created</th>
-                  <th>Last used</th>
-                  <th>Expires</th>
-                  {canUse && <th><span className={ks.srOnly}>Actions</span></th>}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map(r => (
-                  <tr key={r.id} style={{ opacity: r.state === 'active' ? 1 : 0.65 }}>
-                    <td className="break-all" style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-bright)' }}>
-                      {r.name} <span className="ml-1"><StateTag state={r.state} /></span>
-                      {r.pluginSettingsWithoutReconfirm && <span className="ml-1"><Pill tone="warn">{PLUGIN_BADGE}</Pill></span>}
-                      <div className="text-xs mt-0.5" style={{ fontFamily: 'var(--font-body)', color: 'var(--text-muted)' }}>by {r.createdBy}</div>
-                    </td>
-                    <td style={{ color: 'var(--text-soft)' }}>{r.role}</td>
-                    <td className="whitespace-nowrap" style={{ color: 'var(--text-soft)' }}>{fmtDate(r.createdAt)}</td>
-                    <td className="whitespace-nowrap" style={{ color: 'var(--text-soft)' }}>{fmtDate(r.lastUsedAt)}</td>
-                    <td className="whitespace-nowrap" style={{ color: 'var(--text-soft)' }}>
-                      {r.state === 'revoked' ? `revoked ${fmtDate(r.revokedAt)}` : r.expiresAt ? fmtDate(r.expiresAt) : 'never'}
-                    </td>
-                    {canUse && (
-                      <td className="text-right">
-                        {r.state !== 'revoked' && (
-                          <button type="button" onClick={() => setRevoking(r)} className={ss.mini} data-tone="bad">Revoke</button>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Details>
-      )}
 
       {creating && (
         <CreateModal

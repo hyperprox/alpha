@@ -89,8 +89,9 @@ opaque strings, and bare IP addresses (IPv4 and IPv6) and `host:port` are replac
 
 ## Links
 
-Set `HYPERPROX_PUBLIC_URL` in `.env` to the address you open HyperProx at. Messages then link to the page
-that shows the problem; without it they say which page to open.
+Save the address you open HyperProx at in Settings → Notifications ("Link in messages"; it is suggested from the
+address you are using). Messages then link to the page that shows the problem; without it they say which page to
+open. An install that sets `HYPERPROX_PUBLIC_URL` in `.env` keeps using that, and it cannot be changed from the page.
 
 ## Generic webhook payload (version 1)
 

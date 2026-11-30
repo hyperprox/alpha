@@ -13,10 +13,10 @@ import { ErrorNotice } from '@/components/layout/ErrorNotice'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { apiJson, atLeast } from '@/lib/api'
-import { useSession } from '@/lib/session'
+import { useReconnected, useSession } from '@/lib/session'
 import { DangerButton, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
 import { ReconfirmModal } from '@/components/vault/ReconfirmModal'
-import { Details, Feed, HudHeader, Page, Panel, Pill, styles as ks, type FeedTone, type PillTone, type StatChip } from '@/components/visual/kit'
+import { Feed, HudHeader, Page, Panel, Pill, styles as ks, type FeedTone, type PillTone, type StatChip } from '@/components/visual/kit'
 import ss from '../settings.module.css'
 import { exact, inWords } from '../when'
 
@@ -32,7 +32,7 @@ interface Channel {
   mask: string; secretReadable: boolean; hasToken: boolean; hasSigningSecret: boolean
   lastResult: LastResult | null; lastSentAt: string | null; failingSince: string | null; seededFrom: string | null
 }
-interface Meta { canSetUsableWhileLocked: boolean; publicUrlSet: boolean }
+interface Meta { canSetUsableWhileLocked: boolean; publicUrlSet: boolean; publicUrl?: string | null; publicUrlFromEnv?: boolean; publicUrlSuggest?: string }
 interface Delivery { id: string; channelId: string; type: string; severity: Severity; title: string; status: string; createdAt: string; text: string }
 
 const KINDS: Record<Kind, { label: string; help: string; urlHint?: string; selfHost: boolean; lockedOk: boolean }> = {
@@ -360,6 +360,45 @@ function DeleteModal({ c, onConfirm, onClose }: { c: Channel; onConfirm: () => v
 
 // ---------------------------------------------------------------------------
 
+/** The address messages link to: saved here, suggested from the address you are using now. */
+function PublicUrlRow({ meta, onSaved }: { meta: Meta; onSaved: () => void }) {
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const current = meta.publicUrl ?? ''
+  const shown = value !== '' ? value : (current || meta.publicUrlSuggest || '')
+  const changed = shown !== current
+
+  async function save(url: string) {
+    setBusy(true); setError('')
+    const r = await apiJson('/api/settings/notifications/public-url', 'PUT', { url })
+    setBusy(false)
+    if (!r.ok) { setError(r.error ?? 'Could not save the address'); return }
+    setValue('')
+    onSaved()
+  }
+
+  return (
+    <Panel title="Link in messages" sub={current ? 'messages open this address' : 'not set: messages name the page instead of linking to it'}>
+      {meta.publicUrlFromEnv ? (
+        <p className="text-sm" style={{ margin: 0, color: 'var(--text-soft)' }}>
+          Messages link to <code style={{ fontFamily: 'var(--font-mono)' }}>{current}</code>, set when HyperProx was installed. It changes only there.
+        </p>
+      ) : (
+        <form onSubmit={e => { e.preventDefault(); void save(shown) }} className="flex gap-2 flex-wrap items-end">
+          <div style={{ flex: '1 1 260px' }}>
+            <label htmlFor="n-public" style={LABEL}>The address you open HyperProx at</label>
+            <input id="n-public" value={shown} onChange={e => setValue(e.target.value)} placeholder="https://hyperprox.example.com" style={{ ...INPUT, fontFamily: 'var(--font-mono)' }} />
+          </div>
+          <PrimaryButton type="submit" disabled={busy || !shown || !changed}>{busy ? 'Saving...' : current ? 'Save' : 'Use this address'}</PrimaryButton>
+          {current && <GhostButton type="button" disabled={busy} onClick={() => void save('')}>Stop linking</GhostButton>}
+        </form>
+      )}
+      {error && <div style={{ marginTop: 8 }}><Notice kind="error">{error}</Notice></div>}
+    </Panel>
+  )
+}
+
 export default function NotificationsPage() {
   const { role } = useSession()
   const canUse = atLeast(role, 'admin')
@@ -394,6 +433,7 @@ export default function NotificationsPage() {
     else setDeliveriesFailed(`Couldn't load the recent messages — ${d.error ?? 'the server did not answer.'}`)
   }, [])
   useEffect(() => { if (role === undefined || canUse) load() }, [load, role, canUse])
+  useReconnected(() => { if (role === undefined || canUse) void load() })
   useEffect(() => () => clearTimeout(toastTimer.current), [])
 
   const flash = (kind: 'info' | 'error', text: string) => {
@@ -450,21 +490,18 @@ export default function NotificationsPage() {
       <HudHeader level={2} label="Notifications overview" icon="alarm"
         eyebrow={<><Link href="/settings" style={{ color: 'inherit' }}>&larr; Settings</Link> · Notifications</>}
         title={title} chips={chips}
-        actions={canUse && <PrimaryButton onClick={() => setEditing('new')}>Add a channel</PrimaryButton>}>
-        <p className="text-sm max-w-3xl" style={{ margin: 0, color: 'var(--text-soft)' }}>
+        actions={canUse && <PrimaryButton onClick={() => setEditing('new')}>Add a channel</PrimaryButton>}
+        intro={<p className="text-sm max-w-3xl" style={{ margin: 0, color: 'var(--text-soft)' }}>
           Where HyperProx tells you that something needs attention: when it locks itself, when an update run ends, when a certificate
           is about to expire. Messages are short, so they read well on a phone or a watch. Each channel decides how serious a message must
           be, what it is about, and when to stay quiet.
-        </p>
-      </HudHeader>
+        </p>} />
 
       {toast && <Notice kind={toast.kind === 'error' ? 'error' : 'info'}>{toast.text}</Notice>}
       {error && <Notice kind="error">{error}</Notice>}
       {loadFailed && <ErrorNotice message={loadFailed.message} reference={loadFailed.reference} />}
       {deliveriesFailed && !loadFailed && <ErrorNotice tone="warn" message={deliveriesFailed} />}
-      {!meta.publicUrlSet && canUse && (
-        <Notice kind="info">Messages say which page to open instead of linking to it. Set HYPERPROX_PUBLIC_URL to the address you open HyperProx at for one-tap links.</Notice>
-      )}
+      {canUse && <PublicUrlRow meta={meta} onSaved={() => { flash('info', 'Saved the address.'); void load() }} />}
       {justMade && (
         <Notice kind="info">
           Saved &quot;{justMade.name}&quot;. <button className="underline" onClick={() => test(justMade)} disabled={testing === justMade.id}>Send a test message now</button> to check it arrives.
@@ -533,33 +570,9 @@ export default function NotificationsPage() {
           <Panel title="Recent messages" sub={`last ${deliveries.length}`}>
             <Feed label="Recent messages" items={deliveries.map(d => ({
               key: d.id, tone: deliveryTone(d.status), title: d.title, detail: <span style={{ color: d.status === 'failed' ? 'var(--crit-soft)' : undefined }}>· {d.text}</span>,
-              meta: `${nameOf(d.channelId)} · ${inWords(d.createdAt) ?? fmt(d.createdAt)}`,
+              meta: `${nameOf(d.channelId)} · ${inWords(d.createdAt) ?? fmt(d.createdAt)} (${fmt(d.createdAt)})`,
             }))} />
           </Panel>
-          <Details summary="Details" sub="recent messages, exact times">
-            <div className={ks.tableWrap}>
-              <table className={ks.table}>
-                <thead>
-                  <tr>
-                    <th>When</th>
-                    <th>Channel</th>
-                    <th>Message</th>
-                    <th>Result</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {deliveries.map(d => (
-                    <tr key={d.id}>
-                      <td className="whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>{fmt(d.createdAt)}</td>
-                      <td style={{ color: 'var(--text-soft)' }}>{nameOf(d.channelId)}</td>
-                      <td style={{ color: 'var(--text-bright)' }}>{d.title}</td>
-                      <td style={{ color: d.status === 'failed' ? 'var(--crit-soft)' : 'var(--text-soft)' }}>{d.text}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Details>
         </>
       )}
 
