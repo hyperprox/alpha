@@ -71,6 +71,18 @@ function vpnFixSentence(b: any): string {
   return 'Run this fix on the VPN?'
 }
 
+function vpnSwitchSentence(b: any, provider: boolean): string {
+  const ok = (v: unknown) => typeof v === 'string' && /^[\p{L}\p{N} .()&-]{1,60}$/u.test(v)
+  if (!provider) {
+    return ok(b?.region)
+      ? `Switch the VPN to ${b.region}? Downloads pause for about a minute. If it does not come up and forward a port within about two minutes, HyperProx puts the old place back.`
+      : 'Switch the VPN to another server? Downloads pause for about a minute.'
+  }
+  const name = typeof b?.provider === 'string' ? str(b.provider, 40).replace(/\b\w/g, c => c.toUpperCase()) : ''
+  const where = ok(b?.place) ? ` (${b.place})` : ''
+  return `Switch the VPN to ${name || 'another provider'}${where}? Downloads pause for a few minutes. If it does not come up and forward a port within about three minutes, HyperProx puts the old provider's settings back.`
+}
+
 const IMMICH_QUEUE = /^[A-Za-z]{1,40}$/
 /** What an Immich queue fix will do, in the page's words. The queue name is shown only when it is a plain name. */
 function immichSentence(b: any): string {
@@ -223,6 +235,8 @@ const RULES: Rule[] = [
   ['POST', /^\/api\/storage\/space\/bins\/empty$/, () => 'Empty this recycle bin? Everything in it is deleted for good and the space is given back. The apps\' library files are not touched.'],
   ['POST', /^\/api\/plugins\/arrstack\/better\/grab$/, (_m, _p, b) => betterGrabSentence(b)],
   ['POST', /^\/api\/plugins\/arrstack\/vpn\/actions$/, (_m, _p, b) => vpnFixSentence(b)],
+  ['POST', /^\/api\/plugins\/arrstack\/vpn\/switch$/, (_m, _p, b) => vpnSwitchSentence(b, false)],
+  ['POST', /^\/api\/plugins\/arrstack\/vpn\/provider\/switch$/, (_m, _p, b) => vpnSwitchSentence(b, true)],
   ['POST', /^\/api\/plugins\/arrstack\/requests\/actions$/, (_m, _p, b) => requestActionSentence(b)],
   ['POST', /^\/api\/plugins\/arrstack\/tunarr\/actions$/, (_m, _p, b) => tunarrActionSentence(b)],
   ['POST', /^\/api\/plugins\/arrstack\/router\/settings$/, (_m, _p, b) => routerSettingsSentence(b)],

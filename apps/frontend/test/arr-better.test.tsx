@@ -9,7 +9,8 @@ import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BetterCard, BetterList, FoundRow } from '../components/plugins/arr/BetterCopy'
 import { VpnView } from '../components/plugins/arr/Vpn'
-import { betterConfirm, betterHidden, betterSummary, fixConfirm, portWord, queueTarget, type BetterAnswer, type BetterRelease, type VpnStatus } from '../components/plugins/arr/better-view'
+import { ProviderForm, ProvidersView, ServersView } from '../components/plugins/arr/VpnServers'
+import { betterConfirm, betterHidden, betterSummary, fixConfirm, portWord, queueTarget, type BetterAnswer, type BetterRelease, type ProviderList, type ProviderRow, type ServerList, type VpnStatus } from '../components/plugins/arr/better-view'
 
 const noop = () => {}
 const rel = (o: Partial<BetterRelease> = {}): BetterRelease => ({
@@ -129,4 +130,55 @@ test('the fix confirms say what they do, and that a reconnect pauses downloads',
   assert.match(fixConfirm('reconnect', { forwardedPort: null, listenPort: null }), /Downloads pause/)
   assert.match(portWord(vpn({ portMatch: 'no-port', forwardedPort: null })), /has not handed out a port/)
   assert.match(portWord(vpn({ portForwarding: false, portMatch: 'off' })), /off for this VPN/)
+})
+
+// ── choosing the server and the provider ─────────────────────────────────────
+
+const srv = (o: Partial<ServerList> = {}): ServerList => ({
+  present: true, provider: 'example vpn', providerLabel: 'Example VPN', field: 'region', switchable: true, chosen: 'Place B', measuredAt: '2026-11-16T12:00:00Z',
+  rows: [{ region: 'Place A', latencyMs: 12.8, current: false }, { region: 'Place B', latencyMs: 190, current: true }, { region: 'Place C', latencyMs: null, current: false }],
+  tunnel: { latencyMs: 120, throughputBps: 9_000_000, qbitDownBps: 1_000_000 }, tip: { region: 'Place A', latencyMs: 12.8, currentMs: 190 }, ...o,
+})
+
+test('the server list: nearest first with its time, the one in use marked, a Switch button per other place for an admin only, a tip, the live tunnel', () => {
+  const admin = renderToStaticMarkup(<ServersView list={srv()} canAct onSwitch={noop} onMeasure={noop} />)
+  assert.match(admin, /Place A<\/span>/); assert.match(admin, /13 ms/); assert.match(admin, /no answer/); assert.match(admin, /In use/)
+  assert.match(admin, /Switch to Place A/); assert.ok(!/aria-label="Switch to Place B"/.test(admin), 'no switch for the one in use')
+  assert.match(admin, /Place A is 13 ms away, against 190 ms/); assert.match(admin, /Re-measure/); assert.match(admin, /Through the tunnel/)
+  assert.match(admin, /the distance, not the speed/)
+  const viewer = renderToStaticMarkup(<ServersView list={srv()} canAct={false} onSwitch={noop} onMeasure={noop} />)
+  assert.ok(!/<button/.test(viewer), 'a viewer sees the list and no buttons'); assert.ok(!/is 13 ms away/.test(viewer), 'no tip without a button to act on')
+  const fixed = renderToStaticMarkup(<ServersView list={srv({ switchable: false, switchNote: 'Switch not available yet for Example VPN.' })} canAct onSwitch={noop} onMeasure={noop} />)
+  assert.match(fixed, /Switch not available yet/); assert.ok(!/aria-label="Switch to/.test(fixed))
+  const many = srv({ rows: Array.from({ length: 14 }, (_, i) => ({ region: `Place ${i}`, latencyMs: i + 1, current: false })), tip: null })
+  assert.match(renderToStaticMarkup(<ServersView list={many} canAct onSwitch={noop} onMeasure={noop} onAll={noop} />), /Show all 14/)
+})
+
+const prov = (o: Partial<ProviderRow> = {}): ProviderRow => ({
+  id: 'example', label: 'Example', known: true, protocols: ['openvpn'], portForward: true, current: false, switchable: true, hasServerList: true, login: 'none',
+  fields: { openvpn: [{ key: 'openvpn_user', label: 'Username', secret: false, optional: false }, { key: 'openvpn_password', label: 'Password', secret: true, optional: false }], wireguard: [] }, ...o,
+})
+
+test('the providers: port forwarding and protocols for each, the warning where there is no open port, Use… only for an admin and only where it can work', () => {
+  const data: ProviderList = { present: true, current: 'example', protocol: 'openvpn', providers: [
+    prov({ id: 'example', current: true }),
+    prov({ id: 'other', label: 'Other', portForward: false, warning: 'Slower torrents: no open port.', protocols: ['wireguard'] }),
+    prov({ id: 'blocked', label: 'Blocked', switchable: false, note: 'This stack\'s compose file names its provider directly.' }),
+    prov({ id: 'unknown', label: 'Unknown', known: false, protocols: [], switchable: false, note: 'Switch not available yet.' }),
+  ] }
+  const html = renderToStaticMarkup(<ProvidersView data={data} canAct onPick={noop} />)
+  assert.match(html, /Port forwarding/); assert.match(html, /No port forwarding/); assert.match(html, /Slower torrents: no open port\./)
+  assert.match(html, /WireGuard/); assert.match(html, /OpenVPN/); assert.match(html, /Use Other…/); assert.ok(!/Use Blocked…/.test(html) && !/Use Unknown…/.test(html) && !/Use Example…/.test(html))
+  assert.match(html, /names its provider directly/); assert.match(html, /Switch not available yet/); assert.match(html, /ProtonVPN over WireGuard|ProtonVPN/)
+  assert.ok(!/<button/.test(renderToStaticMarkup(<ProvidersView data={data} canAct={false} onPick={noop} />)))
+})
+
+test('the provider form: the login in password fields where secret, never pre-filled, the vault said, a warning where there is no port; switching needs a saved login', () => {
+  const html = renderToStaticMarkup(<ProviderForm p={prov({ portForward: false, warning: 'Slower torrents: no open port.' })} places={['Place A']} busy={false} onSave={async () => true} onSwitch={noop} onCancel={noop} />)
+  assert.match(html, /type="password"/); assert.match(html, /type="text"/); assert.ok(!/value="[^"]+"/.test(html.replace(/<option[^>]*>/g, '')), 'no value is ever pre-filled')
+  assert.match(html, /kept in the HyperProx vault and is never shown again/); assert.match(html, /Slower torrents: no open port\./)
+  assert.match(html, /autoComplete="off"|autocomplete="off"/i); assert.match(html, /Save the login/)
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Switch to Example…/, 'not until the login is saved')
+  const saved = renderToStaticMarkup(<ProviderForm p={prov({ login: 'saved' })} places={[]} busy={false} onSave={async () => true} onSwitch={noop} onCancel={noop} />)
+  assert.match(saved, /Update the saved login/); assert.ok(!/<button[^>]*disabled=""[^>]*>Switch to Example…/.test(saved))
 })

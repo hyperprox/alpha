@@ -21,6 +21,15 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — Pick your VPN server, and your VPN provider
+
+### New
+- The Arr Stack's VPN panel now lists the servers your VPN offers with port forwarding, nearest first, each with how long it takes to reach, and shows how the tunnel is doing right now. Press **Switch** on one and downloads pause for about a minute while the VPN moves there.
+- If the new server does not come up and give you a forwarded port within about two minutes, HyperProx puts the old one back and tells you.
+- A tip appears when the server you use is far slower to reach than the best one.
+- A **Providers** tab lists the VPN providers Gluetun supports and which of them can forward a port (a provider without one is marked "Slower torrents: no open port"). An admin can save a provider's login in the vault and switch to it; the same automatic put-back applies.
+    - Technical: `GET /vpn/servers`, `POST /vpn/servers/measure`, `GET /vpn/providers`, `POST /vpn/provider/login`, `POST /vpn/switch`, `POST /vpn/provider/switch` (both confirmed), `GET /vpn/switch` (progress) in `routes/arr-vpn.ts`; `lib/arr-vpn/servers.ts` reads Gluetun's `servers.json` in the container, pings from the guest and builds one base64 plan of the settings keys to write (only the keys the compose file takes from the settings file; a dated `.env.bak-vpnswitch-*` copy first, restored on a failed verify). Logins are stored under the `arr-vpn` vault category and never audited or logged.
+
 ## 2026-11-30 — Every Catalogue app says what it is
 
 ### New
@@ -81,6 +90,7 @@ know or do before they install. Newest entry at the top.
 ### Improved
 - The Skipped list now says why each guest is skipped and offers the fix next to it: Edit policy, Update while stopped?, or "Not updated by HyperProx (Windows)".
     - Technical: `GET`/`PUT /api/updates/policy/editor` (admin, in-page confirmation, never an API token, etag-checked, audited as `updates.policy.edit`); writes through the `yaml` Document API so comments survive, with `.bak-` copies and `.edited.json` beside the file. New policy keys `update_while_stopped`, `never_start`, `note` (guests) and `protected` (nodes).
+
 
 ## 2026-11-30 — Change your mind about a download
 

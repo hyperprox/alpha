@@ -24,6 +24,7 @@ seconds), so extra tabs do not cost Sonarr and Radarr extra requests. The page r
 - Search weekly for missing TV, films and music, and give up after a number of weeks you choose.
 - Refresh the Live TV guide, or restart a failed channel stream.
 - Put the VPN's forwarded port into qBittorrent, reconnect the VPN, or restart qBittorrent.
+- Show how far each VPN server is and switch the VPN to another server or provider, putting the old one back if the new one does not work.
 - Alert you when the VPN has been down, or its port wrong, for ten minutes, and again when it is fixed.
 
 - **One summary, in plain words.** For example: "56 shows · 3 films · 15 downloading now · 9.2 MB/s · 1 stuck". It counts
@@ -359,8 +360,31 @@ shown to admins only; everyone else sees that it is hidden. Without Gluetun, the
     qBittorrent**;
   - qBittorrent is not using the VPN's network at all: the panel says so; this one is fixed in the stack's compose
     file, not from HyperProx.
-- **Switching region is not offered.** The region sits in the same settings file as your VPN login, and changing it
-  means recreating both containers, so it is left to you.
+- **Choosing the server.** Under the tunnel the panel lists the places your VPN provider offers with port
+  forwarding, nearest first, each with its measured round-trip time (three pings from the Arr Stack, the median) and the
+  one in use marked. It also shows the live tunnel's own time (a small fetch through it) and a short download test.
+  The list is Gluetun's own `servers.json`, so the names are exactly the ones Gluetun accepts. Results are kept for ten
+  minutes; **Re-measure** (admin) runs them again. The time is the distance to the server, not its speed: a nearby
+  server can still be slow. When the place in use is at least twice as far as the best one, a tip offers the better one.
+  **Switch** (admin, confirmed: "Downloads pause for about a minute") changes **only the one setting the place comes
+  from** in the stack's settings file, keeps a dated copy of the file next to it, recreates Gluetun and what shares its
+  network, waits for the tunnel and the forwarded port, puts the port into qBittorrent and reads it back. If that does
+  not hold within about two minutes, HyperProx puts the copy back and says so. The switch runs in the background and the
+  panel shows how it is going. It works when the compose file takes the place from a setting (the Catalogue's Arr Stack
+  does); if the place is written straight into the compose file, the panel says so and offers nothing. Your VPN login is
+  never read, shown or logged: the one place setting is the only line of the file that is touched.
+- **Choosing the provider.** The **Providers** tab lists every provider Gluetun knows. For the ones HyperProx has
+  checked against Gluetun's documentation (Private Internet Access, ProtonVPN, Perfect Privacy, PrivateVPN, Mullvad) it
+  shows the protocols (OpenVPN, WireGuard) and whether Gluetun can forward a port. **Only the first four can**; a provider
+  without one carries the warning "Slower torrents: no open port." The others are listed as "Switch not available yet".
+  To switch, an admin fills a short form for the provider's login (a username and password, or a WireGuard private key
+  and address). The login goes into the HyperProx vault and is never shown again; only the settings that provider needs
+  are written to the stack's settings file, with a dated copy kept first. The same checks and the same automatic
+  put-back apply (tunnel up, port forwarded and given to qBittorrent, within about three minutes). It needs a stack whose
+  compose file takes the provider, the login and the place from settings (the Catalogue's Arr Stack does; a hand-written
+  one that names its provider directly cannot be switched, and the panel says why). The protocol cannot change: a stack
+  set up for OpenVPN stays on OpenVPN. ProtonVPN over WireGuard with port forwarding is often the fastest choice (turn
+  on NAT-PMP when you create the WireGuard file at Proton); it is offered as an option, not pushed.
 - **An alert** goes out through your notification channels when the tunnel has been down, or the port has been wrong,
   for more than ten minutes, and one more when it is fixed. HyperProx checks every two minutes while it is unlocked,
   and remembers what it has announced across a restart, so it neither repeats an alert nor forgets the all-clear.

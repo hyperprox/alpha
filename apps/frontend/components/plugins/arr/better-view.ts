@@ -132,3 +132,39 @@ export function portWord(s: VpnStatus): string {
     case 'mismatch': return `The VPN forwards ${s.forwardedPort}, but qBittorrent listens on ${s.listenPort}.`
   }
 }
+
+// ── choosing the server and the provider (routes/arr-vpn.ts: /vpn/servers, /vpn/providers, /vpn/switch) ─────────
+
+export type Protocol = 'openvpn' | 'wireguard'
+export interface ServerRow { region: string; latencyMs: number | null; current: boolean }
+export interface ServerTip { region: string; latencyMs: number; currentMs: number }
+export interface ServerList {
+  present: boolean; unavailable?: string; provider: string | null; providerLabel: string | null; field: 'region' | 'country' | 'city' | null
+  switchable: boolean; switchNote?: string; chosen: string | null; measuredAt: string; rows: ServerRow[]
+  tunnel: { latencyMs: number | null; throughputBps: number | null; qbitDownBps: number | null } | null; tip: ServerTip | null
+}
+export interface ProviderField { key: string; label: string; secret: boolean; optional: boolean }
+export interface ProviderRow {
+  id: string; label: string; known: boolean; protocols: Protocol[]; portForward: boolean; warning?: string; current: boolean
+  switchable: boolean; note?: string; hasServerList: boolean; login: 'saved' | 'none' | 'unknown'; fields: Record<Protocol, ProviderField[]>
+}
+export interface ProviderList { present: boolean; unavailable?: string; current: string | null; protocol: Protocol | null; providers: ProviderRow[] }
+export interface SwitchJob { kind: 'region' | 'provider'; to: string; from: string | null; phase: 'applying' | 'checking' | 'reverting' | 'done'; startedAt: string; finishedAt?: string; result?: { ok: boolean; reverted: boolean; summary: string; notes: string[] } }
+
+export const msWord = (ms: number | null) => (ms === null ? 'no answer' : ms < 10 ? `${ms.toFixed(1)} ms` : `${Math.round(ms)} ms`)
+/** A bar for a latency, log scale (10 ms is nearly full, 400 ms nearly empty), 4 to 100 percent. */
+export function latencyBar(ms: number | null): number {
+  if (ms === null) return 0
+  const x = 1 - (Math.log10(Math.max(ms, 5)) - Math.log10(5)) / (Math.log10(500) - Math.log10(5))
+  return Math.round(Math.min(1, Math.max(0.04, x)) * 100)
+}
+export const tipWord = (t: ServerTip) => `${t.region} is ${msWord(t.latencyMs)} away, against ${msWord(t.currentMs)} for the server in use. Switch?`
+export const PROTOCOL_WORD: Record<Protocol, string> = { openvpn: 'OpenVPN', wireguard: 'WireGuard' }
+export const PHASE_WORD: Record<SwitchJob['phase'], string> = { applying: 'Changing the settings and restarting the VPN…', checking: 'Checking the tunnel and the forwarded port…', reverting: 'It did not hold: putting the old settings back…', done: 'Done.' }
+export const PORT_FORWARD_HELP = 'Only PIA, ProtonVPN, Perfect Privacy and PrivateVPN forward a port in Gluetun. Without one, torrents are slower: nobody can connect in. ProtonVPN over WireGuard with port forwarding is usually the fast choice (turn on NAT-PMP when you create the WireGuard file at Proton).'
+/** What the page asks before it starts a switch (the server says it again). */
+export function switchConfirm(to: string, kind: 'region' | 'provider', current: string | null): string {
+  return kind === 'region'
+    ? `Switch the VPN to ${to}? Downloads pause for about a minute. If it does not come up and forward a port within about two minutes, ${current ? `${current} is put back` : 'the old place is put back'}.`
+    : `Switch the VPN to ${to}? Downloads pause for a few minutes. If it does not come up and forward a port within about three minutes, the old provider's settings are put back.`
+}
