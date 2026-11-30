@@ -192,6 +192,28 @@ export async function backupJobsWith(pve: Pick<ProxmoxClient, 'fetchStrict'>, vm
 }
 
 /**
+ * Put a guest into one backup job's list, then read the job back. Only a job that lists guests by number is changed:
+ * a job for "all guests", a pool or an exclude list is refused, because adding a number to it would mean something else.
+ * Safe to run again: a guest already listed is left alone.
+ */
+export async function addToBackupJob(pve: Pick<ProxmoxClient, 'fetchStrict'>, jobId: string, vmid: number): Promise<{ ok: boolean; words: string }> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_:.-]{0,63}$/.test(jobId)) throw new GuestActionRefusal('That is not a backup job id.', 'not-found')
+  if (!Number.isInteger(vmid) || vmid < 100 || vmid > 999999999) throw new GuestActionRefusal('That is not a guest number.', 'not-found')
+  const path = `/cluster/backup/${encodeURIComponent(jobId)}`
+  const job = await pve.fetchStrict<any>(path)
+  if (!job || typeof job !== 'object') throw new GuestActionRefusal('That backup job does not exist.', 'not-found')
+  if (job.all || job.pool || job.exclude || String(job.vmid ?? '').trim() === '') throw new GuestActionRefusal(`Job ${jobId} does not list guests by number (it backs up all guests, a pool or all but some), so a guest cannot be added to it here.`, 'state')
+  const ids = String(job.vmid).split(',').map(x => Number(x.trim())).filter(n => Number.isInteger(n) && n > 0)
+  if (ids.includes(vmid)) return { ok: true, words: `${vmid} is already in job ${jobId}.` }
+  await pve.fetchStrict(path, 'PUT', form({ vmid: [...ids, vmid].join(',') }))
+  const back = await pve.fetchStrict<any>(path)
+  const now = String(back?.vmid ?? '').split(',').map(x => Number(x.trim()))
+  return now.includes(vmid)
+    ? { ok: true, words: `${vmid} is now in backup job ${jobId} (read back). It is backed up the next time that job runs.` }
+    : { ok: false, words: `${vmid} is still not in job ${jobId} after the change.` }
+}
+
+/**
  * Take an ID out of every backup job that lists it, then read the jobs back. A dead ID left in a job fails that job
  * on every node while every live guest still backs up, so this runs after a delete even though purge=1 should have
  * done it. A job that lists only this ID backs up nothing else and is deleted. Safe to run again.

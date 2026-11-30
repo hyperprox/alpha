@@ -19,15 +19,19 @@ import { IN_PAGE, askConfirm } from '@/lib/confirm-bus'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { BusyNote, GhostButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
-import { Feed, HudHeader, Icon, Panel, Pill, RingGauge, styles as vs } from '@/components/visual/kit'
+import { Feed, HudHeader, Icon, Panel, RingGauge, styles as vs } from '@/components/visual/kit'
+import { ReadFailed } from '@/components/plugins/visual/keep-last-notice'
+import { keepLast } from '@/components/plugins/visual/keep-last'
+import { FindServer, urlFromLink } from '@/components/plugins/visual/find-server'
 import { DetailsSection, PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import p from './pbs.module.css'
+import { AddToJobButtons, AllowVerify, BackupNowButton, backupTarget, taskLogUrl, useCoverage, type CoverageState } from './PbsFixes'
 import { GroupSheet, ManageSettings, MANAGE_WARNING, PreviewModal, StoreManageButtons, type ManagePreview } from './PbsManage'
 
 const API = '/api/plugins/pbs'
 
 interface Pin { fingerprint: string; source: 'first-use' | 'ca'; at: string }
-export interface Server { id: string; name: string; staleHours: number; pin?: Pin | null; url?: string; tokenId?: string; hasSecret?: boolean; manage?: { tokenId: string; stores: string[]; at: string } | null }
+export interface Server { id: string; name: string; staleHours: number; pin?: Pin | null; url?: string; tokenId?: string; hasSecret?: boolean; verify?: string[] | null; manage?: { tokenId: string; stores: string[]; at: string } | null }
 
 interface Datastore {
   store: string; total: number | null; used: number | null; avail: number | null; usedFrac: number | null; dedup: number | null
@@ -41,7 +45,6 @@ interface Reading {
   fetchedAt: string; version: string | null; staleHours: number; datastores: Datastore[]; groups: Group[]; jobs: Job[]; failedTasks: Task[]; missing: string[]
   health: { state: 'active' | 'attention'; reason: string | null; reasons: string[] }
 }
-interface Coverage { clusterId: string; cluster: string; storages: Array<{ storage: string; datastore: string; ns: string }>; noGroup: Array<{ vmid: number; name: string; type: 'vm' | 'ct' }>; notInJob: Array<{ vmid: number; name: string; type: 'vm' | 'ct' }> | null; error?: string }
 
 const FULL_AT = 0.85
 const size = (b: number | null) => (b === null ? '—' : b >= 1024 ** 4 ? `${(b / 1024 ** 4).toFixed(2)} TiB` : b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GiB` : `${Math.round(b / 1024 ** 2)} MiB`)
@@ -72,7 +75,7 @@ function useServers() {
 
 // ── pieces ───────────────────────────────────────────────────────────────────
 
-function StoreCard({ d, admin, busy, onAct, extra }: { d: Datastore; admin: boolean; busy: string | null; onAct: (action: 'verify', store: string) => void; extra?: React.ReactNode }) {
+function StoreCard({ d, admin, busy, onAct, extra, canVerify = true, onSettings }: { d: Datastore; admin: boolean; busy: string | null; onAct: (action: 'verify', store: string) => void; extra?: React.ReactNode; canVerify?: boolean; onSettings?: () => void }) {
   const full = d.usedFrac !== null && d.usedFrac >= FULL_AT
   const pct = d.usedFrac === null ? '—' : `${Math.round(d.usedFrac * 100)}%`
   return (
@@ -97,8 +100,11 @@ function StoreCard({ d, admin, busy, onAct, extra }: { d: Datastore; admin: bool
       </dl>
       {admin && (
         <div className={p.acts}>
-          <button type="button" className={vs.btn} disabled={busy !== null} onClick={() => onAct('verify', d.store)}><Icon name="check" size={14} /> {busy === `verify:${d.store}` ? 'Starting…' : 'Verify now'}</button>
+          {canVerify
+            ? <button type="button" className={vs.btn} disabled={busy !== null} onClick={() => onAct('verify', d.store)}><Icon name="check" size={14} /> {busy === `verify:${d.store}` ? 'Starting…' : 'Verify now'}</button>
+            : onSettings && <button type="button" className={vs.btn} onClick={onSettings} title="The token HyperProx uses here cannot start a verify yet. Settings lets you allow it with one admin sign-in."><Icon name="check" size={14} /> Allow Verify now</button>}
           {extra}
+          {full && !extra && onSettings && <button type="button" className={vs.btn} onClick={onSettings} title="Freeing space needs backup management, which is off. Settings turns it on.">Turn on clean-up…</button>}
         </div>
       )}
     </article>
@@ -141,43 +147,44 @@ function GroupTiles({ groups, staleHours, onOpen }: { groups: Group[]; staleHour
 
 const JOB_WORD = { prune: 'Prune', gc: 'GC', verify: 'Verify', sync: 'Sync' } as const
 
-function CoveragePanel({ server }: { server: Server }) {
-  const [data, setData] = useState<{ ok: boolean; clusters?: Coverage[]; error?: string } | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [at, setAt] = useState<Date | null>(null)
-  const check = async () => {
-    setBusy(true)
-    const r = await apiJson<{ data: { ok: boolean; clusters?: Coverage[]; error?: string } }>(`${API}/instances/${server.id}/coverage`)
-    setBusy(false)
-    setAt(new Date())
-    setData(r.ok ? r.body!.data : { ok: false, error: r.error ?? 'The cross-check could not be made.' })
-  }
-  // It is read-only, so it runs when the server opens instead of waiting for a click.
-  useEffect(() => { void check() }, [server.id]) // eslint-disable-line react-hooks/exhaustive-deps
+function CoveragePanel({ cov, admin, onDone }: { cov: CoverageState; admin: boolean; onDone: () => void }) {
+  const { data, busy, at, check } = cov
   return (
     <Panel title="Cluster cross-check" sub={at ? `guests with no backup here · checked ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'guests with no backup here'} actions={<button type="button" className={vs.btn} disabled={busy} onClick={() => void check()}>{busy ? 'Checking…' : data ? 'Check again' : 'Check'}</button>}>
       {!data && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{busy ? 'Checking… ' : ''}Compares every guest of the clusters HyperProx manages that use this server as storage with the backup groups here. Read-only.</p>}
       {data && !data.ok && <Notice kind="error">{data.error}</Notice>}
       {data?.ok && !data.clusters?.length && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No cluster HyperProx manages has this server as a storage.</p>}
-      {data?.ok && data.clusters?.map(c => (
-        <div key={c.clusterId} className="mb-3 flex flex-col gap-2">
-          <p className="text-sm" style={{ color: 'var(--text-soft)' }}><b style={{ color: 'var(--text-bright)' }}>{c.cluster}</b> · storage {c.storages.map(s => `${s.storage} → ${s.datastore}${s.ns ? `/${s.ns}` : ''}`).join(', ')}</p>
-          {c.error && <Notice kind="warn">{c.error}</Notice>}
-          {c.noGroup.length === 0
-            ? <p className="text-sm" style={{ color: 'var(--good)' }}>Every guest has at least one backup here.</p>
-            : <div className={p.guests} aria-label="Guests with no backup group">{c.noGroup.map(g => <Pill key={g.vmid} tone="bad" title={`${g.type}/${g.vmid}`}>{g.vmid} {g.name}</Pill>)}</div>}
-          {c.notInJob && c.notInJob.length > 0 && (
-            <p className="text-sm" style={{ color: 'var(--warn-2)' }}>In no backup job on {c.cluster}: {c.notInJob.map(g => `${g.vmid}${g.name ? ` ${g.name}` : ''}`).join(', ')}.</p>
-          )}
-        </div>
-      ))}
+      {data?.ok && data.clusters?.map(c => {
+        const inJob = (c.notInJob ?? []).filter(g => !c.noGroup.some(n => n.vmid === g.vmid))
+        return (
+          <div key={c.clusterId} className="mb-3 flex flex-col gap-2">
+            <p className="text-sm" style={{ color: 'var(--text-soft)' }}><b style={{ color: 'var(--text-bright)' }}>{c.cluster}</b> · storage {c.storages.map(s => `${s.storage} → ${s.datastore}${s.ns ? `/${s.ns}` : ''}`).join(', ')}</p>
+            {c.error && <Notice kind="warn">{c.error}</Notice>}
+            {c.noGroup.length === 0
+              ? <p className="text-sm" style={{ color: 'var(--good)' }}>Every guest has at least one backup here.</p>
+              : <Feed label="Guests with no backup group" items={c.noGroup.map(g => ({
+                key: `ng${g.vmid}`, tone: 'bad' as const, title: `${g.type === 'ct' ? 'CT' : 'VM'} ${g.vmid}${g.name ? ` ${g.name}` : ''}`, detail: 'has never been backed up here',
+                action: admin ? <>
+                  <BackupNowButton cov={[c]} type={g.type} vmid={g.vmid} onDone={() => { void check(); onDone() }} />
+                  {(c.notInJob ?? []).some(x => x.vmid === g.vmid) && <AddToJobButtons c={c} type={g.type} vmid={g.vmid} onDone={() => void check()} />}
+                </> : undefined,
+              }))} />}
+            {inJob.length > 0 && (
+              <Feed label="Guests in no backup job" items={inJob.map(g => ({
+                key: `nj${g.vmid}`, tone: 'warn' as const, title: `${g.type === 'ct' ? 'CT' : 'VM'} ${g.vmid}${g.name ? ` ${g.name}` : ''}`, detail: `is in no backup job on ${c.cluster}`,
+                action: admin ? <AddToJobButtons c={c} type={g.type} vmid={g.vmid} onDone={() => void check()} /> : undefined,
+              }))} />
+            )}
+          </div>
+        )
+      })}
     </Panel>
   )
 }
 
 // ── one server ───────────────────────────────────────────────────────────────
 
-function ServerView({ s }: { s: Server }) {
+function ServerView({ s, onSettings }: { s: Server; onSettings?: () => void }) {
   const { role } = useSession()
   const admin = atLeast(role, 'admin')
   const [data, setData] = useState<{ ok: boolean; reading?: Reading; error?: string } | null>(null)
@@ -188,6 +195,8 @@ function ServerView({ s }: { s: Server }) {
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null)
   const [preview, setPreview] = useState<ManagePreview | null>(null)
   const [sheet, setSheet] = useState<Group | null>(null)
+  const cov = useCoverage(s.id)
+  const logUrl = admin ? taskLogUrl(s.url) : null
   const managed = (store: string) => admin && !!s.manage?.stores.includes(store)
   const inFlight = useRef(false)
 
@@ -196,7 +205,8 @@ function ServerView({ s }: { s: Server }) {
     inFlight.current = true; setLoading(true)
     const r = await apiJson<{ data: { ok: boolean; reading?: Reading; error?: string } }>(`${API}/instances/${s.id}/reading${fresh ? '?fresh=1' : ''}`)
     inFlight.current = false; setLoading(false)
-    setData(r.ok ? r.body!.data : { ok: false, error: r.error ?? 'Could not read the backup server.' })
+    const d = r.ok ? r.body!.data : { ok: false, error: r.error ?? 'Could not read the backup server.' }
+    setData(prev => keepLast(prev, d))
   }, [s.id])
 
   // Backups change hourly at most: every two minutes while the tab is visible.
@@ -228,7 +238,7 @@ function ServerView({ s }: { s: Server }) {
   return (
     <div className={vs.page}>
       {!data && <BusyNote>Reading {s.name}…</BusyNote>}
-      {data && !data.ok && <Notice kind="error">{data.error} The page tries again every two minutes.</Notice>}
+      {data && !data.ok && <ReadFailed error={data.error} hasReading={!!data.reading} readAt={data.reading?.fetchedAt} every="two minutes" busy={loading} onRetry={() => void load(true)} />}
       {r && (
         <>
           <HudHeader level={2} label={`${s.name} overview`} eyebrow={`Proxmox Backup Server${r.version ? ` · ${r.version}` : ''}`} title={s.name}
@@ -254,12 +264,19 @@ function ServerView({ s }: { s: Server }) {
 
           <Panel title="Datastores" sub={admin ? 'verify asks you to confirm; GC runs on its schedule' : undefined}>
             {r.datastores.length === 0 ? <p className="text-sm" style={{ color: 'var(--text-muted)' }}>The token sees no datastore. Give it Datastore.Audit (the Audit role on /).</p>
-              : <div className={p.stores}>{r.datastores.map(d => <StoreCard key={d.store} d={d} admin={admin} busy={busy} onAct={(a, st) => void act(a, st)}
+              : <div className={p.stores}>{r.datastores.map(d => <StoreCard key={d.store} d={d} admin={admin} busy={busy} onAct={(a, st) => void act(a, st)} canVerify={!s.verify || s.verify.includes(d.store)} onSettings={onSettings}
                 extra={managed(d.store) ? <StoreManageButtons serverId={s.id} store={d.store} onPreview={setPreview} onNote={n => { setNote(n); if (n.ok) void load(true) }} /> : undefined} />)}</div>}
           </Panel>
 
           <Panel title="Backup groups" sub={`red: no snapshot in ${r.staleHours} h`} actions={
             <label className={p.filter}><input type="checkbox" checked={onlyStale} onChange={e => setOnlyStale(e.target.checked)} /> only stale</label>}>
+            {admin && stale.length > 0 && (
+              <Feed label="Stale backups" items={stale.slice(0, 20).map(g => ({
+                key: `${g.store}/${g.ns}/${g.type}/${g.id}`, tone: 'bad' as const, title: `${g.type}/${g.id}`, detail: `no new backup for ${age(g.ageHours)}`, meta: `${g.store}${g.ns ? `/${g.ns}` : ''}`,
+                action: backupTarget(cov.data?.clusters, g.type, g.id, g.store, g.ns) ? <BackupNowButton cov={cov.data?.clusters} type={g.type} vmid={g.id} store={g.store} ns={g.ns} onDone={() => { void load(true); void cov.check() }} />
+                  : <small style={{ color: 'var(--text-muted)' }}>{cov.data ? 'HyperProx does not manage the cluster that backs up here, so it cannot start this backup.' : 'Checking which cluster backs this up…'}</small>,
+              }))} />
+            )}
             {shown.length === 0
               ? <p className="text-sm" style={{ color: onlyStale ? 'var(--good)' : 'var(--text-muted)' }}>{onlyStale ? 'No stale groups.' : 'No backups yet.'}</p>
               : <GroupTiles groups={shown} staleHours={r.staleHours} onOpen={s.manage && admin ? (g => { if (managed(g.store)) setSheet(g) }) : undefined} />}
@@ -272,6 +289,7 @@ function ServerView({ s }: { s: Server }) {
                 key: `${j.kind}:${j.id}`, tone: j.result === 'failed' ? 'bad' : j.result === 'never' ? 'off' : 'ok',
                 title: `${JOB_WORD[j.kind]} · ${j.id}`,
                 detail: j.result === 'failed' ? `failed: ${j.detail ?? 'see the task log'}` : j.result === 'never' ? 'has not run yet' : 'OK',
+                ...(j.result === 'failed' && logUrl ? { href: logUrl, hrefLabel: 'Open the task log' } : {}),
                 meta: `${j.store}${j.ns ? `/${j.ns}` : ''} · last ${when(j.lastEnd)} · next ${when(j.next, true)}${j.schedule ? ` (${j.schedule})` : ''}`,
               }))} />
             )}
@@ -279,11 +297,11 @@ function ServerView({ s }: { s: Server }) {
 
           <Panel title="Failed tasks" sub="last 24 h">
             {r.failedTasks.length === 0 ? <p className="text-sm" style={{ color: 'var(--good)' }}>Nothing failed in the last 24 hours.</p> : (
-              <Feed label="Failed tasks" items={r.failedTasks.map(t => ({ key: t.upid || `${t.type}${t.start}`, tone: 'bad', title: t.type, detail: t.status, meta: `${t.target ?? ''} · ${when(t.start)}` }))} />
+              <Feed label="Failed tasks" items={r.failedTasks.map(t => ({ key: t.upid || `${t.type}${t.start}`, tone: 'bad', title: t.type, detail: t.status, meta: `${t.target ?? ''} · ${when(t.start)}`, ...(logUrl ? { href: logUrl, hrefLabel: 'Open the task log' } : {}) }))} />
             )}
           </Panel>
 
-          <CoveragePanel server={s} />
+          <CoveragePanel cov={cov} admin={admin} onDone={() => void load(true)} />
 
           <div onClickCapture={() => void openDetails()}>
             <DetailsSection count={detail?.tables?.length}>
@@ -323,8 +341,8 @@ const TOKEN_STEPS = [
   "proxmox-backup-manager acl update / Audit --auth-id 'hyperprox@pbs!readonly'",
 ]
 
-function ServerForm({ s, onSaved, onCancel }: { s: Server | null; onSaved: () => void; onCancel?: () => void }) {
-  const [f, setF] = useState({ name: s?.name ?? '', url: s?.url ?? '', tokenId: s?.tokenId ?? '', secret: '', staleHours: String(s?.staleHours ?? 26),
+function ServerForm({ s, onSaved, onCancel, startUrl }: { s: Server | null; onSaved: () => void; onCancel?: () => void; startUrl?: string }) {
+  const [f, setF] = useState({ name: s?.name ?? '', url: s?.url ?? startUrl ?? '', tokenId: s?.tokenId ?? '', secret: '', staleHours: String(s?.staleHours ?? 26),
     username: 'root', realm: 'pam', password: '', allowVerify: '0', manage: '0' })
   const [stores, setStores] = useState<string[]>([])
   useEffect(() => {
@@ -425,6 +443,7 @@ function ServerForm({ s, onSaved, onCancel }: { s: Server | null; onSaved: () =>
       )}
       <label><span style={LABEL}>Name</span><input style={INPUT} value={f.name} onChange={e => set('name', e.target.value)} placeholder="Backups" /></label>
       <label><span style={LABEL}>Address (port 8007 if left out)</span><input style={INPUT} autoCapitalize="none" value={f.url} onChange={e => set('url', e.target.value)} placeholder="https://10.0.0.30:8007" /></label>
+      <FindServer pluginId="pbs" what="backup server" onPick={u => set('url', u)} />
       {signin ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -490,6 +509,7 @@ function ServerForm({ s, onSaved, onCancel }: { s: Server | null; onSaved: () =>
           )}
         </div>
       )}
+      {s && <AllowVerify key={`v:${s.id}:${(s.verify ?? ['?']).join(',')}`} server={s} onSaved={onSaved} />}
       {s && <ManageSettings key={`${s.id}:${s.manage ? 'on' : 'off'}`} serverId={s.id} manage={s.manage ?? null} stores={stores} onSaved={onSaved} />}
       {err && <Notice kind="error">{err}</Notice>}
       <div className="flex flex-wrap justify-end gap-2">
@@ -511,7 +531,8 @@ export function PbsPage() {
   const { list, error, reload } = useServers()
   const [sel, setSel] = useState<string | null>(null)
   const [tab, setTab] = useState<'server' | 'settings'>('server')
-  const [adding, setAdding] = useState(false)
+  const [startUrl] = useState(() => (typeof window === 'undefined' ? '' : urlFromLink()))
+  const [adding, setAdding] = useState(!!startUrl)
   const s = list?.find(i => i.id === sel) ?? list?.[0] ?? null
   const admin = atLeast(role, 'admin')
 
@@ -526,7 +547,7 @@ export function PbsPage() {
         <PluginSwitcher current="pbs" />
         {error && <Notice kind="error">{error}</Notice>}
         {!list && !error && <BusyNote>Reading…</BusyNote>}
-        {adding && <ServerForm s={null} onCancel={() => setAdding(false)} onSaved={() => { setAdding(false); void reload() }} />}
+        {adding && <ServerForm s={null} startUrl={startUrl} onCancel={() => setAdding(false)} onSaved={() => { setAdding(false); void reload() }} />}
         {list && list.length === 0 && !adding && <Notice kind="info">No backup server is set up yet.{admin ? ' Use "Add a backup server", or install one from the Catalogue.' : ' An admin can add one.'}</Notice>}
         {list && s && (
           <>
@@ -541,7 +562,7 @@ export function PbsPage() {
                 <button role="tab" aria-selected={tab === 'settings'} onClick={() => setTab('settings')}>Settings</button>
               </div>
             )}
-            {(tab === 'server' || !admin) && <ServerView key={s.id} s={s} />}
+            {(tab === 'server' || !admin) && <ServerView key={s.id} s={s} onSettings={admin ? () => setTab('settings') : undefined} />}
             {tab === 'settings' && admin && <ServerForm key={s.id} s={s} onSaved={() => void reload()} />}
           </>
         )}

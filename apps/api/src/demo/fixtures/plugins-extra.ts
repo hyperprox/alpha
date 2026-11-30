@@ -128,7 +128,7 @@ const ncJob = () => ({ id: 'job-1', action: 'update-apps', state: 'done', steps:
   lines: ['Updating calendar 5.0.8 -> 5.0.9', 'Updating spreed 20.1.2 -> 20.1.3', 'All apps updated.'], startedAt: iso(3 * DAY), endedAt: iso(3 * DAY - 2 * MIN), result: 'Updated 3 apps; the site answered afterwards.', rollback: null, by: 'alex@example.com' })
 
 // =============================================================================== PBS
-const PBS = { id: 'pbs-1', name: 'backup-server', staleHours: 26, url: 'https://10.0.1.16:8007', tokenId: 'hyperprox@pbs!readonly', hasSecret: true, manage: null, pin: { fingerprint: 'AA:BB:CC:DD:EE:FF:00:11', source: 'first-use', at: iso(60 * DAY) } }
+const PBS = { id: 'pbs-1', name: 'backup-server', staleHours: 26, url: 'https://10.0.1.16:8007', tokenId: 'hyperprox@pbs!readonly', hasSecret: true, manage: null, verify: ['main'], pin: { fingerprint: 'AA:BB:CC:DD:EE:FF:00:11', source: 'first-use', at: iso(60 * DAY) } }
 
 function pbsReading() {
   const nowS = Math.floor(Date.now() / 1000)
@@ -164,7 +164,8 @@ function pbsReading() {
 }
 const pbsCoverage = () => ({
   ok: true, clusters: [{ clusterId: 'home', cluster: 'homelab', storages: [{ storage: 'pbs', datastore: 'main', ns: '' }], noGroup: [{ vmid: 307, name: 'windows-11', type: 'vm' as const }, { vmid: 304, name: 'jellyfin', type: 'ct' as const }],
-    notInJob: [{ vmid: 307, name: 'windows-11', type: 'vm' as const }, { vmid: 304, name: 'jellyfin', type: 'ct' as const }, { vmid: 206, name: 'grafana-lab', type: 'ct' as const }] }],
+    notInJob: [{ vmid: 307, name: 'windows-11', type: 'vm' as const }, { vmid: 304, name: 'jellyfin', type: 'ct' as const }, { vmid: 206, name: 'grafana-lab', type: 'ct' as const }],
+    nodes: { 'vm/307': 'node1', 'ct/304': 'node1', 'ct/206': 'node2' }, jobs: [{ id: 'backup-nightly', storage: 'pbs', comment: 'Nightly' }] }],
 })
 function pbsSnapshots(q: Record<string, string>) {
   return Array.from({ length: 12 }, (_, i) => ({ time: Math.floor(Date.now() / 1000) - i * 86400 - 7 * 3600, size: Math.round((3 + seeded(String(q.id) + i)) * GiB), verify: i > 3 ? 'ok' : 'none', protected: i === 6 }))

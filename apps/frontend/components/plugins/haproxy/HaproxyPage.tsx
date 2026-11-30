@@ -20,6 +20,8 @@ import { askConfirm } from '@/lib/confirm-bus'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { BusyNote, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
+import { ReadFailed } from '@/components/plugins/visual/keep-last-notice'
+import { keepLast } from '@/components/plugins/visual/keep-last'
 import { HudHeader, Panel, Icon, styles as vs, type StatChip } from '@/components/visual/kit'
 import { PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import { AutoConnectPanel } from '@/components/plugins/AutoConnect'
@@ -166,7 +168,8 @@ function LoadBalancer({ inst, algorithms, onRemoved }: { inst: Instance; algorit
     const r = await apiJson<{ data: { ok: boolean; reading?: Reading; error?: string } }>(`${API}/instances/${inst.id}/reading`)
     inFlight.current = false
     if (r.ok) setReadAt(new Date())
-    setData(r.ok ? r.body!.data : { ok: false, error: r.error ?? 'Could not read HAProxy.' })
+    const d = r.ok ? r.body!.data : { ok: false, error: r.error ?? 'Could not read HAProxy.' }
+    setData(prev => keepLast(prev, d))
   }, [inst.id])
 
   // Live: every 10 seconds while the tab is visible (one socket read in the guest each time).
@@ -204,7 +207,7 @@ function LoadBalancer({ inst, algorithms, onRemoved }: { inst: Instance; algorit
   return (
     <div className={vs.page}>
       {!data && <BusyNote>Reading {inst.name}…</BusyNote>}
-      {data && !data.ok && <Notice kind="error">{data.error} The page tries again every 10 seconds.</Notice>}
+      {data && !data.ok && <ReadFailed error={data.error} hasReading={!!data.reading} readAt={readAt} every="10 seconds" onRetry={() => void load()} />}
       {r && s && (
         <>
           <HudHeader level={2} label={`${inst.name} overview`} eyebrow={`HAProxy ${r.version ?? ''} · ${inst.guest.kind === 'lxc' ? 'CT' : 'VM'} ${inst.guest.vmid}`} title={inst.name}
