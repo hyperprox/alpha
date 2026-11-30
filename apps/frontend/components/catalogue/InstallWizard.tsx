@@ -23,6 +23,7 @@ import { lbBody, lbProblems, type LbForm } from '@/components/plugins/haproxy/lo
 import { NodeHardware, TranscodePicker, isTcRecipe, type TcKind } from './TranscodePicker'
 import { ModalFrame } from '@/components/layout/ModalFrame'
 import { ConfirmOverride, NamingCallout, confirmNeeded, useProposal, type NamingSettingsView, type Proposal } from './NamingProposal'
+import type { AppInfo } from './app-info'
 
 export interface WizardRecipe {
   id: string; name: string; summary: string; category: string; port: number; needsDocker: boolean
@@ -42,6 +43,8 @@ export interface WizardRecipe {
   keywords?: string[]
   publishable?: boolean
   vm?: boolean
+  /** Words, links, sizes and setup list from the API (lib/catalogue-info.ts). */
+  info?: AppInfo | null
 }
 
 export interface RecipeOption {
