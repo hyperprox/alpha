@@ -142,6 +142,8 @@ export interface CatalogueRecipe {
    * the container's address and port (what the health check sends) and, when published, the domain.
    */
   allowedHostsEnv?: string
+  /** What joins the addresses in that variable: a comma unless the service wants something else (Nextcloud: a space). */
+  allowedHostsSeparator?: string
   /**
    * Files the compose install creates empty beside the compose file, mode 0600, before it starts: a key file the
    * compose file names in env_file (plain form, so it works on every Compose version) must exist.
@@ -753,6 +755,10 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
     needsDocker: true,
     defaults: { cores: 2, memoryMb: 2048, diskGb: 20, swapMb: 512 },
     minimum: { cores: 1, memoryMb: 1024, diskGb: 10 },
+    // Nextcloud answers only names it trusts: its own address and, when published, the public name (set on first start).
+    publishable: true,
+    allowedHostsEnv: 'NEXTCLOUD_TRUSTED_DOMAINS',
+    allowedHostsSeparator: ' ',
     firstRun: { kind: 'setup-url', path: '/' },
     wizard: true,
     install: { kind: 'compose', dir: '/opt/app', compose: `services:
@@ -760,7 +766,9 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
     image: nextcloud:latest
     restart: unless-stopped
     ports: ["80:80"]
-    volumes: ["./data:/var/www/html"]` },
+    volumes: ["./data:/var/www/html"]
+    environment:
+      - NEXTCLOUD_TRUSTED_DOMAINS=\${NEXTCLOUD_TRUSTED_DOMAINS:?the installer sets this}` },
   },
   {
     id: 'jellyfin',

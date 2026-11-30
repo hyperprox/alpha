@@ -85,14 +85,14 @@ export const standardRoutes = (detected: StandardRouteDeps['detected'], over: Pa
   })
 
   // POST /guest/:vmid/fix — set one point up, then read it back. Confirmed on the page; never an API token.
-  fastify.post<{ Params: { vmid: string }; Body: { recipe?: string; point?: string; zone?: string; name?: string; instanceId?: string } }>('/guest/:vmid/fix', async (req, reply) => {
+  fastify.post<{ Params: { vmid: string }; Body: { recipe?: string; point?: string; zone?: string; name?: string; instanceId?: string; user?: string; password?: string } }>('/guest/:vmid/fix', async (req, reply) => {
     if ((req as any).apiToken) return refuse(reply, 403, 'API tokens cannot set up the standard.', 'token_forbidden')
     const vmid = vmidOf(req.params.vmid); const recipe = findRecipe(String(req.body?.recipe ?? '')); const point = pointOf(req.body?.point)
     if (!vmid || !recipe || !point) return refuse(reply, 400, 'Say which guest, app and point.')
     const g = await d.guest(vmid, await d.detected(false), recipe.id)
     if (!g) return refuse(reply, 404, `${recipe.name} is not known to run in guest ${vmid}.`)
     try {
-      const done = await fixPoint(point, g, recipe, d.deps(d.whoami()), { zone: req.body?.zone, name: req.body?.name, instanceId: req.body?.instanceId })
+      const done = await fixPoint(point, g, recipe, d.deps(d.whoami()), { zone: req.body?.zone, name: req.body?.name, instanceId: req.body?.instanceId, user: req.body?.user, password: req.body?.password })
       const points = await checkStandard(recipe, g, d.deps(d.whoami()))
       return reply.send({ success: true, data: { done, points, summary: summarise(points) } })
     } catch (e: any) { return refuse(reply, e instanceof FixRefusal ? 409 : 502, e.message) }

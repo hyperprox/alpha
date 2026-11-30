@@ -229,7 +229,7 @@ Nextcloud is your own cloud for files, calendars, contacts and more. HyperProx i
 - Installs Docker in it and runs the app from /opt/app/docker-compose.yml.
 - Waits for the app to answer on port 80 before it says the install is done.
 - The first sign-in is the app’s own setup page, where you create the account; HyperProx stores no login.
-- Gives no public name; to publish it, add a proxy host on the Proxy page yourself.
+- Optionally makes a public name: a DNS record, a proxy host and a certificate, with the same helpers as the Websites wizard.
 - Runs the official image from /opt/app on port 80, data in /opt/app/data.
 - You create the administrator on its first page; the AI wizard can also deploy it.
 

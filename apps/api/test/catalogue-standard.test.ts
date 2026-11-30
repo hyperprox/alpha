@@ -44,7 +44,7 @@ function fakePve(cfg: Record<string, any>, jobs: any[] = []) {
   return { pve, state }
 }
 
-const lxcCfg = { net0: 'name=eth0,bridge=vmbr0,ip=192.0.2.150/24,gw=192.0.2.1', rootfs: 'pool-a:vm-150-disk-0,size=8G' }
+const lxcCfg = { net0: 'name=eth0,bridge=vmbr0,ip=192.168.2.150/24,gw=192.168.2.1', rootfs: 'titan-nvme:vm-150-disk-0,size=8G' }
 
 test('applicability: a point that does not apply always says why, and only the rules the table names are skipped', () => {
   for (const r of CATALOGUE) {
@@ -62,7 +62,7 @@ test('applicability: a point that does not apply always says why, and only the r
 test('backup mode: a container with a bind mount is paused, a machine with a device is stopped, the rest are snapshots', () => {
   assert.equal(modeFor('lxc', lxcCfg).mode, 'snapshot')
   assert.equal(modeFor('lxc', { ...lxcCfg, mp0: '/mnt/media,mp=/media' }).mode, 'suspend')
-  assert.equal(modeFor('lxc', { ...lxcCfg, mp0: 'pool-a:vm-150-disk-1,mp=/data,size=4G' }).mode, 'snapshot', 'a storage volume is not a bind mount')
+  assert.equal(modeFor('lxc', { ...lxcCfg, mp0: 'titan-nvme:vm-150-disk-1,mp=/data,size=4G' }).mode, 'snapshot', 'a storage volume is not a bind mount')
   assert.equal(modeFor('qemu', { scsi0: 'x' }).mode, 'snapshot')
   assert.equal(modeFor('qemu', { hostpci0: '0000:01:00' }).mode, 'stop')
   assert.equal(modeFor('qemu', { usb0: 'host=1' }).mode, 'stop')
@@ -111,7 +111,7 @@ test('backup: an "all guests" job is never edited, and a guest leaves only the j
 
 // ── Checks ──────────────────────────────────────────────────────────────────
 
-const g: GuestRef = { vmid: 150, node: 'n1', type: 'lxc', ip: '192.0.2.150', hostname: 'app' }
+const g: GuestRef = { vmid: 150, node: 'n1', type: 'lxc', ip: '192.168.2.150', hostname: 'app' }
 function deps(over: Partial<StandardDeps> = {}, cfg: Record<string, any> = lxcCfg, jobs: any[] = []): StandardDeps & { state: ReturnType<typeof fakePve>['state'] } {
   const f = fakePve(cfg, jobs)
   return {
@@ -181,7 +181,7 @@ test('check: websites and proxies say why the points that cannot apply do not', 
 function fixDeps(over: Partial<FixDeps> = {}, cfg = lxcCfg, jobs: any[] = []) {
   const log: string[] = []
   const base = deps({}, cfg, jobs)
-  let monitored = false, policy = false
+  let monitored = false, policy = false, saved = false
   const d: FixDeps & { state: typeof base.state; log: string[] } = {
     ...base, log, by: 'alice', monitored: async () => monitored,
     policy: () => policy ? { state: 'ok', detail: 'in', canFix: false } : { state: 'missing', detail: 'not in', canFix: true },
@@ -190,6 +190,7 @@ function fixDeps(over: Partial<FixDeps> = {}, cfg = lxcCfg, jobs: any[] = []) {
     connectPlugins: async () => { log.push('connect') },
     ensureRules: async () => { log.push('rules'); return 'The rule is in place.' },
     publish: async () => { log.push('publish'); return 'named' },
+    saveLogin: async (_r, _g, l) => { log.push(`login ${l.user}`); saved = true },
     ...over,
   }
   const real = d.monitored; d.monitored = async v => { monitored = (await readChecks()).some(c => c.vmid === v); return real(v) }
@@ -205,7 +206,7 @@ test('fix: audited before it writes, applied, then read back with the same check
   assert.equal(d.state.jobs.length, 1)
   const m = await fixPoint('monitoring', g, findRecipe('grafana')!, d)
   assert.match(m, /checked every minute/)
-  assert.deepEqual((await readChecks()).map(c => c.url), ['http://192.0.2.150:3000/api/health'])
+  assert.deepEqual((await readChecks()).map(c => c.url), ['http://192.168.2.150:3000/api/health'])
   await fixPoint('updates', g, findRecipe('grafana')!, d)
   assert.ok(d.log.includes('policy'))
 })
@@ -223,13 +224,25 @@ test('fix: refuses what does not apply, what holds already is a no-op, and a poi
   setWizardStore(new MemoryWizardStore())
   const d = fixDeps()
   await assert.rejects(fixPoint('plugin', g, findRecipe('grafana')!, d), (e: any) => e instanceof FixRefusal && /does not apply/.test(e.message))
-  await assert.rejects(fixPoint('vault', g, findRecipe('grafana')!, d), /not something HyperProx can set up/)
+  await assert.rejects(fixPoint('vault', g, findRecipe('grafana')!, d), /Give the user name/)
   await assert.rejects(fixPoint('media', g, findRecipe('jellyfin')!, d), /not something HyperProx can set up/)
   const noFix = fixDeps({ policy: () => ({ state: 'missing', detail: 'The update policy excludes this guest.', canFix: false }) })
   await assert.rejects(fixPoint('updates', g, findRecipe('grafana')!, noFix), /excludes this guest/)
   const had = fixDeps({ monitored: async () => true })
   assert.match(await fixPoint('monitoring', g, findRecipe('grafana')!, { ...had, monitored: async () => true }), /already holds/)
   assert.equal(had.log.length, 0, 'nothing audited, nothing done')
+})
+
+test('fix: a login made on first open is kept in the vault when the person gives it, and never written into the audit', async () => {
+  setWizardStore(new MemoryWizardStore())
+  let kept = false
+  const d = fixDeps({ vault: async () => kept, saveLogin: async () => { kept = true } })
+  const nc = findRecipe('nextcloud')!
+  const row = (await checkStandard(nc, g, d)).find(r => r.id === 'vault')!
+  assert.equal(row.fix?.needs, 'login')
+  await assert.rejects(fixPoint('vault', g, nc, d, { user: 'me' }), /Give the user name/)
+  assert.match(await fixPoint('vault', g, nc, d, { user: 'me', password: 'pw-1234' }), /in the vault/)
+  assert.doesNotMatch(JSON.stringify(d.log), /pw-1234/)
 })
 
 test('fix: the address needs a zone and a proxy, and goes through the publish code once', async () => {
@@ -313,7 +326,7 @@ test('monitoring: the rule file is written only when missing, and Prometheus is 
 })
 
 test('guest address: a fixed address is read from the config, DHCP is not', () => {
-  assert.equal(ipFromConfig('lxc', lxcCfg), '192.0.2.150')
+  assert.equal(ipFromConfig('lxc', lxcCfg), '192.168.2.150')
   assert.equal(ipFromConfig('lxc', { net0: 'name=eth0,bridge=vmbr0,ip=dhcp' }), null)
   assert.equal(ipFromConfig('qemu', { ipconfig0: 'ip=10.0.0.5/24,gw=10.0.0.1' }), '10.0.0.5')
   assert.equal(ipFromConfig('qemu', {}), null)
@@ -365,4 +378,18 @@ test('install: a failing standard step never fails the install and says it can b
   assert.equal(job.status, 'completed')
   assert.equal(job.steps.find(s => s.id === 'std-updates')!.status, 'failed')
   assert.match(job.steps.find(s => s.id === 'std-updates')!.detail!, /Catalogue page/)
+})
+
+import { trustDomainScript } from '../src/lib/catalogue-standard/deps'
+import { hostEnv } from '../src/lib/install-script'
+
+test('nextcloud: its own address and public name are trusted at install; the occ script is safe for a name and refuses anything else', () => {
+  const r = findRecipe('nextcloud')!
+  assert.deepEqual(hostEnv(r, { ip: '192.0.2.50' }), { NEXTCLOUD_TRUSTED_DOMAINS: '192.0.2.50' }, 'port 80 is not part of the Host header')
+  assert.deepEqual(hostEnv(r, { ip: '192.0.2.50', domain: 'cloud.example.test' }), { NEXTCLOUD_TRUSTED_DOMAINS: '192.0.2.50 cloud.example.test' }, 'space separated')
+  assert.match(r.install.kind === 'compose' ? r.install.compose : '', /NEXTCLOUD_TRUSTED_DOMAINS=\$\{NEXTCLOUD_TRUSTED_DOMAINS:\?/)
+  const s = trustDomainScript(150, 'cloud.example.test')
+  assert.match(s, /config:system:set trusted_domains '"\$n"' --value=cloud\.example\.test/)
+  assert.match(s, /@@trusted/)
+  for (const bad of ["a'; rm -rf /; '", 'a b', 'A.example.test', '$(id).test', '']) assert.throws(() => trustDomainScript(150, bad), /not a domain name/)
 })

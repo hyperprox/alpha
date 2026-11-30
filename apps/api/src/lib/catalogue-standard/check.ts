@@ -73,7 +73,8 @@ export async function checkStandard(recipe: CatalogueRecipe, g: GuestRef, d: Sta
           else if (v) out.push(ok(id, 'Its login is in the vault.'))
           else out.push(missing(id, recipe.firstRun.kind === 'setup-url'
             ? 'The first account was made by a person on first open, so HyperProx never saw it. Save it in the vault so it is not kept only in a head.'
-            : 'No login for it is in the vault.', { label: 'Set this up', kind: 'link', href: '/settings/secrets' }))
+            : 'No login for it is in the vault.', recipe.firstRun.kind === 'setup-url' || recipe.firstRun.kind === 'none'
+            ? { label: 'Set this up', kind: 'action', needs: 'login' } : { label: 'Set this up', kind: 'link', href: '/settings/secrets' }))
           break
         }
         case 'backup': {

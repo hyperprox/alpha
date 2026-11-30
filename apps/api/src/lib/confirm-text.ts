@@ -250,7 +250,7 @@ const RULES: Rule[] = [
   ['POST', /^\/api\/catalogue\/standard\/guest\/(\d+)\/fix$/, (m, _p, body) => {
     const what: Record<string, string> = {
       backup: 'add it to a backup job (or make one)', monitoring: 'check it every minute and alert when it stops answering',
-      updates: 'put it under the update policy', plugin: 'connect its plug-in', address: 'make a DNS record, a proxy host and a certificate for it',
+      vault: 'keep the login you made in the vault', updates: 'put it under the update policy', plugin: 'connect its plug-in', address: 'make a DNS record, a proxy host and a certificate for it',
     }
     return `Set up guest ${m[1]}: ${what[str(body?.point, 20)] ?? 'bring it up to the Catalogue standard'}?`
   }],

@@ -671,3 +671,20 @@ test("setup: a plug-in already reading Sonarr gets only its two Lidarr blanks fi
   await runArrSetup(INPUT_S(sel(["sonarr", "prowlarr", "lidarr"])), stepper().step, e)
   assert.equal(e.plugins.arrstack.lidarr_url, "http://192.0.2.9:8686"); assert.equal(e.plugins.arrstack.lidarr_key, "mine", "a Lidarr already set is never replaced")
 })
+
+test("setup: media folders mounted by the Media folders step become root folders of the app they belong to, once each, read back", async () => {
+  const f = new FakeStack()
+  const s = sel(["sonarr", "radarr", "lidarr", "prowlarr"])
+  const st = stepper()
+  await runArrSetup({ ...INPUT_S(s), extraRoots: [
+    { app: "radarr", path: "/media/movies" }, { app: "sonarr", path: "/media/tv" }, { app: "sonarr", path: "/media/tv" }, { app: "lidarr", path: "/media/music" },
+  ] }, st.step, setupDeps(f))
+  assert.deepEqual(f.servarr.radarr.folders.map(x => x.path), ["/data/media/movies", "/media/movies"])
+  assert.deepEqual(f.servarr.sonarr.folders.map(x => x.path), ["/data/media/tv", "/media/tv"], "a folder listed twice is added once")
+  assert.deepEqual(f.servarr.lidarr.folders.map(x => x.path), ["/data/media/music", "/media/music"])
+  assert.match(st.steps["arr-folders"].detail, /Radarr → \/media\/movies/)
+  // An app that is not in the stack ignores a folder meant for it.
+  const g = new FakeStack()
+  await runArrSetup({ ...INPUT_S(sel(["sonarr", "prowlarr"])), extraRoots: [{ app: "radarr", path: "/media/movies" }] }, stepper().step, setupDeps(g))
+  assert.deepEqual(g.servarr.sonarr.folders.map(x => x.path), ["/data/media/tv"])
+})

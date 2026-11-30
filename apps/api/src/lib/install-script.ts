@@ -42,7 +42,7 @@ function packagesFor(r: CatalogueRecipe, distro: Distro): string[] {
 export function hostEnv(r: CatalogueRecipe, at: { ip?: string; domain?: string }): Record<string, string> {
   if (!r.allowedHostsEnv) return {}
   if (!at.ip) throw new Error(`${r.name} answers only the hosts in ${r.allowedHostsEnv}, and the container has no address to put there.`)
-  return { [r.allowedHostsEnv]: [`${at.ip}:${r.port}`, ...(at.domain ? [at.domain] : [])].join(',') }
+  return { [r.allowedHostsEnv]: [r.port === 80 ? at.ip : `${at.ip}:${r.port}`, ...(at.domain ? [at.domain] : [])].join(r.allowedHostsSeparator ?? ',') }
 }
 
 export function installScript(r: CatalogueRecipe, distro: Distro, env: Record<string, string> = {}): string {

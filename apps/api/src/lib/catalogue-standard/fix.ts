@@ -13,7 +13,7 @@ import { checkStandard, type GuestRef, type StandardDeps } from './check'
 import { addCheck, checkFor, RULES_FILE, RULES_YAML } from './monitor'
 import { POINT_LABEL, type PointId, type PointResult } from './points'
 
-export const FIXABLE: ReadonlySet<PointId> = new Set<PointId>(['address', 'backup', 'monitoring', 'updates', 'plugin'])
+export const FIXABLE: ReadonlySet<PointId> = new Set<PointId>(['address', 'vault', 'backup', 'monitoring', 'updates', 'plugin'])
 
 export interface FixDeps extends StandardDeps {
   by: string
@@ -25,6 +25,8 @@ export interface FixDeps extends StandardDeps {
   /** Make sure Prometheus has the default alert rule, and ask it to reload. */
   ensureRules(): Promise<string>
   /** Make the public name (DNS record, proxy host, certificate) for the guest; throws with the step's words. */
+  /** Keep a login the person made on first open in the vault, under the item an install would have used. */
+  saveLogin(recipe: CatalogueRecipe, g: GuestRef, login: { user: string; password: string }): Promise<void>
   publish(g: GuestRef, recipe: CatalogueRecipe, input: { zone: string; name: string; instanceId: string }, by: string): Promise<string>
 }
 
@@ -41,6 +43,7 @@ export async function describeFix(point: PointId, g: GuestRef, recipe: Catalogue
     case 'monitoring': return `Check ${recipe.name} (${g.ip ?? 'no address'}) every minute and alert through your notification channels when it stops answering for five minutes.`
     case 'updates': return `Put guest ${g.vmid} under the update policy${recipe.needsDocker ? ', with its compose folder' : ''}.`
     case 'plugin': return `Connect the ${recipe.info?.plugin ?? 'plug-in'} plug-in to guest ${g.vmid}, with its credentials from the vault.`
+    case 'vault': return `Keep the login you made for ${recipe.name} on guest ${g.vmid} in the vault. It is stored as you type it and shown only when you reveal it.`
     case 'address': return `Make a DNS record, a proxy host and a certificate for ${recipe.name} on guest ${g.vmid}.`
     default: throw new FixRefusal(`${POINT_LABEL[point]} is not something HyperProx can set up by itself here.`)
   }
@@ -49,7 +52,7 @@ export async function describeFix(point: PointId, g: GuestRef, recipe: Catalogue
 /** Apply one fix, then read it back. Returns what was done. */
 export async function fixPoint(
   point: PointId, g: GuestRef, recipe: CatalogueRecipe, d: FixDeps,
-  input?: { zone?: string; name?: string; instanceId?: string },
+  input?: { zone?: string; name?: string; instanceId?: string; user?: string; password?: string },
 ): Promise<string> {
   if (!FIXABLE.has(point)) throw new FixRefusal(`${POINT_LABEL[point]} is not something HyperProx can set up by itself here.`)
   const before = (await checkStandard(recipe, g, d, [point])).find(r => r.id === point)
@@ -64,6 +67,13 @@ export async function fixPoint(
       if (!g.ip) throw new FixRefusal('It has no address yet, so there is nothing to check.')
       await addCheck(checkFor(recipe, { vmid: g.vmid, ip: g.ip, hostname: g.hostname }, d.by))
       done = `${await d.ensureRules()} ${recipe.name} is now checked every minute.`
+      break
+    }
+    case 'vault': {
+      const user = String(input?.user ?? '').trim(); const password = String(input?.password ?? '')
+      if (!user || user.length > 200 || !password || password.length > 500) throw new FixRefusal('Give the user name and the password you made for it.')
+      await d.saveLogin(recipe, g, { user, password })
+      done = `The login for ${recipe.name} is in the vault.`
       break
     }
     case 'updates': done = await d.policyFix(g, recipe, d.by); break

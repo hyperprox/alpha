@@ -36,7 +36,7 @@ export interface FixOffer {
   kind: 'action' | 'link'
   href?: string
   /** address only: the page asks for the zone, the name and the proxy first (the same block the wizard uses). */
-  needs?: 'name'
+  needs?: 'name' | 'login'
 }
 
 export interface PointResult {
@@ -77,7 +77,6 @@ export const NOT_APPLICABLE: Record<string, Partial<Record<PointId, string>>> = 
   ollama:  { address: 'It is an API with no web page of its own; Open WebUI is its front end.', vault: 'It has no login: it answers on the network only.' },
   tautulli: { address: INTERNAL_TOOL },
   'proxmox-backup-server': { address: 'The backup server\'s admin page stays on the network on purpose.' },
-  nextcloud: { address: 'Its public name has to be added to Nextcloud\'s trusted domains too, which HyperProx cannot do yet; give it a name by hand on the Proxy page.' },
   homepage: { vault: NO_LOGIN },
   'static-site': { vault: NO_LOGIN },
   plex:     { address: 'Plex has its own remote access; its page is kept off the proxy.', vault: 'Plex signs in with a Plex account, not a login HyperProx makes; its token is kept by the Plex plug-in.' },

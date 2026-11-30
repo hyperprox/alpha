@@ -7,7 +7,7 @@
 
 import path from 'node:path'
 import type { CatalogueRecipe } from '../catalogue'
-import { getProviderCredentials } from '../credentials'
+import { getProviderCredentials, setCredentials } from '../credentials'
 import { isUnlocked } from '../vault/state'
 import { homePve } from '../pve-env'
 import { auditOrThrow } from '../audit'
@@ -18,6 +18,7 @@ import { editorView, editPolicy } from '../updates/policy-edit'
 import { autoConnect } from '../auto-connect'
 import { machineId } from '../guest-id'
 import { wizardStore } from '../catalogue-store'
+import { execOnNode, nodeCredential } from '../node-exec'
 import type { FixDeps } from './fix'
 import type { GuestRef } from './check'
 import { ensureRules, readChecks } from './monitor'
@@ -31,6 +32,29 @@ async function prometheusReload(): Promise<void> {
     const { prometheusBase } = await import('../service-health')
     await fetch(`${prometheusBase()}/-/reload`, { method: 'POST', signal: AbortSignal.timeout(10_000) })
   } catch { /* Prometheus is not running here: the file is in place for when it is */ }
+}
+
+/** The shell script that adds a public name to Nextcloud's trusted domains, once, inside its container (read back by listing them). */
+export function trustDomainScript(vmid: number, domain: string): string {
+  if (!/^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/.test(domain)) throw new Error('That is not a domain name.')
+  // The domain is checked above to hold only letters, digits, dots and dashes, so it is safe inside these quotes.
+  const occ = (args: string) => `pct exec ${vmid} -- bash -c 'cd /opt/app && docker compose exec -T -u www-data nextcloud php occ ${args}'`
+  return [
+    'set -e',
+    `have=$(${occ('config:system:get trusted_domains')} || true)`,
+    `if ! printf '%s\\n' "$have" | grep -qxF '${domain}'; then n=$(printf '%s\\n' "$have" | grep -c . || true); ${occ(`config:system:set trusted_domains $n --value=${domain}`).replace('$n', `'"$n"'`)}; fi`,
+    `${occ('config:system:get trusted_domains')} | grep -qxF '${domain}' && echo '@@trusted'`,
+  ].join('\n')
+}
+
+async function trustNextcloudDomain(g: GuestRef, domain: string): Promise<void> {
+  const cred = await nodeCredential(g.node).catch(() => null)
+  if (!cred) throw new Error(`No node login is stored for ${g.node}, so Nextcloud's trusted domains could not be set.`)
+  const status = await homePve().fetchStrict<any[]>('/cluster/status')
+  const host = (status ?? []).find(r => r.type === 'node' && r.name === g.node)?.ip
+  if (!host) throw new Error(`No address was found for node ${g.node}.`)
+  const r = await execOnNode({ host, cred, command: 'bash -s', input: trustDomainScript(g.vmid, domain), timeoutMs: 120_000 })
+  if (!/@@trusted/.test(r.output)) throw new Error(`Nextcloud did not list ${domain} as trusted afterwards.`)
 }
 
 export function realStandardDeps(by: string, detected: (refresh: boolean) => Promise<DetectResult>): FixDeps {
@@ -85,6 +109,10 @@ export function realStandardDeps(by: string, detected: (refresh: boolean) => Pro
       } catch { return null }
     },
     audit: (a, r, d) => auditOrThrow(a, r, d),
+    async saveLogin(recipe, g, login) {
+      if (!isUnlocked()) throw new Error('The vault is locked. Sign in to unlock it and try again.')
+      await setCredentials('apps', vaultProviderOf(recipe.id, g.vmid), { admin_user: login.user, admin_password: login.password })
+    },
     async policyFix(g, recipe, who) {
       const v = editorView()
       const r = await editPolicy({
@@ -107,7 +135,9 @@ export function realStandardDeps(by: string, detected: (refresh: boolean) => Pro
       try {
         const url = await runPublish(p.plan, recipe, g.ip, who, ledger, { step: id => (steps[id] ??= { status: 'running' }), save: () => { void save() } }, deps)
         await save()
-        return `https://${p.plan.domain} now reaches it (${url}).`
+        // Nextcloud answers only names it trusts: the new name is added to its trusted domains, then read back.
+        if (recipe.id === 'nextcloud') await trustNextcloudDomain(g, p.plan.domain)
+        return `https://${p.plan.domain} now reaches it (${url}).${recipe.id === 'nextcloud' ? ' It is listed in Nextcloud\'s trusted domains.' : ''}`
       } catch (e: any) {
         await save().catch(() => {})
         throw new Error(`${e.message} What was made is recorded: ${Object.keys(ledger).join(', ') || 'nothing'}.`)

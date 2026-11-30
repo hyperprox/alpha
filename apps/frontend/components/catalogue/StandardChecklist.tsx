@@ -18,7 +18,7 @@ import { GhostButton, Notice } from '@/components/vault/ui'
 import { PublishBlock, type PublishChoice } from './PublishBlock'
 
 export type PointState = 'ok' | 'missing' | 'na' | 'unknown'
-export interface StdFix { label: 'Set this up'; kind: 'action' | 'link'; href?: string; needs?: 'name' }
+export interface StdFix { label: 'Set this up'; kind: 'action' | 'link'; href?: string; needs?: 'name' | 'login' }
 export interface StdPoint { id: string; label: string; state: PointState; detail: string; fix?: StdFix; optional?: boolean }
 export type PlanState = 'will' | 'later' | 'na'
 export interface StdPlanItem { id: string; label: string; state: PlanState; detail: string }
@@ -106,6 +106,7 @@ export function InstalledStandard({ recipe, vmid }: { recipe: { id: string; name
   const [busy, setBusy] = useState<string | null>(null)
   const [done, setDone] = useState('')
   const [naming, setNaming] = useState(false)
+  const [login, setLogin] = useState<{ user: string; password: string } | null>(null)
   const [name, setName] = useState<PublishChoice | null | undefined>(null)
 
   const load = useCallback(async () => {
@@ -129,7 +130,14 @@ export function InstalledStandard({ recipe, vmid }: { recipe: { id: string; name
   if (!points) return error ? <Notice kind="error">{error}</Notice> : null
   return (
     <div>
-      <StandardList points={points} busy={busy} onFix={p => { if (p.fix?.needs === 'name') setNaming(true); else void fix(p) }} />
+      <StandardList points={points} busy={busy} onFix={p => { if (p.fix?.needs === 'name') setNaming(true); else if (p.fix?.needs === 'login') setLogin({ user: '', password: '' }); else void fix(p) }} />
+      {login && (
+        <form style={{ margin: '0 0 12px', display: 'grid', gap: 8 }} onSubmit={e => { e.preventDefault(); void fix(points.find(p => p.id === 'vault')!, { user: login.user, password: login.password }).then(() => setLogin(null)) }}>
+          <label style={{ fontSize: 12 }}>User name<input style={{ display: 'block', width: '100%' }} value={login.user} autoComplete="off" onChange={e => setLogin({ ...login, user: e.target.value })} /></label>
+          <label style={{ fontSize: 12 }}>Password<input style={{ display: 'block', width: '100%' }} type="password" value={login.password} autoComplete="new-password" onChange={e => setLogin({ ...login, password: e.target.value })} /></label>
+          <GhostButton type="submit" disabled={!login.user || !login.password || busy === 'vault'}>{busy === 'vault' ? 'Saving…' : 'Keep it in the vault'}</GhostButton>
+        </form>
+      )}
       {naming && (
         <div style={{ margin: '0 0 12px' }}>
           <PublishBlock appName={recipe.name} onChange={setName} />
