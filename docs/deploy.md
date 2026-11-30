@@ -44,3 +44,16 @@ run `pnpm` in the install directory by hand.
 | `HPX_KEEP_RELEASES` | releases kept (default 3) |
 
 To go back by hand: `bash bin/hyperprox-release activate <older release id>` (the ids are the folders in `releases/`).
+
+## Building and testing
+
+Do not build or test inside the install directory, and do not run feature work on the production machine.
+
+- **Push the feature branch to GitLab.** Every push runs `.gitlab-ci.yml` on the CI runner: install, type checks (API and
+  web app), the API, web app and setup tests, and `next build`. Read the result there; fix and push again.
+- A **local build** is only for a quick check you cannot get from CI. Do it in a git worktree outside the install
+  (for example under `/tmp`), never in the install directory, and only under the lock:
+  `flock /run/hyperprox-build.lock nice -n 10 env NODE_OPTIONS=--max-old-space-size=2048 <command>`. One at a time.
+- A **nightly fresh-install test** (a scheduled pipeline with `FRESH_INSTALL=1`) installs the public installer in a
+  throwaway container and checks `/health` and the login page. It is skipped unless the `PVE_API_TOKEN` CI variable
+  is set; see `scripts/ci-fresh-install.sh` for the variables it reads.

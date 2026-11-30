@@ -1,0 +1,88 @@
+# HyperProx CI. Runs on every push to GitLab. Shell-executor runner with Node 22 and git; pnpm comes from corepack.
+#
+# Variables (Settings > CI/CD > Variables), all optional:
+#   PVE_API_URL, PVE_API_TOKEN, PVE_NODE, PVE_STORAGE, PVE_TEMPLATE, PVE_BRIDGE, PVE_POOL
+#       -> enable the nightly fresh-install test (see scripts/ci-fresh-install.sh). Masked + protected. Without
+#          PVE_API_TOKEN that job is skipped.
+#   HYPERPROX_INSTALL_URL / HYPERPROX_REPO_URL -> installer and repo to install from (default: the public GitHub ones)
+
+stages: [check, test, build, e2e]
+
+default:
+  interruptible: true
+  timeout: 30m
+
+variables:
+  PNPM_VERSION: "10.33.0"
+  PNPM_STORE: "$CI_PROJECT_DIR/.pnpm-store"
+  NODE_OPTIONS: "--max-old-space-size=2048"
+  CI: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  GIT_DEPTH: "20"
+
+workflow:
+  rules:
+    # The nightly install test runs alone, so a schedule does not repeat the whole suite.
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $FRESH_INSTALL == "1"
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: always
+
+.node:
+  before_script:
+    - corepack enable
+    - corepack prepare "pnpm@${PNPM_VERSION}" --activate
+    - pnpm config set store-dir "$PNPM_STORE"
+    - pnpm install --frozen-lockfile --prefer-offline
+  cache:
+    key:
+      files: [pnpm-lock.yaml]
+    paths: [.pnpm-store/]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - when: on_success
+
+typecheck-api:
+  extends: .node
+  stage: check
+  script: pnpm --filter @hyperprox/api exec prisma generate && pnpm --filter @hyperprox/api typecheck
+
+typecheck-frontend:
+  extends: .node
+  stage: check
+  script: pnpm --filter @hyperprox/frontend typecheck
+
+test-api:
+  extends: .node
+  stage: test
+  script: pnpm --filter @hyperprox/api exec prisma generate && pnpm --filter @hyperprox/api test
+
+test-frontend:
+  extends: .node
+  stage: test
+  script:
+    - cd apps/frontend
+    - TSX_TSCONFIG_PATH=test/tsconfig.json node --import ../api/node_modules/tsx/dist/loader.mjs --test test/*.test.ts test/*.test.tsx
+
+test-setup:
+  extends: .node
+  stage: test
+  script:
+    - node --test apps/setup/test/*.test.mjs
+    - pnpm --filter @hyperprox/hardware test
+
+build:
+  extends: .node
+  stage: build
+  script: pnpm --filter @hyperprox/frontend build
+
+# Nightly: a throwaway container, the public installer, /health and the login page, then destroyed.
+# Skipped unless PVE_API_TOKEN is set, and only on the scheduled pipeline with FRESH_INSTALL=1.
+fresh-install:
+  stage: e2e
+  interruptible: false
+  timeout: 40m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $FRESH_INSTALL == "1" && $PVE_API_TOKEN
+  script: bash scripts/ci-fresh-install.sh
