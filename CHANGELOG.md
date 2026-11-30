@@ -21,6 +21,17 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — A fresh install works from the first minute
+
+### New
+- The installer now asks whether HyperProx may log in to your nodes (Enter says yes). It makes a key just for HyperProx, adds it to your nodes and checks that it works, so the Catalogue, Updates, VPN and Terminal work straight away instead of refusing with "no node login stored". Say no and nothing is added.
+    - Technical: `bootstrap.sh --node-login | --no-node-login`; the key's public half goes in root's `authorized_keys` (marked `hyperprox-ct<ID>`), the private half goes to the setup wizard over loopback and into the vault at the owner's first sign-in. A failed install removes the line again.
+
+### Fixed
+- Your nodes' SSH host keys are now verified by themselves after you create the owner account. On a fresh install they used to stay unverified until you pressed Verify automatically, and anything that needed a node login failed with "has no pinned host key".
+- The DNS question now says to skip it if you use a provider other than GoDaddy.
+    - Technical: `verifyHomeHostKeys` no longer returns early when no pin exists yet.
+
 ## 2026-11-30 — An Ollama plug-in
 
 ### New

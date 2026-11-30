@@ -51,6 +51,7 @@ PW_FILE=""
 # Answers: "" means ask (or take the default with -y); a flag below answers in advance.
 A_NODE_HEALTH=""   ; A_POWER=""         ; A_GPU=""
 A_CHARTS=""        ; A_PVE_METRICS=""   ; A_DNS=""          ; A_AI=""          ; A_IGPU=""
+A_NODE_LOGIN=""    # yes: HyperProx gets its own SSH key on every node (Catalogue, Updates, VPN and Terminal need a node login)
 
 # ── hpx-ui begin ──────────────────────────────────────────────────────────────
 #  The installers' look: banner, step headers, spinners, question boxes, the review table and the finish
@@ -453,6 +454,7 @@ Usage: bootstrap.sh [options]
   --no-pve-metrics    Answer no: do not read Proxmox's own metrics
   --ai | --no-ai      Answer yes or no: a local AI assistant (Ollama)
   --igpu | --no-igpu  Answer yes or no: let containers use the nodes' built-in graphics
+  --node-login | --no-node-login  Answer yes or no: let HyperProx log in to your nodes over SSH with a key of its own
   --dry-run           Look and ask, then show what would be done; change nothing
   --keep-on-failure   If the install fails, keep what was created so you can look inside
   --dns IP[,IP]       The container's DNS servers, IPv4 or IPv6, at most three (default: the node's own,
@@ -491,9 +493,11 @@ W_CHARTS='Runs Prometheus and Grafana on this machine. You reach them only throu
 Q_PVE_METRICS="Do you want HyperProx to read Proxmox's own metrics?"
 W_PVE_METRICS='Makes a read-only Proxmox token (PVEAuditor) for the metrics exporter.'
 Q_DNS='Do you manage your domains at GoDaddy? HyperProx can manage their DNS for you.'
-W_DNS='It needs a GoDaddy API key, kept in the vault. You can skip this and add it later.'
+W_DNS='It needs a GoDaddy API key, kept in the vault. Skip this if you use another DNS provider, or want to add it later.'
 Q_AI='Do you want a local AI assistant? HyperProx can run a small one on this machine, or you can connect one later.'
 W_AI='Runs Ollama here (3 CPUs, 4 GB) and downloads a small model (about 2 GB).'
+Q_NODE_LOGIN='Do you want HyperProx to log in to your nodes over SSH?'
+W_NODE_LOGIN='The Catalogue, Updates, VPN and Terminal need it. It makes a key of its own and adds the public half to root'"'"'s authorized_keys (the cluster shares that file); remove the line ending hyperprox-ct<ID> to revoke it.'
 
 # Where answers come from, set up by open_answers: fd 3. INTERACTIVE=1 when a person is there to ask
 # (a terminal, or HPX_TTY); NO_TERMINAL=1 when there is nothing to read answers from at all.
@@ -1018,6 +1022,7 @@ RUN_MARK="hyperprox-install-$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d '
 TPL_TRY=0
 TOKEN_TRY=0; TOKEN_EXISTED=0; XTOKEN_TRY=0; XTOKEN_EXISTED=0
 NODE_UNDO=(); NODE_LEFT=()
+NL_TRY=0; NL_LINE=""   # the node-login public key this run added to root's authorized_keys, so a failed run removes it again
 
 guest_conf() {   # the config file of guest ID anywhere in the cluster, if there is one
   local f
@@ -1082,6 +1087,11 @@ rollback() {
   if [ "$TOKEN_TRY" -eq 1 ] && [ "$TOKEN_EXISTED" -eq 0 ] && token_exists "$TOKEN_NAME"; then
     remove_token "$TOKEN_NAME" && ok "Removed token root@pam!$TOKEN_NAME" || warn "Could not remove token root@pam!$TOKEN_NAME"
   fi
+  if [ "$NL_TRY" -eq 1 ] && [ -n "$NL_LINE" ]; then
+    _ak=/root/.ssh/authorized_keys
+    if _akn="$(grep -vxF -- "$NL_LINE" "$_ak" 2>/dev/null)" && printf '%s\n' "$_akn" > "$_ak"; then ok "Removed the node-login key (hyperprox-ct${CTID}) from authorized_keys"
+    else warn "Could not remove the node-login key; delete the line ending hyperprox-ct${CTID} from /root/.ssh/authorized_keys"; fi
+  fi
   tp=""; [ "$TPL_TRY" -eq 1 ] && tp="$(template_path)"
   if [ -n "$tp" ] && [ -e "$tp" ]; then
     pveam remove "${TEMPLATE_STORAGE}:vztmpl/${TEMPLATE}" >/dev/null 2>&1 \
@@ -1097,7 +1107,7 @@ rollback() {
   done
 }
 made_anything() {
-  [ "$CT_TRY" -eq 1 ] || [ "$WG_CT_TRY" -eq 1 ] || [ "$TPL_TRY" -eq 1 ] || [ "$TOKEN_TRY" -eq 1 ] || [ "$XTOKEN_TRY" -eq 1 ] \
+  [ "$CT_TRY" -eq 1 ] || [ "$WG_CT_TRY" -eq 1 ] || [ "$TPL_TRY" -eq 1 ] || [ "$TOKEN_TRY" -eq 1 ] || [ "$XTOKEN_TRY" -eq 1 ] || [ "$NL_TRY" -eq 1 ] \
     || [ "${#NODE_UNDO[@]}" -gt 0 ] || [ "${#NODE_LEFT[@]}" -gt 0 ]
 }
 on_exit() {
@@ -1461,6 +1471,8 @@ main() {
       --ai) A_AI=yes; shift;;
       --no-ai) A_AI=no; shift;;
       --igpu) A_IGPU=yes; shift;;
+      --node-login) A_NODE_LOGIN=yes; shift;;
+      --no-node-login) A_NODE_LOGIN=no; shift;;
       --no-igpu) A_IGPU=no; shift;;
       --dry-run) DRY_RUN=1; shift;;
       --keep-on-failure) KEEP_ON_FAILURE=1; shift;;
@@ -1771,6 +1783,7 @@ main() {
     A_DNS=no; note "A GoDaddy key cannot be typed without a terminal; add one later under Settings → Setup checklist."
   fi
   ask_yn A_AI no "$Q_AI" "$W_AI" "AI assistant" "connect one later on the AI page"
+  ask_yn A_NODE_LOGIN yes "$Q_NODE_LOGIN" "$W_NODE_LOGIN" "Node login (SSH)" "add one later in Settings → Setup checklist"
 
   # The node work these answers mean, one node at a time: "node<TAB>step".
   PLAN=()
@@ -1829,6 +1842,7 @@ main() {
     echo "  Nothing to change on your nodes."
   fi
   echo "  In HyperProx: charts ${A_CHARTS} · Proxmox metrics ${A_PVE_METRICS} · GoDaddy ${A_DNS} · local AI ${A_AI}"
+  [ "$A_NODE_LOGIN" = yes ] && echo "  Node login: a new SSH key (hyperprox-ct${CTID}) is added to root's authorized_keys, shared by every node"
   [ "${#IGPU_ANY[@]}" -gt 0 ] && echo "  Built-in graphics for containers: ${A_IGPU}"
   fi
   echo
@@ -2130,6 +2144,50 @@ PVEYML
   # later with a node login); the reasons also ride in the record, into the audit log.
   while IFS= read -r _skip; do note "Host keys: ${_skip#@@hpx skip }"; done < <(base64 -d <<< "$_hostrec" 2>/dev/null | grep '^@@hpx skip ' || true)
 
+  # A node login for HyperProx, made here so Catalogue, Updates, VPN and Terminal work from the first minute: a key
+  # of its own (never one of yours), its public half added to root's authorized_keys (a PVE cluster shares that
+  # file), the private half handed to the setup wizard over loopback and held in memory until the owner account
+  # exists, then kept in the vault. Nothing is written in the container.
+  NL_NODES=()
+  if [ "$A_NODE_LOGIN" = yes ]; then
+    say "Giving HyperProx a node login"
+    NL_DIR="$(mktemp -d)"; TMP_PATHS+=("$NL_DIR")
+    if ssh-keygen -q -t ed25519 -N '' -C "hyperprox-ct${CTID}" -f "$NL_DIR/k" >/dev/null 2>&1 && [ -s "$NL_DIR/k.pub" ]; then
+      NL_LINE="$(cat "$NL_DIR/k.pub")"
+      NL_TRY=1
+      grep -qxF -- "$NL_LINE" /root/.ssh/authorized_keys 2>/dev/null || printf '%s\n' "$NL_LINE" >> /root/.ssh/authorized_keys
+      for _d in /etc/pve/nodes/*/; do [ -d "$_d" ] && NL_NODES+=("$(basename "$_d")"); done
+      _nl_ok=0; _nl_bad=()
+      for _n in "${NL_NODES[@]}"; do
+        _ip="$(grep -o "\"$_n\": *{[^}]*" /etc/pve/.members 2>/dev/null | grep -o '"ip": *"[^"]*"' | cut -d'"' -f4)"
+        if timeout 20 ssh -i "$NL_DIR/k" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=yes \
+             -o "UserKnownHostsFile=/etc/pve/nodes/$_n/ssh_known_hosts /etc/pve/priv/known_hosts" -o "HostKeyAlias=$_n" \
+             "root@${_ip:-$_n}" true </dev/null >/dev/null 2>&1; then _nl_ok=$((_nl_ok+1)); else _nl_bad+=("$_n"); fi
+      done
+      if [ "$_nl_ok" -gt 0 ]; then
+        _nl_json="$(python3 -c 'import json,sys;print(json.dumps({"nodeLogin":{"username":"root","privateKey":open(sys.argv[1]).read(),"nodes":sys.argv[2:]}}))' "$NL_DIR/k" "${NL_NODES[@]}" 2>/dev/null)"
+        hand_nodelogin() {
+          printf '%s' "$_nl_json" | pct exec "$CTID" -- bash -c '
+            k="$(grep -oP "^SETUP_SECRET=\K.*" /opt/hyperprox/.env)"
+            for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:3001/health && break; sleep 2; done
+            curl -fsS -o /dev/null -X POST -H "Content-Type: application/json" -H "X-Setup-Key: $k" --data-binary @- http://127.0.0.1:3001/api/setup/hold-secrets'
+        }
+        ui_try ui_wait "Waiting for the setup wizard, then handing it the node login" hand_nodelogin
+        if [ "$UI_RC" -eq 0 ]; then
+          ok "Node login: key hyperprox-ct${CTID} works on ${_nl_ok} of ${#NL_NODES[@]} nodes; held in memory until you create the owner account, then kept in the vault"
+          [ "${#_nl_bad[@]}" -eq 0 ] || warn "It did not work on: ${_nl_bad[*]} (add a login for them in Settings → Setup checklist)"
+        else
+          warn "Could not hand the node login to the setup wizard; add one in Settings → Setup checklist"
+        fi
+      else
+        warn "The new key did not work on any node, so no node login was given; add one in Settings → Setup checklist"
+      fi
+      _nl_json=""
+    else
+      warn "Could not make an SSH key; add a node login in Settings → Setup checklist"
+    fi
+  fi
+
   _answers="$(mktemp)"; TMP_PATHS+=("$_answers"); chmod 600 "$_answers"
   {
     printf '{"source":"bootstrap","hostRecord":"%s","answers":{' "$_hostrec"
@@ -2207,6 +2265,7 @@ PVEYML
   [ -z "$WG_LINE" ] || echo "    VPN        WireGuard: ${WG_LINE}"
   [ "$VPN" != none ] || echo "    VPN        add remote access later on the VPN page"
   echo "    Container  $CTID  (pct enter $CTID)"
+  if [ "$NL_TRY" -eq 1 ]; then echo "    Node login HyperProx logs in to your nodes with key hyperprox-ct${CTID}; to revoke it, delete that line from /root/.ssh/authorized_keys"; fi
   if [ -n "$PW_FILE" ]; then echo "    Root pw    saved in $PW_FILE (root only)"
   else echo "    Root pw    $PASSWORD"; fi
   if [ "${#CHECKLIST[@]}" -gt 0 ]; then
@@ -2255,6 +2314,7 @@ summary_box() {
   else
     ui_table_row "On nodes" "nothing to change"
   fi
+  [ "$A_NODE_LOGIN" = yes ] && ui_table_row "Node login" "new SSH key hyperprox-ct${CTID} in root's authorized_keys"
   ui_table_row "Extras" "GoDaddy ${A_DNS} · local AI ${A_AI}$([ "${#IGPU_ANY[@]}" -gt 0 ] && echo " · built-in graphics ${A_IGPU}")"
   ui_table_bottom
 }

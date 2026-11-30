@@ -29,6 +29,11 @@ function heldSummary() {
   return { nodeLogin: held.nodeLogin ? { nodes: [...held.nodeLogin.nodes] } : null, godaddy: Boolean(held.godaddy) }
 }
 function holdGodaddy(key, secret) { held.godaddy = { key: String(key), secret: String(secret) } }
+/** A login bootstrap.sh made for HyperProx (its own key, authorized on the nodes): held like one typed in the wizard. */
+function holdNodeLoginKey(username, privateKey, nodes) {
+  held.nodeLogin = { username: String(username), privateKey: String(privateKey),
+    nodes: nodes.filter(n => typeof n === 'string' && /^[A-Za-z0-9.-]{1,63}$/.test(n)).slice(0, 64), hostKeys: {} }
+}
 function forget() { held.nodeLogin = null; held.godaddy = null }
 
 // ── Host keys: pinned on first connection, required for the rest of the run ──
@@ -289,6 +294,6 @@ function bootstrapAnswers(dir) {
 
 module.exports = {
   pins, checkPin, fingerprintOf, HostKeyChanged,
-  hw, held, heldSummary, holdGodaddy, forget, sshRun, testNodeLogin, applyAnswers, job, checkFromHere,
+  hw, held, heldSummary, holdGodaddy, holdNodeLoginKey, forget, sshRun, testNodeLogin, applyAnswers, job, checkFromHere,
   detectFromProxmox, writeTargets, promQuery, handOff, testGodaddy, bootstrapAnswers, getText,
 }
