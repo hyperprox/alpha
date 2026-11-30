@@ -143,6 +143,7 @@ export function buildCatalogueRoutes(overrides: Partial<CatalogueRouteDeps> = {}
       stack: r.stack ?? null,
       sizes: r.sizes ?? null,
       pointNetwork: Boolean(r.pointNetwork),
+      ssoApp: r.ssoApp ?? null,
       // The words people search for, and whether the wizard offers a public name; a virtual machine says so.
       keywords: r.keywords ?? [],
       publishable: Boolean(r.publishable),
