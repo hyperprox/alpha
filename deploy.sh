@@ -7,6 +7,11 @@
 #   HYPERPROX_DIR               the install (default /opt/hyperprox)
 #   HYPERPROX_DEPLOY_LOCK       the lock file one deploy or update at a time holds (default /run/lock/hyperprox-deploy.lock)
 #   HYPERPROX_DEPLOY_LOCK_HELD  set to 1 by the updater, which holds the lock already for the whole update
+#   HYPERPROX_DEPLOY_BUILD_ONLY set to 1 to build a release and stop: nothing live changes (for testing a deploy)
+#
+# Zero-downtime: the build happens in a scratch folder (releases/.build-*) while the running version keeps serving.
+# Only a finished build is switched in, by bin/hyperprox-release: one restart, a health gate, and an automatic
+# rollback to the previous release if the new one does not answer. The newest 3 releases are kept in releases/.
 
 set -euo pipefail
 HYPERPROX_DIR="${HYPERPROX_DIR:-/opt/hyperprox}"; export HYPERPROX_DIR
@@ -51,6 +56,21 @@ if ! grep -q '^VAULT_ADMIN_TOKEN_HASH=' .env 2>/dev/null || [ ! -s config/vault-
   echo "✗ This install has no vault yet. Run: bash ${HYPERPROX_DIR}/install.sh  (safe to re-run; keeps your data)" >&2
   exit 1
 fi
+# Never restart the API under a running update, plug-in or copy job (the 2026-11-22 rule): the same query as
+# /root/jobs.sql, against the database container. The in-app updater is itself such a job, so it skips this.
+if [ "${HYPERPROX_IGNORE_BUSY:-}" != 1 ] && [ "${HYPERPROX_DEPLOY_LOCK_HELD:-}" != 1 ] && [ -z "${HYPERPROX_DEPLOY_BUILD_ONLY:-}" ]; then
+  PGUSER_="$(grep -m1 '^POSTGRES_USER=' .env | cut -d= -f2-)"; PGDB_="$(grep -m1 '^POSTGRES_DB=' .env | cut -d= -f2-)"
+  if running_jobs="$(docker exec -i hyperprox-postgres psql -qAt -U "${PGUSER_:-hyperprox}" -d "${PGDB_:-hyperprox}" -c \
+      "select 'update job '||status from \"UpdateJob\" where status not in ('done','failed','cancelled') union all select 'plug-in job '||state from \"PluginJob\" where state not in ('done','failed','cancelled') union all select 'file copy '||state from \"FileCopyJob\" where state not in ('done','failed','cancelled')" 2>&1)"; then
+    if [ -n "$running_jobs" ]; then
+      printf '✗ Not deploying: a job is still running (%s). Wait for it to finish, then deploy again.\n' "$(printf '%s' "$running_jobs" | paste -sd, -)" >&2
+      exit 1
+    fi
+  else
+    echo "! Could not read the job tables ($(printf '%s' "$running_jobs" | tail -1)); relying on the long-job registry only." >&2
+  fi
+fi
+
 docker compose up -d --no-deps vault >/dev/null
 chmod 600 .env
 
@@ -88,23 +108,69 @@ if [ "$(pnpm --version 2>/dev/null | cut -d. -f1)" -lt 10 ] 2>/dev/null || ! com
   echo "→ Installing pnpm 10 (this version's lockfile needs it)..."
   npm install -g pnpm@10 >/dev/null
 fi
+# Build in a scratch copy of the tree (the code, the git-ignored local plug-ins, the per-install .env.production),
+# never in the live one: the running API and frontend are not touched until the build has finished.
+# Builds are heavy (next build alone wants 2 GB), and CT 751 has 8 GB for everything: one build at a time on this
+# machine, shared with every other agent's pnpm/tsc/test run (flock /run/hyperprox-build.lock). Waits its turn.
+BUILD_LOCK="${HYPERPROX_BUILD_LOCK:-/run/hyperprox-build.lock}"
+exec 8>>"$BUILD_LOCK"
+if ! flock -n 8; then
+  echo "  another build is running on this machine (lock: $BUILD_LOCK); waiting for it..."
+  flock 8
+fi
+# Refuse to start a build when memory is already tight: working set (cache excluded) above HYPERPROX_MEM_LIMIT_PCT
+# (default 70) of the container's limit. A deploy that tips the machine over makes HyperProx unreachable.
+# /proc/meminfo is the container's own view (MemTotal is its limit; MemAvailable counts cache as free).
+mem_total="$(awk '/^MemTotal:/{print $2}' "${HYPERPROX_MEMINFO:-/proc/meminfo}")"
+mem_avail="$(awk '/^MemAvailable:/{print $2}' "${HYPERPROX_MEMINFO:-/proc/meminfo}")"
+if [ -n "$mem_total" ] && [ -n "$mem_avail" ] && [ "$mem_total" -gt 0 ]; then
+  mem_pct=$(( (mem_total - mem_avail) * 100 / mem_total ))
+  if [ "$mem_pct" -gt "${HYPERPROX_MEM_LIMIT_PCT:-70}" ]; then
+    echo "✗ Not deploying: memory is at ${mem_pct}% of this container's limit (over ${HYPERPROX_MEM_LIMIT_PCT:-70}%). Wait for the other work to finish, then deploy again." >&2
+    exit 1
+  fi
+fi
+renice -n 10 $$ >/dev/null 2>&1 || true
+export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=2048}"
+RELEASES="${HYPERPROX_RELEASES_DIR:-$HYPERPROX_DIR/releases}"
+RELID="$(date +%Y%m%d-%H%M%S)-$(git rev-parse --short=7 HEAD 2>/dev/null || echo nogit)"
+# Not inside the install: Next picks the TOPMOST folder holding a lockfile as the root of its standalone output, so a
+# build copy under /opt/hyperprox would nest the server a level too deep.
+BUILD_BASE="${HYPERPROX_BUILD_DIR:-/var/tmp/hyperprox-build}"
+STAGE="$BUILD_BASE/.build-$RELID"
+mkdir -p "$BUILD_BASE" "$RELEASES"; chmod 700 "$BUILD_BASE"
+chmod 755 "$RELEASES"
+rm -rf --one-file-system -- "$BUILD_BASE"/.build-* 2>/dev/null || true   # leftovers of a deploy that died (we hold the lock)
+cleanup_stage() { local rc=$?; if [ "$rc" != 0 ] && [ "${HYPERPROX_KEEP_FAILED_BUILD:-}" = 1 ]; then echo "  (kept the failed build copy: $STAGE)" >&2; else rm -rf --one-file-system -- "$STAGE"; fi; }
+trap cleanup_stage EXIT
+echo "→ Preparing a build copy (release $RELID)..."
+mkdir -p "$STAGE"; chmod 700 "$STAGE"
+tar -C "$HYPERPROX_DIR" --exclude=node_modules --exclude=.next --exclude=apps/api/dist --exclude=./.git --exclude=./data \
+    --exclude=./releases --exclude=./backups --exclude=./logs --exclude=./certs --exclude=./.env -cf - . | tar -C "$STAGE" -xf -
+export GIT_SHA="$(git rev-parse --short=7 HEAD 2>/dev/null || true)" GIT_DESCRIBE="$(git describe --tags --always 2>/dev/null || true)"
+
+cd "$STAGE"
+# The lockfile's settings (overrides, allowBuilds in pnpm-workspace.yaml) need pnpm 10; pnpm 9 refuses a frozen install.
+if [ "$(pnpm --version 2>/dev/null | cut -d. -f1)" -lt 10 ] 2>/dev/null || ! command -v pnpm >/dev/null; then
+  echo "→ Installing pnpm 10 (this version's lockfile needs it)..."
+  npm install -g pnpm@10 >/dev/null
+fi
 echo "→ Installing dependencies..."
 pnpm install --frozen-lockfile >/dev/null
 (cd apps/api && npx prisma generate --schema ./prisma/schema.prisma >/dev/null)
 
 echo "→ Building API..."
 cd apps/api && npx tsc -p tsconfig.json
-cd "$HYPERPROX_DIR"
+cd "$STAGE"
 
 echo "→ Building Frontend..."
 cd apps/frontend && npx next build
-cd "$HYPERPROX_DIR"   # next build leaves us in apps/frontend; every path below is repo-relative
+cd "$STAGE"   # next build leaves us in apps/frontend; every path below is repo-relative
 
 # next build regenerates .next/standalone from scratch and deliberately does NOT
 # include .next/static or public/ — they have to be copied in after every build.
 # Skipping this serves HTML that references CSS/JS which 404, i.e. a completely
-# unstyled site. The previous version of this block copied the destination onto
-# itself, so it never copied anything.
+# unstyled site.
 echo "→ Copying static assets into the standalone build..."
 STANDALONE=apps/frontend/.next/standalone/apps/frontend
 mkdir -p "$STANDALONE/.next"
@@ -113,9 +179,35 @@ cp -r apps/frontend/.next/static "$STANDALONE/.next/static"
 [ -d apps/frontend/public ] && { rm -rf "$STANDALONE/public"; cp -r apps/frontend/public "$STANDALONE/public"; }
 
 # Fail loudly rather than restarting into a broken site.
-if [ ! -d "$STANDALONE/.next/static/css" ]; then
-  echo "✗ Static assets were not copied — refusing to restart into an unstyled site." >&2
-  exit 1
+for need in "$STANDALONE/.next/static/css" "$STANDALONE/server.js" apps/api/dist/index.js; do
+  if [ ! -e "$need" ]; then
+    echo "✗ The build is incomplete ($need is missing) — refusing to restart into a broken site. Nothing live was changed." >&2
+    exit 1
+  fi
+done
+
+# The finished build becomes a release; the scratch copy (with its node_modules) goes away.
+mkdir -p "$RELEASES/$RELID"
+mv apps/frontend/.next/standalone "$RELEASES/$RELID/frontend"
+mv apps/api/dist "$RELEASES/$RELID/api-dist"
+printf '%s\n' "${GIT_SHA:-}" > "$RELEASES/$RELID/sha"
+cd "$HYPERPROX_DIR"
+rm -rf --one-file-system -- "$STAGE"
+flock -u 8   # the build is done; the next build on this machine can start
+if [ -n "${HYPERPROX_DEPLOY_BUILD_ONLY:-}" ]; then
+  echo "✓ Build-only: release $RELID is built in $RELEASES/$RELID; nothing live was changed."
+  exit 0
+fi
+
+# The live tree's dependencies change only when the lockfile or the Prisma schema did (the API runs from the live
+# node_modules). Skipped otherwise, so a deploy does not rewrite what the running API has loaded.
+DEPS_STAMP="$RELEASES/.live-deps"
+DEPS_NOW="$(cat pnpm-lock.yaml apps/api/prisma/schema.prisma | sha256sum | cut -d' ' -f1)"
+if [ "$(cat "$DEPS_STAMP" 2>/dev/null)" != "$DEPS_NOW" ]; then
+  echo "→ Updating the live dependencies (the lockfile or schema changed)..."
+  pnpm install --frozen-lockfile >/dev/null
+  (cd apps/api && npx prisma generate --schema ./prisma/schema.prisma >/dev/null)
+  printf '%s\n' "$DEPS_NOW" > "$DEPS_STAMP"
 fi
 
 # Migrations last, after everything that can still fail: a type error, a failed build or missing assets
@@ -141,8 +233,10 @@ bash bin/install-keyholder
 echo "→ Keeping the API and frontend on loopback..."
 bash bin/hyperprox-bind
 
+# One switch, one restart, a health gate, and a rollback to the previous release if the new one does not answer.
+# (hyperprox-release moves releases/current and apps/api/dist; nothing else does.)
 echo "→ Restarting services..."
-systemctl restart hyperprox-api hyperprox-frontend
+bash bin/hyperprox-release activate "$RELID"
 
 # compose recreates the container only when its definition changed; the files under config/nginx are
 # bind mounts, so a changed config needs the reload (graceful: open connections finish on the old one).
