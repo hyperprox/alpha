@@ -148,6 +148,11 @@ const TERMINAL_OPERATOR: Array<[string, RegExp]> = [
 ]
 // Guest destroy.
 const DESTROY = /^\/api\/proxmox\/nodes\/[^/]+\/(lxc|qemu)\/[^/]+$/
+// Making a guest from the raw form, and discarding or rewinding a guest's snapshots: each decides what runs on a node or
+// what is lost, so each is confirmed on the page like a delete (which also keeps API tokens out).
+const GUEST_CREATE = /^\/api\/proxmox\/(lxc|vm)$/
+const SNAPSHOT_DISCARD = /^\/api\/infra\/vms\/[^/]+\/[^/]+\/[^/]+\/snapshots\/[^/]+$/
+const SNAPSHOT_ROLLBACK = /^\/api\/infra\/vms\/[^/]+\/[^/]+\/[^/]+\/snapshots\/[^/]+\/rollback$/
 // Proxy (routes/proxy.ts). Reads are viewer, as the host list always was: kinds, instances (the route
 // returns only names, kind, mode and status below admin), hosts, certificates, stats, per-instance hosts, certificates and
 // health. Every write is admin: instances, previews, applying a preview, certificate requests. A GET under
@@ -594,6 +599,9 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
   if (needsPassword(m, p)) return false
   if (opts.tokenPluginScope && tokenPluginScope(m, p)) return false
   if (m === 'DELETE' && DESTROY.test(p)) return true
+  if (m === 'POST' && GUEST_CREATE.test(p)) return true
+  if (m === 'DELETE' && SNAPSHOT_DISCARD.test(p)) return true
+  if (m === 'POST' && SNAPSHOT_ROLLBACK.test(p)) return true
   // Setup checklist changes: storing a node login, and anything that runs as root on your nodes or shreds files.
   if (SETUP_CHECKLIST.test(p)) return true
   // A new Grafana admin password goes straight into the vault, but it is still a credential being replaced.
