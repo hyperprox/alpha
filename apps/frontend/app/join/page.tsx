@@ -6,13 +6,14 @@
 
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
+import { isServerGone } from '@/lib/retry'
 import { apiJson } from '@/lib/api'
 import { BusyNote, CopyButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
 import { ThemeToggle } from '@/components/layout/ThemeToggle'
 import { MIN_PASSWORD, joinToken } from '@/lib/users-view'
 import s from '../login/login.module.css'
 
-type Step = 'loading' | 'invalid' | 'password' | 'totp' | 'done'
+type Step = 'loading' | 'unreachable' | 'invalid' | 'password' | 'totp' | 'done'
 
 function Field({ id, label, ...rest }: { id: string; label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
@@ -42,7 +43,7 @@ export default function JoinPage() {
     setToken(t)
     if (!t) { setStep('invalid'); return }
     void apiJson<{ data: { email: string; role: string; step: 'password' | 'totp' } }>('/api/auth/join/check', 'POST', { token: t }).then(r => {
-      if (!r.ok || !r.body) { setStep('invalid'); setError(r.error ?? ''); return }
+      if (!r.ok || !r.body) { setStep(isServerGone(r.status) ? 'unreachable' : 'invalid'); setError(r.error ?? ''); return }
       setEmail(r.body.data.email); setRole(r.body.data.role)
       // Already registered (a reload, or HyperProx restarted): the password again starts two-step login again.
       setStep('password')
@@ -87,6 +88,7 @@ export default function JoinPage() {
         </div>
         <div className={s.body}>
           {step === 'loading' && <p className={s.lead}>Reading the invitation...</p>}
+          {step === 'unreachable' && <><Notice kind="error">{error} The link itself may be fine.</Notice><button type="button" className={s.lead} style={{ textDecoration: 'underline', color: 'var(--hx-accent)' }} onClick={() => window.location.reload()}>Try again</button></>}
           {step === 'invalid' && <Notice kind="error">{error || 'This invitation link is not valid. It may have expired or been used. Ask for a new one.'}</Notice>}
           {step === 'password' && (<>
             <p className={s.lead}>Choose a master password. It unlocks HyperProx and its vault, and is never stored. There is no reset: keep it safe.</p>
