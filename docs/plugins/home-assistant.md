@@ -12,6 +12,14 @@ audio** send the same per-device actions one by one, and leave security devices 
 at a time. Offline devices are listed at the bottom. A switch named like another switch plus " LED"
 (the status light some smart switches add) is hidden.
 
+**What it can do**
+- Switch lights, switches and fans on and off, and set brightness, colour temperature and fan speed.
+- Open, close and position blinds and covers, and set the climate target and mode.
+- Play, pause and set the volume of media players, run scenes and scripts, press buttons and start vacuums.
+- Lock and unlock doors, arm and disarm alarm panels, each after a confirmation.
+- Turn all lights off, or pause all audio, in one tap.
+- Add as many houses as you like.
+
 | Kind | Controls |
 |---|---|
 | Lights | on, off, brightness, colour temperature |

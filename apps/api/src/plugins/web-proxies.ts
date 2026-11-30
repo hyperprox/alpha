@@ -43,7 +43,7 @@ export function detailOf(name: string, rows: Row[]): PluginDetail {
 
 function webProxyPlugin(id: 'nginx' | 'caddy' | 'envoy', name: string, icon: string, description: string): Plugin {
   return {
-    manifest: { id, name, description, about: `Shows each ${name}: its sites, upstreams, certificates and error rate, with drain, reload and start actions that read the result back afterwards.`, kind: 'device', icon, baseUrlSetting: 'url', coreTransport: true, auth: { kind: 'none' }, settings: [] },
+    manifest: { id, name, description, about: `Shows each ${name}: its sites, upstreams, certificates and error rate, with reload, start and other actions that read the result back afterwards.`, kind: 'device', icon, baseUrlSetting: 'url', coreTransport: true, auth: { kind: 'none' }, settings: [] },
     needsWhat: `${name === 'Envoy' ? 'an' : 'a'} ${name} on the cluster (connected by itself once found)`,
     // Loaded when asked, so the plug-in list does not pull in the executor at import time.
     async isConfigured() { return (await (await import('../lib/webproxy')).webProxyService().instances(id)).length > 0 },

@@ -7,6 +7,11 @@ again, because a login is being stored). Enter the router's address, its admin u
 once to check the login, reads the model and firmware itself, and names the router after its model if
 you leave the name blank. If the router refuses the login, nothing is saved.
 
+**What it can do**
+- Reboot a router or an AiMesh node.
+- Take over an AiMesh node with the main unit's login, so its own readings and reboot work.
+- Find your router and fill in its address.
+
 **Names.** A router is named after the unit itself: its AiMesh location from the ASUS app (such as
 "Living Room"), else its host name, else its model. The name follows the unit, checked every 5 minutes,
 so renaming it in the ASUS app renames it here. A name you type in Settings is kept and never changed;

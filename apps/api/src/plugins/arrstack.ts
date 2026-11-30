@@ -382,7 +382,7 @@ export const arrstackPlugin: Plugin = {
   manifest: {
     id:   'arrstack',
     name: 'Arr Stack',
-    about: 'Shows your Sonarr, Radarr, Prowlarr, qBittorrent and Lidarr download queue live, explains why items are stuck, and fixes them with one click. It also searches every indexer and lists what people have requested in Seerr.',
+    about: 'Shows your Sonarr, Radarr, Prowlarr, qBittorrent and Lidarr download queue live, explains why items are stuck, and lets you retry, replace or clear them in one click. It also searches every indexer, lists what people have requested in Seerr and keeps an eye on your Gluetun VPN.',
     description: 'The whole pipeline — Sonarr, Radarr, Prowlarr, qBittorrent and (optionally) Lidarr — as one view, with search across every indexer and the requests people make in Seerr.',
     kind: 'device',
     icon: '📺',
