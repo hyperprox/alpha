@@ -174,22 +174,33 @@ export type UpdateNowResult = 'started' | 'up-to-date' | 'declined' | 'not-check
 /** Update now: check first when the last check is not fresh and complete, then one confirmation, then the run. */
 export async function updateNow(d: UpdateNowDeps): Promise<UpdateNowResult> {
   d.say(null)
-  if (freshness(d.row(), d.now?.() ?? Date.now()) !== 'fresh') {
-    d.phase('Checking first…')
-    const ran = await d.checkAndWait().catch(() => false)
+  try {
+    if (freshness(d.row(), d.now?.() ?? Date.now()) !== 'fresh') {
+      d.phase('Checking first…')
+      const ran = await d.checkAndWait().catch(() => false)
+      if (!ran) { d.say('Could not check the machines just now. Try again in a minute.', 'warn'); return 'not-checked' }
+    }
+    // Reading every machine takes a minute or more on a big cluster: say so, or the button looks dead.
+    d.phase('Reading the machines…')
+    const row = await d.rowAfter()
+    const ids = await d.readSelection()
+    if (!ids.length) {
+      if (freshness(row, d.now?.() ?? Date.now()) === 'fresh') { d.say(UP_TO_DATE_TEXT, 'info'); return 'up-to-date' }
+      d.say('Nothing could be read to update yet. See why in Advanced, then try again.', 'warn')
+      return 'nothing'
+    }
+    d.phase('Working out the order…')
+    const pv = await d.preview(ids)
+    if (!pv) { d.say('Could not work out what would run. Try again in a minute.', 'warn'); return 'nothing' }
     d.phase(null)
-    if (!ran) { d.say('Could not check the machines just now. Try again in a minute.', 'warn'); return 'not-checked' }
-  }
-  const row = await d.rowAfter()
-  const ids = await d.readSelection()
-  if (!ids.length) {
-    if (freshness(row, d.now?.() ?? Date.now()) === 'fresh') { d.say(UP_TO_DATE_TEXT, 'info'); return 'up-to-date' }
-    d.say('Nothing could be read to update yet. See why in Advanced, then try again.', 'warn')
+    if (!(await d.confirm(ids, pv))) return 'declined'
+    d.phase('Starting…')
+    await d.start(ids, pv.planHash)
+    return 'started'
+  } catch {
+    d.say('Something went wrong before anything changed. Nothing was updated. Try again.', 'warn')
     return 'nothing'
+  } finally {
+    d.phase(null)
   }
-  const pv = await d.preview(ids)
-  if (!pv) { d.say('Could not work out what would run. Try again in a minute.', 'warn'); return 'nothing' }
-  if (!(await d.confirm(ids, pv))) return 'declined'
-  await d.start(ids, pv.planHash)
-  return 'started'
 }
