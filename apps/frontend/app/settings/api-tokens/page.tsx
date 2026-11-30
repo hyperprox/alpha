@@ -16,7 +16,7 @@ import Link from 'next/link'
 import { apiJson, atLeast, type Role } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { ReconfirmModal } from '@/components/vault/ReconfirmModal'
-import { CopyButton, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
+import { CopyButton, DangerButton, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
 import { Details, HudHeader, Page, Panel, Pill, styles as ks, type PillTone, type StatChip } from '@/components/visual/kit'
 import ss from '../settings.module.css'
 import { exact, inWords } from '../when'
@@ -75,7 +75,7 @@ function CreateModal({ myRole, onCreated, onNeedConfirm, onClose }: {
   onClose: () => void
 }) {
   const [name, setName] = useState('')
-  const [role, setRole] = useState<Role>('admin')
+  const [role, setRole] = useState<Role>('viewer')
   const [expires, setExpires] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -187,7 +187,7 @@ function RevokeModal({ row, onConfirm, onClose }: { row: TokenRow; onConfirm: ()
         </p>
         <div className="flex gap-2 justify-end">
           <GhostButton type="button" onClick={onClose}>Cancel</GhostButton>
-          <PrimaryButton onClick={onConfirm} style={{ background: 'var(--crit)', color: 'var(--accent-ink)' }}>Revoke</PrimaryButton>
+          <DangerButton onClick={onConfirm}>Revoke</DangerButton>
         </div>
       </div>
     </Modal>

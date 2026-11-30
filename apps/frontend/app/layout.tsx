@@ -39,7 +39,11 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: 'var(--ground)',
+  // Browsers read this as a literal colour (a CSS variable does not resolve here), so both themes are spelled out.
+  themeColor: [
+    { media: '(prefers-color-scheme: dark)',  color: '#0a111c' },
+    { media: '(prefers-color-scheme: light)', color: '#eaf0f5' },
+  ],
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

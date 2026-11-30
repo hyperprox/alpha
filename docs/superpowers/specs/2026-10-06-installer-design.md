@@ -2,6 +2,8 @@
 
 Status: design, approved for spec 2026-10-06. Not yet planned or built.
 
+Note: this is a design, and parts of it are not built. `hyperprox update`, `hyperprox rollback`, `hyperprox uninstall` and `hyperprox --force-reset` do not exist yet; `bin/hyperprox` lists what does.
+
 ## Why
 
 HyperProx already installs with one command, but three things stand between that command and a homelabber
