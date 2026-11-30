@@ -955,6 +955,14 @@ read) or not applicable, with the reason. Each missing point that HyperProx can 
 it will do, is confirmed on the page, is written to the audit log, is refused for API tokens, and is read back with the same check
 afterwards. A point that cannot apply says why (a reverse proxy has no page to put behind another proxy).
 
+**Graphics and accelerators.** `GET /api/catalogue/standard/accelerators` lists every node's graphics (Intel or AMD through VAAPI, and NVIDIA with its loaded driver) with the guests that already pass each card through and what to know before sharing it. The default for an install is none. Jellyfin offers **Hardware transcoding (VAAPI)**: choosing it puts Jellyfin on a node that has the graphics, says that the card is shared, passes the render device to the new container only (read back from Proxmox), gives the compose file the device and the render group, and switches Jellyfin's own encoding settings to VAAPI (read back). An existing guest's graphics lines are never touched. NVIDIA is not offered for Jellyfin yet, because its container needs user-space libraries at exactly the node's driver version, which only the transcoders' installer makes.
+
+**Keeping a first-open login.** Nextcloud, Gitea, Uptime Kuma, Tautulli and Nginx Proxy Manager make their first account on first open. Their drawer offers **Set this up** under *Login kept in the vault*: type the user and password you made and they are stored under the same vault item an install would have used (the password is never written to the audit log).
+
+**Nextcloud's public name.** A new Nextcloud trusts its own address and, when given a public name, that name too. For an installed Nextcloud, giving it a name in the drawer also adds the name to its trusted domains (`occ`, read back).
+
+**Tautulli as a Home Assistant add-on.** When Tautulli runs as an add-on, HyperProx reads the Supervisor's add-on list (a read only) and offers the add-on's published port to the Plex plug-in's Tautulli setting like any other Tautulli. Nothing in Home Assistant is changed.
+
 ## Media folders
 
 Recipes that serve media (Jellyfin today) have a **Media folders** step in the install wizard, once you have picked the node.
