@@ -139,6 +139,12 @@ function arrQueue() {
     at: Date.now(), services: { sonarr: { ok: true, configured: true }, radarr: { ok: true, configured: true }, lidarr: { ok: true, configured: true } },
     summary: { downloads: all.length, shows: shows.length, movies: movies.length, artists: 1, albums: 1, rows: 24, sizeLeft: all.reduce((a, d) => a + d.sizeLeft, 0), attention: 2, stalled: 1, warnings: 1, done: 2 },
     shows, movies, artists, capabilities: { prioritise: true },
+    plain: {
+      summary: { shows: shows.length, films: movies.length, artists: 1, downloading: 6, waiting: 2, stuck: 1, requestsStuck: 0, done: 2, sizeLeft: all.reduce((a, d) => a + d.sizeLeft, 0), speedBps: 6.2e6,
+        text: '6 downloading, 2 waiting · 1 stuck', unit: 'The summary counts shows, films and artists.' },
+      items: [],
+      needs: [{ key: 'need-horses', kind: 'show' as const, instance: 'sonarr' as const, title: 'Slow Horses', severity: 'warn' as const, what: 'Stalled: no one is sharing this download right now.', problemIds: [], retryIds: [], blocked: false }],
+    },
   }
 }
 
