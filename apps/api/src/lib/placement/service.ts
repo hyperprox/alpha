@@ -69,7 +69,7 @@ import { corosyncAround, corosyncWords } from './corosync'
 import { checkablePaths, placementMap, type EngineInput } from './engine'
 import { copySeconds } from './network'
 import { readCluster, readHistory, taskRunning, type ClusterRead, type PromRange } from './read'
-import { DEFAULT_SETTINGS, IN_FLIGHT, MoveSlotTaken, PlanSlotTaken, mergeAuto, mergeSettings, stricterAuto, stricterSettings, type PlacementStore } from './store'
+import { DEFAULT_SETTINGS, IN_FLIGHT, checkPin, MoveSlotTaken, PlanSlotTaken, mergeAuto, mergeSettings, stricterAuto, stricterSettings, type PlacementStore } from './store'
 import { backupMask, quietStatus, type QuietStatus } from './windows'
 import { appLog, createLogOnce, type LogLike, type LogOnce } from '../log-once'
 import { auditBy } from '../http/request-actor'
@@ -231,13 +231,35 @@ export class PlacementService {
 
   async settings(): Promise<PlacementSettings> { return this.d.store.settings() }
 
-  async saveSettings(body: unknown, actor: Actor): Promise<PlacementSettings> {
+  async saveSettings(body: unknown, actor: Actor, audited = false): Promise<PlacementSettings> {
     const { settings, problems } = mergeSettings(await this.d.store.settings(), body)
     if (problems.length) throw new PlacementRefusal(problems.join(' '), 400, 'invalid')
-    await this.d.audit('placement.settings', 'placement', { ...auditBy(actor), avoidBackups: settings.avoidBackups, busyHours: settings.busyHours.length, bwlimitKiB: settings.bwlimitKiB })
+    if (!audited) await this.d.audit('placement.settings', 'placement', { ...auditBy(actor), avoidBackups: settings.avoidBackups, busyHours: settings.busyHours.length, bwlimitKiB: settings.bwlimitKiB })
     await this.d.store.saveSettings(settings, actor.email)
     this.cache = null
     return settings
+  }
+
+  /**
+   * Pin a guest ("keep on this node", "never move", "avoid these nodes", "prefer these nodes"), or clear its pin with
+   * a null body. A pin only narrows where a plan may put the guest; it is audited like the other settings.
+   */
+  async setPin(sid: Sid, body: unknown, actor: Actor): Promise<PlacementSettings> {
+    const cur = await this.d.store.settings()
+    const pins = { ...cur.pins }
+    if (body === null) delete pins[sid]
+    else { const r = checkPin(sid, body); if (r.problem) throw new PlacementRefusal(r.problem, 400, 'invalid'); pins[sid] = r.pin! }
+    await this.d.audit('placement.pin', 'placement', { ...auditBy(actor), sid, mode: pins[sid]?.mode ?? 'cleared', nodes: pins[sid]?.nodes ?? [] })
+    return this.saveSettings({ pins }, actor, true)
+  }
+
+  /** Set a node's role (normal, infrastructure, nofill) and the memory it keeps for itself; null clears it. */
+  async setNodeRole(node: string, body: unknown, actor: Actor): Promise<PlacementSettings> {
+    const cur = await this.d.store.settings()
+    const nodeRoles = { ...cur.nodeRoles }
+    if (body === null) delete nodeRoles[node]; else nodeRoles[node] = body as any
+    await this.d.audit('placement.node-role', 'placement', { ...auditBy(actor), node, role: (body as any)?.role ?? 'cleared', reservedMemGiB: (body as any)?.reservedMemGiB ?? 0 })
+    return this.saveSettings({ nodeRoles }, actor, true)
   }
 
   async map(): Promise<{ map: PlacementMap; quiet: QuietStatus; settings: PlacementSettings; jobs: ClusterRead['jobs'] }> {
