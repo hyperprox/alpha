@@ -396,8 +396,10 @@ export function FirewallDialog({ row, provider, preview, error, onCancel, onConf
   )
 }
 
-export function HostKeyDialog({ row, info, error, onCancel, onConfirm }: {
+export function HostKeyDialog({ row, info, error, onCancel, onConfirm, confirmLabel = 'Trust this key' }: {
   row: RemoteMachineRow; info: RemoteHostKey | null; error: string | null; onCancel: () => void; onConfirm: () => void
+  /** "Trust this key and run it again" when a failed job is waiting on this key. */
+  confirmLabel?: string
 }) {
   return (
     <ConfirmDialog title={`Host key for ${row.name}`} onClose={onCancel}>
@@ -421,7 +423,7 @@ export function HostKeyDialog({ row, info, error, onCancel, onConfirm }: {
         </>
       )}
       <div className="flex justify-end gap-2">
-        <Btn kind="primary" disabled={!info || !!info.pinned} onClick={onConfirm}>Trust this key</Btn>
+        <Btn kind="primary" disabled={!info || !!info.pinned} onClick={onConfirm}>{confirmLabel}</Btn>
         <Btn onClick={onCancel}>Cancel</Btn>
       </div>
     </ConfirmDialog>
