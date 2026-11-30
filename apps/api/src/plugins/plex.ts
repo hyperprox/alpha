@@ -429,6 +429,10 @@ export const plexPlugin: Plugin = {
         hint: 'Off by default. Sends one message per batch to your notification channels that take "Plex: new in the library". If Tautulli already tells you, you will get these twice.' },
       { key: 'preferred_folders',   label: 'Preferred folders for duplicate copies', type: 'text', required: false, section: 'Duplicate copies',
         hint: 'Folder names or paths, comma-separated. When a film exists as several copies, the one in a preferred folder is suggested to keep. Nothing is removed unless you choose it.' },
+      { key: 'delete_node',  label: 'Server that holds the media', type: 'text', required: false,
+        hint: 'The Proxmox node HyperProx has a login for and that can see the media folders. Needed to remove a duplicate copy that Radarr and Sonarr do not own. Blank: such copies cannot be removed here.' },
+      { key: 'delete_roots', label: 'Media folders: Plex path = server path', type: 'text', required: false,
+        hint: 'Comma-separated, like /media=/mnt/storage/media. Only files under these folders can ever be removed this way.' },
       // Clear-out keep rules. Blank uses the default shown; "none" turns a rule off.
       { key: 'keep_before_year',    label: 'Keep anything released before', type: 'text', required: false, section: 'Clear-out keep rules',
         hint: 'A year. Default 2000.' },

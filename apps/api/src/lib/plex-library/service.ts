@@ -21,7 +21,8 @@ import { ClearoutRefusal, blockedBy, planContext, wholeItemPlan, type PlanContex
 import { RULE_LABEL, watcherNames } from '../plex-clearout/logic'
 import { OWNER_ACCOUNT, addViews, mergeViews, type ViewMap } from '../plex-clearout/watchers'
 import { artRef } from '../plex-art'
-import { groupRows, type GroupedRow } from './copies'
+import { groupRows, type GroupedRow, type OwnerInfo } from './copies'
+import { mapToHost } from '../plex-remove/host-delete'
 import { PLEX_NOTE, executePlan, type ItemResult, type Plan, type PlanItem } from '../plex-remove/engine'
 import {
   episodeWatch, mapEpisodes, nextUpFor, playsByEpisode, plexEpisodes, seriesByTvdb, showPlays, versionsOf,
@@ -81,10 +82,29 @@ export class LibraryService {
    * Every film and show once: the same file in several libraries is one row (with "In: …" chips), and different
    * files for one title are one row listing its copies. File paths only for operators and up.
    */
+  private ownerCache: { at: number; info: OwnerInfo } | null = null
+
+  /** Every file Radarr holds and every folder Sonarr holds (45 seconds): what "owned" is judged against. */
+  private async owners(): Promise<OwnerInfo> {
+    if (this.ownerCache && this.d.now() - this.ownerCache.at < SERIES_TTL) return this.ownerCache.info
+    const info: OwnerInfo = { files: new Set(), seriesPaths: [], unreadable: false }
+    try {
+      const [radarr, sonarr] = await Promise.all([this.d.radarr(), this.d.sonarr()])
+      if (radarr) {
+        const movies = await radarr.get('/api/v3/movie', SLOW)
+        if (!Array.isArray(movies)) throw new Error('not a list')
+        for (const mv of movies) if (typeof mv?.movieFile?.path === 'string') info.files.add(mv.movieFile.path)
+      }
+      if (sonarr) for (const sr of await this.seriesList(sonarr)) if (typeof sr?.path === 'string') info.seriesPaths.push(sr.path.replace(/\/+$/, ''))
+    } catch { info.unreadable = true }
+    if (!info.unreadable) this.ownerCache = { at: this.d.now(), info }
+    return info
+  }
+
   async list(withPaths = true): Promise<{ rows: GroupedRow[]; sections: Gathered['report']['sections']; arr: Gathered['report']['arr']; plexDeletes: boolean | null; historySince: number | null; watchState: Gathered['report']['watchState'] }> {
     const g = await this.clearout.report()
     const ctx = await planContext(this.d)
-    const grouped = groupRows(g.library, g.meta, await this.d.option('preferred_folders').catch(() => undefined))
+    const grouped = groupRows(g.library, g.meta, await this.d.option('preferred_folders').catch(() => undefined), await this.owners())
     const rows = withPaths ? grouped : grouped.map(r => ({ ...r, copies: r.copies.map(c => ({ ...c, files: [], folder: null })) }))
     return { rows, sections: g.report.sections, arr: g.report.arr, plexDeletes: ctx.plexDeletes, historySince: g.report.historySince, watchState: g.report.watchState }
   }
@@ -172,13 +192,14 @@ export class LibraryService {
   /** What would go, which way, how big, and who it would upset. Changes nothing. */
   async preview(body: any, owner: string): Promise<Plan & { versions?: PlexVersion[] }> {
     const kind = body?.kind
+    if (kind === 'copies') return this.copiesPreview(body?.copies, owner)
     const rk = String(body?.ratingKey ?? '')
     if (!KEY.test(rk)) throw new ClearoutRefusal('Choose something to remove first.')
     const keepMonitored = body?.keepMonitored === true
     const ctx = await planContext(this.d)
     const g = await this.clearout.report()
 
-    if (kind === 'copy') return this.copyPreview(rk, String(body?.filePath ?? ''), owner, ctx, g)
+    if (kind === 'copy') return this.clearout.previews.put(owner, [await this.copyItem(rk, String(body?.filePath ?? ''), ctx, g)], [], 'library')
 
     if (kind === 'movie' || kind === 'show') {
       const m = g.meta.get(`${kind}:${rk}`)
@@ -321,54 +342,71 @@ export class LibraryService {
     return this.clearout.previews.put(owner, items, skipped, 'library')
   }
 
-  /**
-   * One copy of a film that exists as several. Only ever the file asked for, and only through Radarr when Radarr
-   * owns that very file (its path is the one Plex shows); never through Plex, which can delete re-pointed parts.
-   * A copy nothing owns is shown as blocked with its path, so a person removes it by hand.
-   */
-  private async copyPreview(rk: string, filePath: string, owner: string, ctx: PlanContext, g: Gathered): Promise<Plan> {
-    const m = g.meta.get(`movie:${rk}`)
-    if (!m) throw new ClearoutRefusal('That film is not in Plex any more. Read the library again.', 404, 'not_found')
-    const group = groupRows(g.library.filter(r => r.kind === 'movie'), g.meta, await this.d.option('preferred_folders').catch(() => undefined))
-      .find(r => r.duplicate && r.copies.some(c => c.ratingKey === rk))
-    const copy = group?.copies.find(c => c.ratingKey === rk)
-    if (!group || !copy) throw new ClearoutRefusal('This film has no other copy any more, so nothing is removed. Read the library again.')
-    if (copy.files.length !== 1 || copy.files[0] !== filePath) throw new ClearoutRefusal('That file is not this copy’s file any more. Read the library again.')
-    const title = `${m.item.title}${m.item.year ? ` (${m.item.year})` : ''}`
-    const where = copy.libraries.map(l => l.title).join(', ')
-    const keys = [...new Set([...copy.libraries.map(l => l.ratingKey), rk])]
-    const warnings: string[] = []
-    const others = group.copies.filter(c => c !== copy)
-    warnings.push(`Kept: ${others.map(c => c.files[0] ?? c.folder ?? c.libraries[0]?.title).join(', ')}.`)
-    if (copy.preferred) warnings.push('This copy is in a folder you marked preferred.')
-    if (copy.libraries.length > 1) warnings.push(`The same file is in ${copy.libraries.length} libraries (${where}): it goes from all of them.`)
-    const base = { id: `copy:${rk}`.slice(0, 200), title: `${title}: the copy in ${where}`, files: [{ path: filePath, sizeBytes: copy.sizeBytes }], sizeBytes: copy.sizeBytes ?? 0, warnings, keptBy: null, plex: { keys, section: copy.libraries[0].section, folder: m.folder } }
-    const NOT_OWNED = `Radarr does not own this file, and HyperProx never deletes through Plex. Remove it on the server: ${filePath}`
-    let file: any = null
-    if (m.managed?.service === 'radarr') {
-      const radarr = await this.d.radarr()
-      if (!radarr) throw new ClearoutRefusal('Radarr is not set up any more.')
-      const list = await radarr.get(`/api/v3/moviefile?movieId=${m.managed.arrId}`, SLOW).catch(() => null)
-      if (!Array.isArray(list)) throw new ClearoutRefusal("Radarr didn't answer, try again.")
-      file = list.find(f => f?.path === filePath) ?? null
+  /** Several copies at once (the "Review duplicates" list): one plan, one confirmation, each item checked on its own. */
+  private async copiesPreview(list: unknown, owner: string): Promise<Plan> {
+    if (!Array.isArray(list) || !list.length) throw new ClearoutRefusal('Tick at least one copy first.')
+    if (list.length > 200) throw new ClearoutRefusal('At most 200 copies at a time.')
+    const ctx = await planContext(this.d)
+    const g = await this.clearout.report()
+    const items: PlanItem[] = []
+    const skipped: Plan['skipped'] = []
+    const seen = new Set<string>()
+    for (const c of list) {
+      const rk = String(c?.ratingKey ?? ''), filePath = String(c?.filePath ?? '')
+      if (!KEY.test(rk) || seen.has(`${rk}|${filePath}`)) continue
+      seen.add(`${rk}|${filePath}`)
+      try { items.push(await this.copyItem(rk, filePath, ctx, g)) } catch (e) {
+        if (!(e instanceof ClearoutRefusal)) throw e
+        skipped.push({ id: `copy:${rk}`, reason: e.message })
+      }
     }
-    if (!file || !m.managed) {
-      return this.clearout.previews.put(owner, [{
-        ...base, via: 'plex', step: { kind: 'plex-item', ratingKey: rk, expect: { type: 'movie', title: m.item.title } },
-        note: NOT_OWNED, blocked: NOT_OWNED,
-      }], [], 'library')
-    }
-    return this.clearout.previews.put(owner, [{
-      ...base, via: 'radarr',
-      step: { kind: 'arr-moviefile', arrId: m.managed.arrId, fileId: Number(file.id), path: filePath, unmonitor: true },
-      note: 'Only this file is deleted, in Radarr. The film is set to unmonitored in Radarr so it does not download another copy.',
-      blocked: blockedBy(ctx, keys, 'radarr'),
-    }], [], 'library')
+    return this.clearout.previews.put(owner, items, skipped, 'library')
   }
 
-  async remove(previewId: unknown, owner: string, by = owner): Promise<{ preview: Plan; results: ItemResult[]; rescanned: number }> {
+  /**
+   * One copy of a film that exists as several, as a plan item. Rules, all checked here and again by the server
+   * before it deletes: another copy that is suggested to keep still exists; the copy is not the one to keep and
+   * neither Radarr nor Sonarr has that file or folder; it is one plain file inside a configured media folder.
+   * The delete is by path on the media server, never through Plex.
+   */
+  private async copyItem(rk: string, filePath: string, ctx: PlanContext, g: Gathered): Promise<PlanItem> {
+    const m = g.meta.get(`movie:${rk}`)
+    if (!m) throw new ClearoutRefusal('That film is not in Plex any more. Read the library again.', 404, 'not_found')
+    const group = groupRows(g.library.filter(r => r.kind === 'movie'), g.meta, await this.d.option('preferred_folders').catch(() => undefined), await this.owners())
+      .find(r => r.duplicate && r.copies.some(c => c.ratingKey === rk))
+    const copy = group?.copies.find(c => c.ratingKey === rk)
+    if (!group || !copy) throw new ClearoutRefusal(`${m.item.title}: this film has no other copy any more, so nothing is removed. Read the library again.`)
+    if (copy.files.length !== 1 || copy.files[0] !== filePath) throw new ClearoutRefusal(`${m.item.title}: that file is not this copy’s file any more. Read the library again.`)
+    if (!copy.removable) throw new ClearoutRefusal(`${m.item.title}: ${copy.why ?? 'this copy cannot be removed.'}`)
+    const keep = group.copies.find(c => c.keep)
+    if (!keep || keep === copy || keep.files.length !== 1) throw new ClearoutRefusal(`${m.item.title}: there is no single copy to keep, so nothing is removed.`)
+    const title = `${m.item.title}${m.item.year ? ` (${m.item.year})` : ''}`
+    const where = copy.libraries.map(l => l.title).join(', ')
+    const keys = [...new Set([...copy.libraries.map(l => l.ratingKey), rk, ...keep.libraries.map(l => l.ratingKey)])]
+    const warnings = [`Kept: ${keep.files[0]}.`]
+    if (copy.preferred) warnings.push('This copy is in a folder you marked preferred.')
+    if (copy.libraries.length > 1) warnings.push(`The same file is in ${copy.libraries.length} libraries (${where}): it goes from all of them.`)
+    const node = (await this.d.option('delete_node').catch(() => undefined))?.trim() ?? ''
+    const roots = await this.d.option('delete_roots').catch(() => undefined)
+    const a = mapToHost(filePath, roots), b = mapToHost(keep.files[0], roots)
+    const unset = !node || !/^[A-Za-z0-9._-]{1,64}$/.test(node) || !a || !b || a.root !== b.root
+      ? `HyperProx cannot reach this file yet. In this plug-in’s settings set the server that holds the media and the media folders (Plex path = server path), both copies under one folder. Meanwhile remove it by hand: ${filePath}` : null
+    return {
+      id: `copy:${rk}:${filePath}`.slice(0, 200), title: `${title}: the copy in ${where}`, via: 'host',
+      step: { kind: 'host-file', node, root: a?.root ?? '', hostPath: a?.host ?? '', keepHostPath: b?.host ?? '' },
+      files: [{ path: filePath, sizeBytes: copy.sizeBytes }], sizeBytes: copy.sizeBytes ?? 0,
+      note: `Only this file is deleted, on ${node || 'the server'}, and only if the kept copy is still there. Radarr and Sonarr do not own it. Plex is asked to look at its folder again.`,
+      warnings, keptBy: null,
+      blocked: unset ?? blockedBy(ctx, keys, 'radarr'),
+      plex: { keys, section: copy.libraries[0].section, folder: m.folder },
+    }
+  }
+
+  async remove(previewId: unknown, owner: string, by = owner, admin = true): Promise<{ preview: Plan; results: ItemResult[]; rescanned: number }> {
     const p = this.clearout.previews.take(previewId, owner, 'library')
-    const out = await executePlan(p, { plex: this.d.plex, sonarr: this.d.sonarr, radarr: this.d.radarr, audit: this.d.audit }, by)
+    // Deleting a duplicate file on the server is administrators only, even if the plan was made before a demotion.
+    if (!admin && p.items.some(i => i.step.kind === 'host-file')) throw new ClearoutRefusal('Removing a copy needs the administrator role.', 403, 'forbidden')
+    const out = await executePlan(p, { plex: this.d.plex, sonarr: this.d.sonarr, radarr: this.d.radarr, audit: this.d.audit, hostDelete: this.d.hostDelete }, by)
     this.clearout.invalidate()
     return { preview: p, ...out }
   }
