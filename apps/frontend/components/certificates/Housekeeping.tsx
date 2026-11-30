@@ -14,6 +14,17 @@ export const KIND_EFFECT: Record<CertsHousekeepingItem['kind'], string> = {
   'proxy-orphan-files': 'Archives the files on the proxy. Nothing is deleted outright; they are moved aside and can be put back.',
 }
 
+/** The button says what it does, not "Apply". */
+export const KIND_BUTTON: Record<CertsHousekeepingItem['kind'], string> = {
+  'proxy-expired-unused': 'Delete certificate',
+  'proxy-orphan-files': 'Archive files',
+}
+
+export const KIND_TITLE: Record<CertsHousekeepingItem['kind'], string> = {
+  'proxy-expired-unused': 'Delete this expired certificate?',
+  'proxy-orphan-files': 'Archive these renewal files?',
+}
+
 export function HousekeepingList({ items, busy, onApply }: { items: CertsHousekeepingItem[]; busy: boolean; onApply: (i: CertsHousekeepingItem) => void }) {
   if (!items.length) return <Empty>Nothing to tidy. No expired, unattached proxy certificates were found.</Empty>
   return (
@@ -37,7 +48,7 @@ export function HousekeepingList({ items, busy, onApply }: { items: CertsHouseke
               </td>
               <td className="px-4 py-2.5 text-xs" style={{ color: 'var(--text-muted)' }}>{i.detail}</td>
               <td className="px-4 py-2.5 text-xs" style={{ color: 'var(--text-soft)' }}>{KIND_EFFECT[i.kind]}</td>
-              <td className="px-4 py-2.5 text-right"><Btn small kind="danger" onClick={() => onApply(i)} disabled={busy}>Apply</Btn></td>
+              <td className="px-4 py-2.5 text-right"><Btn small kind="danger" onClick={() => onApply(i)} disabled={busy}>{KIND_BUTTON[i.kind]}</Btn></td>
             </tr>
           ))}
         </tbody>

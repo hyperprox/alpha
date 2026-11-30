@@ -42,8 +42,10 @@ export function hostActionRequest(h: Pick<HostView, 'id' | 'instanceId'>, action
 const ACTION_BTN = { minHeight: 32, padding: '2px 12px', fontSize: 13, borderRadius: 6, background: 'transparent' } as const
 
 /** A host as a card. Viewers get no actions; a host made outside HyperProx says read-only and offers none. */
-export function HostCard({ h, admin, onEdit, onAction }: {
+export function HostCard({ h, admin, onEdit, onAction, instanceUrl }: {
   h: HostView; admin: boolean; onEdit: (h: HostView) => void; onAction: (h: HostView, a: HostAction) => void
+  /** The proxy's own address, so a read-only host can point at where it is changed. */
+  instanceUrl?: string
 }) {
   const days = daysLeft(h.tls.expiresAt)
   const state: { text: string; tone: PillTone | undefined } = !h.enabled ? { text: 'off', tone: undefined }
@@ -76,6 +78,14 @@ export function HostCard({ h, admin, onEdit, onAction }: {
         <span style={{ overflowWrap: 'anywhere' }}>{upstream ? `${h.forwardScheme}://${upstream}` : 'no upstream'}</span>
       </div>
       {h.detail && h.kind !== 'npm' && <div className="text-xs font-mono truncate mt-1" style={{ color: 'var(--text-dim)' }} title={h.detail}>{h.detail}</div>}
+      {h.readOnly && (
+        <div className="text-xs mt-2" style={{ color: 'var(--text-dim)' }}>
+          {h.readOnlyReason ?? 'This host was made outside HyperProx, so HyperProx leaves it alone.'}{' '}
+          {instanceUrl && /^https?:\/\//.test(instanceUrl)
+            ? <a href={instanceUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)' }}>Open {h.instanceName} to change it</a>
+            : 'Change it in the proxy itself.'}
+        </div>
+      )}
       {canAct && (
         <div className="flex items-center gap-2 flex-wrap mt-3 pt-3" role="group" aria-label={`Actions for ${name}`} style={{ borderTop: '1px solid var(--border-soft)' }}>
           <button type="button" onClick={() => onEdit(h)} aria-label={`Edit ${name}`} style={{ ...ACTION_BTN, color: 'var(--accent)', border: '1px solid var(--accent)' }}>Edit</button>

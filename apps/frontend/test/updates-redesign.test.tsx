@@ -86,7 +86,7 @@ test('guest rows: behind first, skipped guests collapsed with their reason, Upda
   assert.ok(html.indexOf('g3') < html.indexOf('g2') && html.indexOf('g2') < html.indexOf('g1'))
   assert.match(html, /Skipped \(1\)/); assert.match(html, /excluded by policy/)
   assert.equal((html.match(/Update just this/g) ?? []).length, 3)
-  assert.match(html, /snap ✓/)
+  assert.match(html, /snapshot first/)
 })
 
 test('"Update just this" picks one guest\'s own rows, and says why when it cannot', () => {

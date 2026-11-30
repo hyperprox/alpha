@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { apiJson } from '@/lib/api'
 import { Page, HudHeader, Panel } from '@/components/visual/kit'
+import { ConfirmDialog } from '@/components/vault/ConfirmDialog'
 import { PlaybookCard } from '@/components/ai/handbook/HandbookView'
 import s from '@/components/ai/handbook/handbook.module.css'
 import f from '../operator/form.module.css'
@@ -23,6 +24,32 @@ import {
 
 const BASE = '/api/ai/handbook'
 type Tab = 'playbooks' | 'rules'
+
+const EXAMPLE_PLAYBOOK = `---
+title: A download is stuck at 0%
+tags: [downloads, stuck]
+symptoms:
+  - A torrent sits at 0% for hours
+  - The queue shows no speed
+severity: medium
+area: downloads
+---
+
+## Checks
+What to look at first, one step per line.
+
+## Cause
+The usual reason this happens.
+
+## Fix
+What to do about it.
+
+## Safety
+Anything that must not be done, or must be asked about first.
+
+## Test scenario
+A short description of a case where this playbook should be used.
+`
 
 export default function HandbookPage() {
   const [tab, setTab] = useState<Tab>('playbooks')
@@ -70,6 +97,7 @@ export default function HandbookPage() {
       : apiJson(`${BASE}/playbooks`, 'POST', bodyOf(editing.draft)))
     if (ok) setEditing(null)
   }
+  const [ask, setAsk] = useState<{ kind: 'delete' | 'withdraw'; p: Playbook } | null>(null)
   const approve = (p: Playbook, approved: boolean) => act(approved ? 'Approved. The operator can use it now.' : 'Withdrawn. The operator will not use it.', () => apiJson(`${BASE}/playbooks/${p.id}/approve`, 'POST', { approved }))
   const remove = (p: Playbook) => act('Playbook deleted.', () => apiJson(`${BASE}/playbooks/${p.id}`, 'DELETE'))
   const doImport = async () => {
@@ -138,6 +166,7 @@ export default function HandbookPage() {
             <Panel title="Paste a playbook" sub="Start with --- and list title, tags, symptoms, severity and area, then the sections Checks, Cause, Fix, Safety and Test scenario. It is added as waiting for approval.">
               <textarea className={f.input} rows={12} value={markdown} onChange={e => setMarkdown(e.target.value)} aria-label="Playbook markdown" />
               <div className={f.row}>
+                <button type="button" className={f.secondary} onClick={() => setMarkdown(EXAMPLE_PLAYBOOK)}>Insert example</button>
                 <button type="button" className={op.primary} disabled={busy || !markdown.trim()} onClick={() => void doImport()}>Add it</button>
                 <button type="button" className={f.secondary} onClick={() => setPasting(false)}>Cancel</button>
               </div>
@@ -178,11 +207,11 @@ export default function HandbookPage() {
               <PlaybookCard key={p.id} p={p} open={openId === p.id} onToggle={() => setOpenId(openId === p.id ? null : p.id)}>
                 <div className={s.actions}>
                   {p.approved
-                    ? <button type="button" className={f.secondary} disabled={busy} onClick={() => void approve(p, false)}>Withdraw approval</button>
+                    ? <button type="button" className={f.secondary} disabled={busy} onClick={() => setAsk({ kind: 'withdraw', p })}>Withdraw approval</button>
                     : <button type="button" className={op.primary} disabled={busy} onClick={() => void approve(p, true)}>Approve</button>}
                   <button type="button" className={f.secondary} onClick={() => { setEditing({ id: p.id, draft: draftOf(p) }); setPasting(false) }}>Edit</button>
                   <button type="button" className={f.secondary} onClick={() => void doExport(p)}>Export markdown</button>
-                  <button type="button" className={f.secondary} disabled={busy} onClick={() => void remove(p)}>Delete</button>
+                  <button type="button" className={f.secondary} disabled={busy} onClick={() => setAsk({ kind: 'delete', p })}>Delete</button>
                 </div>
                 {exported?.id === p.id && <pre className={s.mono}>{exported.text}</pre>}
               </PlaybookCard>
@@ -210,6 +239,18 @@ export default function HandbookPage() {
           <p className={f.hint}>{`${parseRules(ruleList).length} rules. The ones that touch a question come first; all are sent while they fit the local model's room.${rules?.updatedAt ? ` Last saved ${new Date(rules.updatedAt).toLocaleString()}.` : ''}`}</p>
           <button type="button" className={op.primary} disabled={busy} onClick={() => void saveRules()}>Save the rules</button>
         </Panel>
+      )}
+      {ask && (
+        <ConfirmDialog
+          title={ask.kind === 'delete' ? `Delete "${ask.p.title}"?` : `Withdraw "${ask.p.title}"?`}
+          message={ask.kind === 'delete'
+            ? 'The playbook is removed for good. The operator can no longer use it. Export it first if you want a copy.'
+            : 'The operator stops using this playbook until you approve it again.'}
+          confirmLabel={ask.kind === 'delete' ? 'Delete playbook' : 'Withdraw approval'}
+          danger={ask.kind === 'delete'}
+          onCancel={() => setAsk(null)}
+          onConfirm={() => { const a = ask; setAsk(null); void (a.kind === 'delete' ? remove(a.p) : approve(a.p, false)) }}
+        />
       )}
     </Page>
   )

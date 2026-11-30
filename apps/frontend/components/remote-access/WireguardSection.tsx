@@ -147,7 +147,7 @@ export function WireguardSection({ machines, send, notice }: { machines: RemoteM
               {!router.writable && (
                 <Notice tone="info">
                   <div className="space-y-1">
-                    <div>Read-only: HyperProx has no write login for the router. It never uses the router&apos;s admin login. To let it add WireGuard peers, run these on the router, then add the login under Settings → Credentials → Remote access:</div>
+                    <div>Read-only: HyperProx has no write login for the router. It never uses the router&apos;s admin login. To let it add WireGuard peers, run these on the router, then add the login under Settings → Remote access:</div>
                     <pre className="whitespace-pre-wrap rounded border p-2 font-mono text-xs" style={{ borderColor: 'var(--border)' }}>{router.setup!.join('\n')}</pre>
                   </div>
                 </Notice>

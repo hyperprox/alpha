@@ -727,12 +727,12 @@ export default function UpdatesPage() {
       )}
 
       {confirmRun && (
-        <ConfirmDialog title={`Run ${confirmRun.plan.items?.length ?? 0} item${confirmRun.plan.items?.length === 1 ? '' : 's'} on ${cluster.name}?`} onClose={() => setConfirmRun(null)}>
+        <ConfirmDialog title={`Update ${confirmRun.plan.items?.length ?? 0} thing${confirmRun.plan.items?.length === 1 ? '' : 's'} on ${cluster.name}?`} onClose={() => setConfirmRun(null)}>
           <div>{tag}</div>
           <p className="text-sm" style={{ color: 'var(--text-soft)' }}>
             They run one after another in this order: guests before their node, Ceph before the nodes, one node at a time.
-            A failure stops only that item and what waits for it. You confirm it; the plan is then
-            read again after <span className="font-mono">apt update</span>, and you confirm it once more before anything changes.
+            A failure stops only that item and what waits for it. You confirm it; the list is then
+            checked once more against the latest package lists, and you confirm it again before anything changes.
           </p>
           <ItemOrder plan={confirmRun.plan} />
           {!remote && (
