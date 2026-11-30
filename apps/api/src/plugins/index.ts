@@ -29,6 +29,9 @@ import { aptCachePlugin } from './apt-cache'
 import { immichPlugin }   from './immich'
 import { openWebuiPlugin } from './openwebui'
 import { ollamaPlugin }   from './ollama'
+import { lldapPlugin }    from './lldap'
+import { autheliaPlugin } from './authelia'
+import { authentikPlugin } from './authentik'
 
 export const PLUGINS: Plugin[] = [
   arrstackPlugin,
@@ -54,6 +57,9 @@ export const PLUGINS: Plugin[] = [
   immichPlugin,
   openWebuiPlugin,
   ollamaPlugin,
+  lldapPlugin,
+  autheliaPlugin,
+  authentikPlugin,
 ]
 
 export function findPlugin(id: string): Plugin | undefined {
