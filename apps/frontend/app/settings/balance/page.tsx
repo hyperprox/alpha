@@ -31,13 +31,17 @@ export default function BalanceSettingsPage() {
   const [view, setView] = useState<MapView | null>(null)
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  // What was last read or saved, to tell whether anything has changed since.
+  const [saved, setSaved] = useState('')
+  const dirty = !!s && JSON.stringify(s) !== saved
 
   useEffect(() => {
     void (async () => {
       const r = await apiJson<{ data: PlacementSettings }>('/api/placement/settings')
-      if (r.ok && r.body) setS(r.body.data); else setMsg({ kind: 'error', text: r.error ?? 'Could not read the settings.' })
+      if (r.ok && r.body) { setS(r.body.data); setSaved(JSON.stringify(r.body.data)) } else setMsg({ kind: 'error', text: r.error ?? 'Could not read the settings.' })
       const m = await apiJson<{ data: MapView }>('/api/placement/map')
       if (m.ok && m.body) setView(m.body.data)
+      else setMsg(x => x ?? { kind: 'error', text: `The list of backup jobs could not be read: ${m.error ?? 'no answer'}` })
     })()
   }, [])
 
@@ -50,7 +54,7 @@ export default function BalanceSettingsPage() {
     const r = await apiJson<{ data: PlacementSettings }>('/api/placement/settings', 'PUT', s)
     setBusy(false)
     // Saving changes when approved moves may run, so the server asks for a confirmation first.
-    if (r.ok && r.body) { setS(r.body.data); setMsg({ kind: 'info', text: 'Saved.' }) } else setMsg({ kind: 'error', text: r.error ?? 'Not saved.' })
+    if (r.ok && r.body) { setS(r.body.data); setSaved(JSON.stringify(r.body.data)); setMsg({ kind: 'info', text: 'Saved.' }) } else setMsg({ kind: 'error', text: r.error ?? 'Not saved.' })
   }
 
   const num = (k: keyof PlacementSettings, label: string, scale = 1, step = 1) => s && (
@@ -138,7 +142,8 @@ export default function BalanceSettingsPage() {
           </Panel>
           <div className="flex flex-wrap justify-end gap-2">
             <Link href="/balance" className="text-sm underline" style={{ color: 'var(--accent)', alignSelf: 'center' }}>Back to Load balancing</Link>
-            <PrimaryButton type="button" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</PrimaryButton>
+            {dirty && <span className="text-sm" style={{ color: 'var(--warn)', alignSelf: 'center' }}>Unsaved changes</span>}
+            <PrimaryButton type="button" disabled={busy || !dirty} onClick={save}>{busy ? 'Saving…' : 'Save'}</PrimaryButton>
           </div>
         </>
       )}

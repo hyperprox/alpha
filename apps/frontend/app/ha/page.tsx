@@ -25,6 +25,7 @@ export default function HaPage() {
   const admin = atLeast(role, 'admin')
   const [ov, setOv] = useState<Overview | null>(null)
   const [error, setError] = useState('')
+  const [readAt, setReadAt] = useState<Date | null>(null)
   const [guest, setGuest] = useState<{ type: 'lxc' | 'qemu'; vmid: number; name: string } | null>(null)
   const [editor, setEditor] = useState<{ rule: HaRule | null } | null>(null)
   const [refusal, setRefusal] = useState<Refusal | null>(null)
@@ -51,9 +52,10 @@ export default function HaPage() {
 
   const load = useCallback(async () => {
     const r = await apiJson<{ data: Overview }>('/api/ha/overview')
-    if (r.ok && r.body) { setOv(r.body.data); setError('') } else setError(r.status === 404 ? 'The HA API is not available on this server yet.' : r.error ?? 'Could not read HA.')
+    if (r.ok && r.body) { setOv(r.body.data); setError(''); setReadAt(new Date()) } else setError(r.status === 404 ? 'The HA API is not available on this server yet.' : r.error ?? 'Could not read HA.')
   }, [])
-  useEffect(() => { void load() }, [load])
+  // Read again every 15 seconds so the counts follow changes made elsewhere (Infrastructure refreshes more often).
+  useEffect(() => { void load(); const t = setInterval(load, 15_000); return () => clearInterval(t) }, [load])
   const change = useHaChange(r => { if (r.ok) void load() })
   const ask = async (body: Record<string, unknown>) => { setRefusal(null); const ref = await change.preview(body); if (ref) setRefusal(ref); return ref }
 
@@ -76,7 +78,8 @@ export default function HaPage() {
         <p className="text-sm" style={{ color: 'var(--text-soft)' }}>Which guests come back on their own when a node fails, where they go, and whether they ever come home.</p>
       </HudHeader>
 
-      {error && <Note tone="warn">{error}</Note>}
+      {error && <Note tone="warn">{error} <button type="button" className="underline" style={{ color: 'var(--accent)' }} onClick={() => void load()}>Try again</button></Note>}
+      {readAt && <p className="text-xs" style={{ color: 'var(--text-dim)' }}>read {readAt.toLocaleTimeString()}</p>}
       {!ov && !error && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Reading HA…</p>}
       {refusal && <RefusalNote refusal={refusal} onFix={admin ? rule => ask({ action: 'flatten', ruleId: rule }) : undefined}
         onConfirm={admin ? async flag => { setRefusal(null); const ref = await change.confirm(flag); if (ref) setRefusal(ref) } : undefined}

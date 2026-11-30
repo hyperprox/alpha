@@ -101,7 +101,7 @@ export default function BalancePage() {
     setNote(r.ok ? 'Checked on every node HyperProx can log in to. Nodes without a login stay "not checked".' : r.error ?? 'Could not check.')
     void loadRest()
   }
-  const corosync = async (id: string) => { setBusy(true); const r = await apiJson(`/api/placement/moves/${encodeURIComponent(id)}/corosync`, 'POST', {}); setBusy(false); if (!r.ok) setNote(r.error ?? 'Could not read corosync.'); void loadRest() }
+  const corosync = async (id: string) => { setBusy(true); const r = await apiJson(`/api/placement/moves/${encodeURIComponent(id)}/corosync`, 'POST', {}); setBusy(false); if (!r.ok) setNote(r.error ?? 'Could not read the cluster heartbeat.'); void loadRest() }
   const resolve = async (id: string) => { setBusy(true); const r = await apiJson(`/api/placement/moves/${encodeURIComponent(id)}/resolve`, 'POST', {}); setBusy(false); setNote(r.ok ? 'Resolved: read back from Proxmox.' : r.error ?? 'Not resolved.'); void loadRest() }
   const cancel = async (id: string) => { const r = await apiJson(`/api/placement/moves/${encodeURIComponent(id)}/cancel`, 'POST', {}); if (!r.ok) setNote(r.error ?? 'Not cancelled.'); void loadRest() }
   const stopPlan = async (id: string) => {
@@ -191,7 +191,7 @@ export default function BalancePage() {
                   <Btn small onClick={() => setPick(null)}>Close</Btn>
                 </div>
                 <WhyHere g={g} />
-                {lastMove && <p className="text-sm" style={{ color: 'var(--text-soft)' }}>Last time this moved: {lastMove.fromNode} → {lastMove.toNode || '?'}, {lastMove.status === 'done' ? 'it went fine' : 'it failed'}. {lastMove.corosync ? '' : 'Corosync around it was not checked.'}</p>}
+                {lastMove && <p className="text-sm" style={{ color: 'var(--text-soft)' }}>Last time this moved: {lastMove.fromNode} → {lastMove.toNode || '?'}, {lastMove.status === 'done' ? 'it went fine' : 'it failed'}. {lastMove.corosync ? '' : 'The cluster heartbeat around it was not checked.'}</p>}
                 {needsCheck && admin && <Btn small disabled={busy} onClick={checkPaths}>Check paths and devices on the nodes</Btn>}
                 <TargetList g={g} action={node => {
                   const t = g.targets.find(x => x.node === node)!
@@ -245,7 +245,7 @@ export default function BalancePage() {
               <MoveRow key={m.id} m={m} action={admin ? (
                 m.status === 'scheduled' ? <Btn small onClick={() => cancel(m.id)}>Cancel</Btn>
                   : m.status === 'stuck' ? <Btn small disabled={busy} onClick={() => resolve(m.id)} title="Once Proxmox shows it finished: read it back and settle it">Resolve</Btn>
-                  : (m.status === 'done' || m.status === 'failed') && !m.corosync?.checked?.length ? <Btn small disabled={busy} onClick={() => corosync(m.id)}>Check corosync</Btn> : null
+                  : (m.status === 'done' || m.status === 'failed') && !m.corosync?.checked?.length ? <Btn small disabled={busy} onClick={() => corosync(m.id)} title="Reads the cluster's heartbeat (corosync) logs around this move">Check the cluster heartbeat</Btn> : null
               ) : null} />
             ))}
           </ul>

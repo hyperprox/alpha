@@ -53,7 +53,7 @@ test('uneven RAM on equal nodes: the biggest move first, then the next, fewest m
   const r = balance(input(map, { A: 0.85, B: 0.3, C: 0.4 }, { 'ct:1': { mem: 8 * G }, 'ct:2': { mem: 4 * G }, 'ct:3': { mem: 1 * G } }, { goal: 'mem' }))
   assert.equal(r.uneven, true)
   assert.ok(near(r.score.score, 45), String(r.score.score))
-  assert.match(r.headline, /^Uneven: A carries \d+% of the memory in use and runs at 85% of its own; B at 30%\./)
+  assert.match(r.headline, /^Uneven by memory: A carries \d+% of the memory in use and runs at 85% of its own; B at 30%\./)
   assert.deepEqual(r.plan.steps.map(s => [s.sid, s.from, s.to]), [['ct:1', 'A', 'B'], ['ct:2', 'A', 'C']])
   assert.ok(near(r.plan.steps[0].gain, 35), String(r.plan.steps[0].gain))
   assert.ok(near(r.plan.target.score, 92.5), String(r.plan.target.score))

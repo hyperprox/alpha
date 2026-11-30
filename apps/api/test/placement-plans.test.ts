@@ -178,7 +178,7 @@ test('the balance: per-node load, a score, a headline, and a plan that evens it 
   const { cookie } = await signIn(app, 'viewer@example.com', 'viewer master password')
   const v = await proposed(cookie)
   assert.equal(v.uneven, true)
-  assert.match(v.headline, /^Uneven: node1 carries \d+% of the memory in use and runs at 85% of its own/)
+  assert.match(v.headline, /^Uneven by memory: node1 carries \d+% of the memory in use and runs at 85% of its own/)
   assert.equal(v.nodes.length, 3)
   assert.ok(v.nodes.every((n: any) => n.history.mem.length > 0), 'hourly history for the sparklines')
   assert.deepEqual(v.plan.steps.map((s: any) => [s.sid, s.from]), [['ct:107', 'node1'], ['ct:109', 'node1']])
@@ -482,7 +482,7 @@ test('the assistant answers "is it balanced?" from the same score and plan, and 
   assert.ok(src.aliases!.test('is the cluster balanced?'))
   const summary = await src.load()
   const answer = src.answer!('is the cluster balanced?', summary)!
-  assert.match(answer, /^Uneven: node1 carries/)
+  assert.match(answer, /^Uneven by \w+: node1 carries/)
   assert.match(answer, /Balance score: \d+ of 100/)
   assert.match(answer, /A balancing plan of 2 moves would take the score from \d+ to \d+/)
   assert.match(answer, /Automatic balancing is off/)
