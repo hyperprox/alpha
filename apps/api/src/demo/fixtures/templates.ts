@@ -22,4 +22,9 @@ export const TEMPLATE_ROUTES: FixtureRoute[] = [
   { path: '/api/templates/iso', get: () => ok({ volumes: [{ volid: 'shared-nas:iso/installer-13.iso', storage: 'shared-nas', node: 'pve1', name: 'installer-13.iso', size: 3 * GB, ctime: 0, shared: true, usedBy: [], usageKnown: true }], targets }) },
   { path: '/api/templates/vm', get: () => ok({ templates: [{ vmid: 9000, name: 'debian-13-cloud', node: 'pve1', cloudInit: true, cores: 2, memoryMb: 2048, disks: ['ceph:base-9000-disk-0,size=10G'], storage: ['ceph'], clones: [] }], candidates: [] }) },
   { path: '/api/templates/cloud', get: () => ok({ images: [{ id: 'debian-13-cloud', name: 'Debian 13 (trixie)', family: 'debian', version: '13', defaultUser: 'debian', initials: 'DE', hue: 340, host: 'cloud.debian.org' }], importTargets: targets, diskTargets: [{ ...targets[0], storage: 'ceph', content: ['images'] }], nextVmid: 120, templates: 1, bridges: ['vmbr0'] }) },
+  { path: '/api/templates/sources', get: () => ok({ sources: { proxmox: true, turnkey: true, own: true, community: false } }) },
+  { path: '/api/templates/vztmpl', get: () => ok({ volumes, targets }) },
+  { path: '/api/templates/news', get: () => ok({ notes: [{ at: '2026-12-01T04:00:00Z', kind: 'new', section: 'turnkey', text: 'New: Odoo (TurnKey) 18.0-1.' }], lastRun: '2026-12-01T04:00:00Z', lastError: null, shortlist: ['gitlab', 'mediawiki', 'odoo'], removed: [] }) },
+  { path: '/api/templates/turnkey', get: () => ok({ appliances: [] }) },
+  { path: '/api/catalogue/plugin-requests', get: () => ok({ repo: 'example/repo', requests: [], fetchedAt: null, ok: false }) },
 ]

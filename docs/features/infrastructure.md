@@ -27,6 +27,10 @@ Each node's **Devices** list shows its graphics cards, USB devices (Zigbee stick
 serial ports and cards that can be passed to a VM, each named in plain words, with who uses it now and
 whether it can be shared.
 
+
+### Templates: convert and clone
+
+On a VM's drawer (admin), **Convert to template…** turns a stopped VM that is not in HA into a template. It says it is one way: a template can be cloned but never started again. HyperProx checks that Proxmox reports it as a template afterwards. Tick **Templates** in the guest list's filters to see your templates; open one and press **Clone…** for the same install form the Catalogue uses (linked or full clone).
 ## High availability
 
 **High availability** keeps your guests running when a node fails. On each guest you choose, in plain

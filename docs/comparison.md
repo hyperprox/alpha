@@ -77,7 +77,7 @@ Being fair matters more than winning a table.
 - Notifications cannot go out by email yet.
 - DNS works with GoDaddy and Cloudflare only.
 - Guests can move between nodes of one cluster, but not to another cluster.
-- Guest settings (cores, memory, disks, network cards, mount points) are edited in HyperProx, and templates, clones and cloud-init images are handled on the Templates page; bulk clones and a cloud-init editor for existing VMs are not built yet.
+- Guest settings (cores, memory, disks, network cards, mount points) are edited in HyperProx, and templates, clones and cloud-init images are handled in the Catalogue, on Storage and on the guest; bulk clones and a cloud-init editor for existing VMs are not built yet.
 - Proxmox Backup Server is read and cleaned up, not driven: no restores, no automatic restore tests and no creating backup jobs.
 - The browser terminal reaches guests over SSH only: no noVNC console for a VM with no network, and no Ceph management pages.
 - HyperProx is in alpha and installs whatever `main` is; versioned releases are planned.

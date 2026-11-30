@@ -33,7 +33,7 @@ More: [hyperprox.dev](https://hyperprox.dev) (tour, comparison, roadmap) · [Doc
 - **Reverse proxy, DNS and certificates**: Nginx Proxy Manager, Traefik, Caddy, HAProxy and more in one table; GoDaddy and Cloudflare records; ACME issuance and renewal. Every change is previewed, then read back.
 - **Updates**: pending packages everywhere, and a gated update run that respects HA and quorum and refuses a restart that would take data offline.
 - **Catalogue**: guided installs of Nextcloud, Jellyfin, Pi-hole, Proxmox Backup Server, a wired-up Arr stack and many more.
-- **Templates**: browse and download container templates and ISO images, turn a VM into a template, build a cloud-init template from an official Debian or Ubuntu image, and create containers or VMs from any of them with a checked plan, a suggested node, ID and address, and the login kept in the vault.
+- **Templates in the Catalogue**: Proxmox base systems, cloud images, TurnKey appliances and your own VM templates are installed from the Catalogue with a checked plan, a suggested node, ID and address, and the login kept in the vault. Templates and ISOs on each storage are managed under Storage; convert and clone are on the guest. A daily sync picks up new TurnKey appliances by itself.
 - **Websites**: from a domain to a live HTTPS site (WordPress, Ghost or static), with privacy-friendly metrics.
 - **Monitoring and alerts**: bundled Prometheus and Grafana, with alerts to Discord, Slack, Teams, ntfy, Gotify, Telegram or a webhook.
 - **Storage and backups**: every storage on every node, Ceph health, and Proxmox Backup Server health.

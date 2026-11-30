@@ -22,6 +22,7 @@ import { CLOUD_IMAGES, CATEGORY_LABELS, searchTiles, validateSourcesChange } fro
 import { readSources, saveSources } from '../lib/templates/sources'
 import * as svc from '../lib/templates/service'
 import * as wiz from '../lib/templates/wizard'
+import { loadState as loadSyncState } from '../lib/templates/catalogue-sync-prod'
 import * as tk from '../lib/turnkey/service'
 import { SERVICE_NAME, fitFor } from '../lib/turnkey/model'
 import { productionExecutor } from '../lib/updates/executor'
@@ -174,6 +175,15 @@ export function buildTemplatesRoutes(over: Partial<{ deps: () => wiz.TplDeps; wh
     // ── container templates on disk, per storage (the Storage page's Templates & ISOs tab) ──
     fastify.get('/vztmpl', async (_req, reply) => {
       try { return { success: true, data: await svc.listVolumes(deps().pve, 'vztmpl') } } catch (e) { return fail(reply, e) }
+    })
+
+    // ── what the daily Catalogue sync found (lib/templates/catalogue-sync.ts) ──
+    fastify.get('/news', async (_req, reply) => {
+      try {
+        const s = await loadSyncState()
+        return { success: true, data: { notes: s.notes.slice(0, 10), lastRun: s.lastRun, lastError: s.lastError, shortlist: s.shortlist,
+          removed: Object.values(s.snapshot ?? {}).filter(x => x.removedAt).map(x => ({ name: x.name, section: x.section, removedAt: x.removedAt })) } }
+      } catch (e) { return fail(reply, e) }
     })
 
     // ── TurnKey appliances: the generic panel (containers tagged turnkey) ──

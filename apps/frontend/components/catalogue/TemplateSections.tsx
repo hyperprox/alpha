@@ -45,12 +45,14 @@ export function TemplateSections() {
   const [wiz, setWiz] = useState<{ kind: 'ct' | 'vm'; source: string; name: string; fit?: Fit } | null>(null)
   const [stamp, setStamp] = useState(0)
   const requests = usePluginRequests()
+  const [news, setNews] = useState<{ notes: Array<{ at: string; text: string }>; lastRun: string | null; lastError: string | null; shortlist: string[]; removed: Array<{ name: string }> } | null>(null)
 
   const loadSources = useCallback(async () => {
     const r = await apiJson('/api/templates/sources')
     if (r.ok) setSources(r.body.data.sources)
   }, [])
   useEffect(() => { if (admin) void loadSources() }, [admin, loadSources])
+  useEffect(() => { if (admin) void apiJson('/api/templates/news').then(r => { if (r.ok) setNews(r.body.data) }) }, [admin])
 
   useEffect(() => {
     if (!sources || typeof window === 'undefined') return
@@ -95,6 +97,17 @@ export function TemplateSections() {
           {sources.own && <button type="button" className={styles.btn} onClick={() => scrollTo('your-templates')}>Your templates</button>}
         </div>
       </Panel>
+
+      {news && (news.notes.length > 0 || news.lastError || news.removed.length > 0) && (
+        <Panel title="What's new in the Catalogue" sub={news.lastRun ? `checked ${new Date(news.lastRun).toLocaleDateString()}` : 'not checked yet'}>
+          {news.lastError && <p role="alert" style={{ margin: '0 0 8px', color: 'var(--warn)', fontSize: 13 }}>The last check had a problem: {news.lastError}</p>}
+          <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 4, fontSize: 14 }}>
+            {news.notes.slice(0, 6).map((n, i) => <li key={i}>{n.text} <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>{new Date(n.at).toLocaleDateString()}</span></li>)}
+          </ul>
+          {news.removed.length > 0 && <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>No longer offered by their publisher: {news.removed.map(r => r.name).join(', ')}. Guests made from them are not affected.</p>}
+          {news.shortlist.length > 0 && <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>Next in line for a full plug-in (most requested, then most popular): {news.shortlist.slice(0, 5).join(', ')}.</p>}
+        </Panel>
+      )}
 
       <div key={stamp} style={{ display: 'grid', gap: 24 }}>
         {sources.proxmox && (

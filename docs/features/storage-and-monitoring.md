@@ -60,3 +60,13 @@ The **Space** tab on Storage explains the figures. Every block shows when it was
 
 The reading is taken over the node login Updates uses (read-only commands, audited at most every 10 minutes). It covers
 the home cluster for now.
+
+## Templates and ISOs
+
+The **Templates & ISOs** tab on Storage (admin) shows, for each storage that holds them, the downloaded container templates and ISO images, how much space they use and how much of the storage that is.
+
+- **Delete** removes a file. It is refused for an ISO a guest still uses, and when some guest could not be read. A container template cannot be traced to the containers made from it, so deleting one only removes the file; containers made from it keep working.
+- **Download an image** takes a web address and the checksum the publisher lists. Proxmox downloads it and checks the checksum itself, and throws the file away if it does not match. Downloading without a checksum needs a tick-box and is refused over plain `http`. Addresses that point at the node itself (loopback, link-local) are refused. Uploading from the browser is not offered; use a web address.
+- Every change is confirmed, refused to API tokens and audited.
+
+Browsing and installing templates is in the [Catalogue](catalogue-templates.md). The old Templates page's address redirects there, and `?tab=iso` lands on this tab.

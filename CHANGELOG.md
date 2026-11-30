@@ -21,6 +21,20 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-01 — Templates move into the Catalogue, Storage and Guests
+
+### Changed
+- The separate **Templates** page is gone; its old address redirects. **Base systems** (Proxmox's official container templates and cloud images), **TurnKey** appliances and **Your templates** (your VM templates, ready to clone) are now sections of the **Catalogue**, with a **Catalogue sources** panel that switches each on or off. Installing any of them opens one form (node, ID and address from your naming rule, size, the login kept in the vault) and shows the plan first.
+- **Storage** has a new **Templates & ISOs** tab: per storage, the downloaded container templates and ISOs, the space they use, ISO download from a web address with a checksum, and delete (refused for an ISO a guest uses).
+- **Convert to template** (one way, with a warning) and **Clone** are now on the guest itself, and a **Templates** filter on the guest list shows your templates.
+
+### New
+- Each TurnKey appliance is matched to the HyperProx plug-in that fits it (Nextcloud, WordPress and Ghost, Jellyfin). Every other appliance gets the **TurnKey appliance** panel: version, services with a restart button, web links, TKLBAM backup status, waiting security updates, and where its login is kept in the vault; every problem has a fix button.
+- **Request a plug-in** on every Catalogue item without one opens a pre-filled GitHub issue from your own account (only the app name and id are sent). When one exists the button reads **Add your vote**, and the most requested come first with their thumbs-up count.
+- A daily **Catalogue sync** notices new, updated and withdrawn TurnKey appliances and base templates by itself, adds a "What's new in the Catalogue" note, notifies on big additions and alerts if it fails. Withdrawn templates are marked, never removed from your guests.
+- Community collections are designed (docs/design/community-collections.md), shown switched off, and not built.
+    - Technical: `/api/templates/sources`, `/vztmpl`, `/news`, `/turnkey/*`; `/api/catalogue/plugin-requests` (public GitHub issues, cached six hours; the repository is the single constant `PLUGIN_REQUEST_REPO`); `lib/templates/catalogue-sync.ts`; `.github/ISSUE_TEMPLATE/plugin_request.yml`.
+
 ## 2026-12-01 — Jellyfin, and media folders in the Catalogue
 ### New
 - Installing Jellyfin from the Catalogue now ends with a working library: pick your media folders, say what each holds (Movies, TV, Music, Photos or Other), and HyperProx mounts them, finishes Jellyfin's setup, creates one library per folder and starts the first scan.

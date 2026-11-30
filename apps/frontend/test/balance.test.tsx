@@ -129,7 +129,7 @@ test('score tones, node order and sparkline points', () => {
 })
 
 test('the old Placement addresses redirect to Load balancing', () => {
-  assert.deepEqual(movedPages.map(r => [r.source, r.destination]), [['/placement', '/balance'], ['/settings/placement', '/settings/balance']])
+  assert.deepEqual(movedPages.filter(r => r.source.includes('placement')).map(r => [r.source, r.destination]), [['/placement', '/balance'], ['/settings/placement', '/settings/balance']])
 })
 
 test('moves not suggested: the reason each candidate was skipped, and "staying put: pinned by you"', () => {
