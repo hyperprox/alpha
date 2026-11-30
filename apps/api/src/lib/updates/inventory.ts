@@ -233,12 +233,27 @@ async function readGuest(exec: UpdatesExecutor, policy: Policy, g: GuestListing,
     haManaged: haSids.has(`${g.type === 'lxc' ? 'ct' : 'vm'}:${g.vmid}`),
     snapshotCapable: false, docker: pol.docker,
   }
+  if (pol.neverStart) out.neverStart = true
+  if (pol.note) out.policyNote = pol.note
   if (pol.excluded) { out.unmanagedReason = 'excluded'; return out }
   if (hasIgnoreTag(g.tags)) { out.unmanagedReason = 'ignored'; return out }
   // Remote access's "never look inside" list (home), read once per inventory; unreadable: no guest is looked inside.
   const off = lookInsideReason(lookInside, g)
   if (off) { out.unmanagedReason = off; return out }
-  if (!g.running)   { out.unmanagedReason = 'not-running'; return out }
+  if (!g.running) {
+    out.unmanagedReason = 'not-running'
+    // A stopped VM's config still says whether it is Windows (which HyperProx never manages), and a guest the policy
+    // lets a run start needs its agent (VM) and snapshot ability worked out now.
+    let cfg: Record<string, any> | null = null
+    if (g.type === 'qemu' || pol.updateWhileStopped) { try { cfg = await exec.guestConfig(g) } catch { cfg = null } }
+    if (g.type === 'qemu' && cfg && /^(win|w2k|wxp|wvista)/.test(String(cfg.ostype ?? ''))) { out.unmanagedReason = 'windows'; return out }
+    const agentOk = g.type !== 'qemu' || /^(1|enabled=1)/.test(String(cfg?.agent ?? ''))
+    if (pol.updateWhileStopped && !pol.neverStart && cfg && agentOk && !policy.remote) {
+      out.stoppedUpdate = true
+      out.snapshotCapable = g.type === 'qemu' ? true : lxcSnapshotCapable(cfg)
+    }
+    return out
+  }
 
   let config: Record<string, any> = {}
   // Without its config there is no telling whether it can be snapshotted or has an agent: leave it alone.
