@@ -16,7 +16,8 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { apiJson } from '@/lib/api'
+import { apiJson, atLeast } from '@/lib/api'
+import { useSession } from '@/lib/session'
 import { GhostButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
 import { HudHeader, Page, Panel } from '@/components/visual/kit'
 import { Switch } from '@/components/ha/ui'
@@ -31,17 +32,20 @@ export default function BalanceSettingsPage() {
   const [view, setView] = useState<MapView | null>(null)
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [viewFailed, setViewFailed] = useState(false)
+  const { role } = useSession()
 
   useEffect(() => {
     void (async () => {
       const r = await apiJson<{ data: PlacementSettings }>('/api/placement/settings')
       if (r.ok && r.body) setS(r.body.data); else setMsg({ kind: 'error', text: r.error ?? 'Could not read the settings.' })
       const m = await apiJson<{ data: MapView }>('/api/placement/map')
-      if (m.ok && m.body) setView(m.body.data)
+      if (m.ok && m.body) setView(m.body.data); else setViewFailed(true)
     })()
   }, [])
 
-  const set = <K extends keyof PlacementSettings>(k: K, v: PlacementSettings[K]) => setS(x => (x ? { ...x, [k]: v } : x))
+  const set = <K extends keyof PlacementSettings>(k: K, v: PlacementSettings[K]) => { setS(x => (x ? { ...x, [k]: v } : x)); setDirty(true); setMsg(m => (m?.kind === 'info' ? null : m)) }
   const setBusyRow = (i: number, b: Partial<BusyHours>) => s && set('busyHours', s.busyHours.map((x, j) => (j === i ? { ...x, ...b } : x)))
 
   const save = async () => {
@@ -50,7 +54,7 @@ export default function BalanceSettingsPage() {
     const r = await apiJson<{ data: PlacementSettings }>('/api/placement/settings', 'PUT', s)
     setBusy(false)
     // Saving changes when approved moves may run, so the server asks for a confirmation first.
-    if (r.ok && r.body) { setS(r.body.data); setMsg({ kind: 'info', text: 'Saved.' }) } else setMsg({ kind: 'error', text: r.error ?? 'Not saved.' })
+    if (r.ok && r.body) { setS(r.body.data); setDirty(false); setMsg({ kind: 'info', text: 'Saved.' }) } else setMsg({ kind: 'error', text: r.error ?? 'Not saved.' })
   }
 
   const num = (k: keyof PlacementSettings, label: string, scale = 1, step = 1) => s && (
@@ -60,6 +64,16 @@ export default function BalanceSettingsPage() {
         onChange={e => set(k, (Number(e.target.value) / scale) as any)} />
     </label>
   )
+
+  if (role && !atLeast(role, 'admin')) {
+    return (
+      <Page>
+        <Panel title="Load balancing & quiet windows">
+          <p className="text-sm" style={{ margin: 0, color: 'var(--text-soft)' }}>Only owners and admins can change these settings.</p>
+        </Panel>
+      </Page>
+    )
+  }
 
   return (
     <Page>
@@ -88,6 +102,7 @@ export default function BalanceSettingsPage() {
           <Panel title="Quiet windows" sub={view ? `cluster time: ${view.quiet.tz}` : undefined} href="/balance" linkLabel="Load balancing">
             <div className="space-y-4">
               {view && <p className="text-sm" style={{ color: 'var(--text-soft)' }}>{quietWords(view.quiet)}</p>}
+              {viewFailed && <Notice kind="warn">Could not read the cluster&apos;s backup schedules, so the backup job lines are missing here. The saved settings are still used.</Notice>}
               <Switch on={s.avoidBackups} onChange={v => set('avoidBackups', v)} label="Keep moves out of backup job windows" />
               {view && (
                 <ul className="list-disc pl-5 text-sm" style={{ color: 'var(--text-soft)' }}>
@@ -138,7 +153,7 @@ export default function BalanceSettingsPage() {
           </Panel>
           <div className="flex flex-wrap justify-end gap-2">
             <Link href="/balance" className="text-sm underline" style={{ color: 'var(--accent)', alignSelf: 'center' }}>Back to Load balancing</Link>
-            <PrimaryButton type="button" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</PrimaryButton>
+            <PrimaryButton type="button" disabled={busy || !dirty} onClick={save}>{busy ? 'Saving…' : 'Save'}</PrimaryButton>
           </div>
         </>
       )}
