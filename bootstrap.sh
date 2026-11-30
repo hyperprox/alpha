@@ -2159,7 +2159,7 @@ PVEYML
       for _d in /etc/pve/nodes/*/; do [ -d "$_d" ] && NL_NODES+=("$(basename "$_d")"); done
       _nl_ok=0; _nl_bad=()
       for _n in "${NL_NODES[@]}"; do
-        _ip="$(grep -o "\"$_n\": *{[^}]*" /etc/pve/.members 2>/dev/null | grep -o '"ip": *"[^"]*"' | cut -d'"' -f4)"
+        _ip="$(grep -o "\"$_n\": *{[^}]*" /etc/pve/.members 2>/dev/null | grep -o '"ip": *"[^"]*"' | cut -d'"' -f4)" || true   # a standalone node has no entry in .members: pipefail + set -e would end the install here
         if timeout 20 ssh -i "$NL_DIR/k" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=yes \
              -o "UserKnownHostsFile=/etc/pve/nodes/$_n/ssh_known_hosts /etc/pve/priv/known_hosts" -o "HostKeyAlias=$_n" \
              "root@${_ip:-$_n}" true </dev/null >/dev/null 2>&1; then _nl_ok=$((_nl_ok+1)); else _nl_bad+=("$_n"); fi
