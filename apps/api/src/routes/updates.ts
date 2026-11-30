@@ -573,15 +573,18 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     })
 
     // "Reboot now (rolling)": the same engine as the window, now. `all`: every node, not only those that need it.
-    fastify.post<{ Body: { all?: unknown } }>('/reboots/now', async (req, reply) => {
+    // `guest`: only that one guest, when it asks for a reboot (the card's "Reboot this guest").
+    fastify.post<{ Body: { all?: unknown; guest?: unknown } }>('/reboots/now', async (req, reply) => {
       const all = req.body?.all
       if (all !== undefined && typeof all !== 'boolean') return sendRefusal(reply, 400, 'invalid_request', 'all is true or false')
+      const guest = req.body?.guest
+      if (guest !== undefined && !(typeof guest === 'number' && Number.isInteger(guest) && guest > 0 && guest < 1_000_000_000)) return sendRefusal(reply, 400, 'invalid_request', 'guest is a guest number')
       const s = svc()
       if (s.remote) return sendRefusal(reply, 400, 'not_available', 'HyperProx does not reboot the nodes of a remote cluster on its own.')
       if (!(await confirmed(req, reply))) return reply
       if (checker.running) return sendRefusal(reply, 409, 'check_busy', CHECK_BUSY)
       try {
-        const job = await rt.reboots.rebootNow(s.ref.id, { all: all === true, actor: req.session?.email })
+        const job = await rt.reboots.rebootNow(s.ref.id, { all: all === true, actor: req.session?.email, ...(guest !== undefined ? { guest: guest as number } : {}) })
         return reply.status(202).send({ job: jobView(job, await s.store.getSteps(job.id)) })
       } catch (e) { return sendError(reply, e) }
     })

@@ -27,7 +27,22 @@ function DaysBar({ e }: { e: CertsInventoryEntry }) {
   )
 }
 
-export function Inventory({ entries }: { entries: CertsInventoryEntry[] }) {
+/**
+ * What can be done about a certificate that is not fine. An expiring or expired proxy certificate is renewed on the
+ * host that uses it (Proxy has the Renew button there); anything can be probed again.
+ */
+export function inventoryActions(e: CertsInventoryEntry): Array<{ kind: 'link' | 'recheck'; label: string; href?: string }> {
+  if (e.verdict === 'ok') return []
+  const out: Array<{ kind: 'link' | 'recheck'; label: string; href?: string }> = []
+  const expiring = e.daysLeft !== null && e.daysLeft < 30
+  if (e.source === 'npm' && expiring && e.names[0]) out.push({ kind: 'link', label: 'Renew in Proxy', href: `/proxy?q=${encodeURIComponent(e.names[0])}` })
+  if (e.source === 'managed') out.push({ kind: 'link', label: 'Renew under Managed', href: '#managed' })
+  if (e.source === 'pve' || e.source === 'pbs') out.push({ kind: 'link', label: 'Open Updates', href: '/updates' })
+  out.push({ kind: 'recheck', label: 'Check again' })
+  return out
+}
+
+export function Inventory({ entries, onRecheck, rechecking }: { entries: CertsInventoryEntry[]; onRecheck?: () => void; rechecking?: boolean }) {
   const [filter, setFilter] = useState<Filter>('all')
 
   const sources = useMemo(() => Array.from(new Set(entries.map(e => e.source))), [entries])
@@ -94,6 +109,11 @@ export function Inventory({ entries }: { entries: CertsInventoryEntry[] }) {
                   <td className="px-4 py-2.5" style={{ minWidth: 200 }}>
                     <VerdictBadge verdict={e.verdict} />
                     {e.reason && <Reason>{e.reason}</Reason>}
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      {inventoryActions(e).map(a => a.kind === 'link'
+                        ? <a key={a.label} href={a.href} className="text-xs underline" style={{ color: 'var(--accent)' }}>{a.label}</a>
+                        : onRecheck && <button key={a.label} type="button" onClick={onRecheck} disabled={rechecking} className="text-xs underline" style={{ color: 'var(--accent)' }}>{rechecking ? 'Checking...' : a.label}</button>)}
+                    </div>
                   </td>
                   <td className="px-4 py-2.5 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
                     {e.usedBy.length === 0 ? '—' : (

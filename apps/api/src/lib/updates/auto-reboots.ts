@@ -143,13 +143,16 @@ export class AutoReboots {
   }
 
   /** "Reboot now (rolling)": the same engine, now, waiting for viewers at most the window's length. */
-  async rebootNow(clusterId: string, opts: { all?: boolean; actor?: string }) {
+  async rebootNow(clusterId: string, opts: { all?: boolean; actor?: string; guest?: number }) {
     const svc = this.deps.service(clusterId)
     if (svc.remote) throw new JobStateError(REMOTE_WHY)
     const s = settingsOf(this.deps.state.get(clusterId))
     const load = svc.loadPolicy()
     const inv = await svc.inventory(true)
-    const t = rebootTargets(inv, load.policy, { nodes: true, guests: true, allNodes: !!opts.all }, nodes => orderNodes(nodes, load.policy), { selfVmid: selfVmidOf(inv, load.policy, this.deps.hostname) })
+    // One guest asked for by number: only it is considered, and only if the policy lets HyperProx reboot it.
+    const only = opts.guest !== undefined ? { nodes: [], guests: [opts.guest] } : null
+    const t = rebootTargets(inv, load.policy, { nodes: true, guests: true, allNodes: !!opts.all && !only }, nodes => orderNodes(nodes, load.policy), { selfVmid: selfVmidOf(inv, load.policy, this.deps.hostname), only })
+    if (only && !t.guests.length) throw new JobStateError(`Guest ${opts.guest} is not asking for a reboot, or the policy keeps it from being rebooted by HyperProx.`)
     if (!t.nodes.length && !t.guests.length) {
       throw new JobStateError(t.skipped.length ? `Nothing can be rebooted: ${t.skipped.map(x => `${x.target} (${x.reason})`).join('; ')}` : 'Nothing needs a reboot.')
     }

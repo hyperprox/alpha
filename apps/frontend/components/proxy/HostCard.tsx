@@ -42,8 +42,12 @@ export function hostActionRequest(h: Pick<HostView, 'id' | 'instanceId'>, action
 const ACTION_BTN = { minHeight: 32, padding: '2px 12px', fontSize: 13, borderRadius: 6, background: 'transparent' } as const
 
 /** A host as a card. Viewers get no actions; a host made outside HyperProx says read-only and offers none. */
-export function HostCard({ h, admin, onEdit, onAction, instanceUrl }: {
+export function HostCard({ h, admin, onEdit, onAction, onRenew, onRecheck, instanceUrl }: {
   h: HostView; admin: boolean; onEdit: (h: HostView) => void; onAction: (h: HostView, a: HostAction) => void
+  /** Opens the editor on a new certificate request (shown on NPM hosts whose certificate has under 30 days left). */
+  onRenew?: (h: HostView) => void
+  /** Asks the page to read the proxy again (shown on a host that is not answering). */
+  onRecheck?: (h: HostView) => void
   /** The proxy's own address, so a read-only host can point at where it is changed. */
   instanceUrl?: string
 }) {
@@ -57,6 +61,8 @@ export function HostCard({ h, admin, onEdit, onAction, instanceUrl }: {
   const upstream = h.forwardHost ? `${h.forwardHost}:${h.forwardPort}` : null
   const name = h.domains[0] ?? 'host without a domain'
   const canAct = admin && !h.readOnly
+  const canRenew = canAct && !!onRenew && h.kind === 'npm' && h.tls.kind === 'certificate' && days !== null && days < 30
+  const canRecheck = canAct && !!onRecheck && h.enabled && h.online === false
   return (
     <li className="rounded-lg p-3" data-enabled={h.enabled} style={{ background: 'var(--ground-deep)', border: '1px solid var(--border-soft)', minWidth: 0, opacity: h.enabled ? 1 : 0.75, display: 'flex', flexDirection: 'column' }}>
       <div className="flex items-start gap-2">
@@ -89,6 +95,10 @@ export function HostCard({ h, admin, onEdit, onAction, instanceUrl }: {
       {canAct && (
         <div className="flex items-center gap-2 flex-wrap mt-3 pt-3" role="group" aria-label={`Actions for ${name}`} style={{ borderTop: '1px solid var(--border-soft)' }}>
           <button type="button" onClick={() => onEdit(h)} aria-label={`Edit ${name}`} style={{ ...ACTION_BTN, color: 'var(--accent)', border: '1px solid var(--accent)' }}>Edit</button>
+          {canRenew && <button type="button" onClick={() => onRenew!(h)} aria-label={`Renew the certificate for ${name}`}
+            style={{ ...ACTION_BTN, color: days! < 0 ? 'var(--crit)' : 'var(--warn-2)', border: `1px solid ${days! < 0 ? 'var(--crit)' : 'var(--warn-2)'}` }}>Renew certificate</button>}
+          {canRecheck && <button type="button" onClick={() => onRecheck!(h)} aria-label={`Check ${name} again`}
+            style={{ ...ACTION_BTN, color: 'var(--warn-2)', border: '1px solid var(--warn-2)' }}>Check again</button>}
           <button type="button" onClick={() => onAction(h, h.enabled ? 'disable' : 'enable')} aria-label={`${h.enabled ? 'Turn off' : 'Turn on'} ${name}`}
             style={{ ...ACTION_BTN, color: h.enabled ? 'var(--crit)' : 'var(--good)', border: `1px solid ${h.enabled ? 'var(--crit)' : 'var(--good)'}` }}>{h.enabled ? 'Off' : 'On'}</button>
           <button type="button" onClick={() => onAction(h, 'delete')} aria-label={`Delete ${name}`} className="ml-auto"
