@@ -46,9 +46,12 @@ const one = (v: unknown): string => (Array.isArray(v) ? String(v[0] ?? '') : typ
 const many = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).map(x => (Buffer.isBuffer(x) ? x.toString('utf8') : String(x))).filter(Boolean)
 
 function newClient(s: LdapSettings): Client {
+  // ldapts treats ANY tlsOptions as "connect with TLS from the first byte", which is wrong for ldap:// (plain, or StartTLS
+  // later): the options are given to the constructor only for ldaps://, and to startTLS() itself otherwise.
   const tlsOptions: Record<string, unknown> = { rejectUnauthorized: s.verifyCert }
   if (s.caCert) tlsOptions.ca = s.caCert
-  return new Client({ url: s.url, timeout: 10_000, connectTimeout: 10_000, tlsOptions })
+  const ldaps = new URL(s.url).protocol === 'ldaps:'
+  return new Client({ url: s.url, timeout: 10_000, connectTimeout: 10_000, ...(ldaps ? { tlsOptions } : {}) })
 }
 
 async function connect(s: LdapSettings): Promise<Client> {
