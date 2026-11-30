@@ -3,20 +3,20 @@
 # Makes a throwaway container through the Proxmox API, runs the public installer in it with no questions, checks
 # the API /health and the login page, then destroys the container (always, even on failure).
 #
-# Needs CI variables (masked/protected): PVE_API_URL (https://host:8006), PVE_API_TOKEN ("user@realm!id=secret"),
+# Needs CI variables (masked/protected): PVE_API_URL (https://host:8006), PVE_TOKEN_ID ("user@realm!id"), PVE_TOKEN_SECRET (masked),
 # PVE_NODE, PVE_STORAGE (rootdir storage), PVE_TEMPLATE (e.g. "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst"),
 # PVE_BRIDGE (default vmbr0), PVE_POOL (resource pool the token is confined to), PVE_VMID_BASE (first free ID of a
 # reserved range). Optional: HYPERPROX_INSTALL_URL, HYPERPROX_REPO_URL.
 # The runner needs curl, jq and ssh. The container uses DHCP; the runner must be able to reach it on ssh and http.
 set -euo pipefail
 
-: "${PVE_API_URL:?}" "${PVE_API_TOKEN:?}" "${PVE_NODE:?}" "${PVE_STORAGE:?}" "${PVE_TEMPLATE:?}" "${PVE_POOL:?}" "${PVE_VMID_BASE:?}"
+: "${PVE_API_URL:?}" "${PVE_TOKEN_ID:?}" "${PVE_TOKEN_SECRET:?}" "${PVE_NODE:?}" "${PVE_STORAGE:?}" "${PVE_TEMPLATE:?}" "${PVE_POOL:?}" "${PVE_VMID_BASE:?}"
 BRIDGE="${PVE_BRIDGE:-vmbr0}"
 VMID="${PVE_VMID_BASE}"
 INSTALL_URL="${HYPERPROX_INSTALL_URL:-https://raw.githubusercontent.com/hyperprox/alpha/main/install.sh}"
 API="${PVE_API_URL%/}/api2/json/nodes/${PVE_NODE}"
 KEY_DIR="$(mktemp -d)"
-H=(-H "Authorization: PVEAPIToken=${PVE_API_TOKEN}")
+H=(-H "Authorization: PVEAPIToken=${PVE_TOKEN_ID}=${PVE_TOKEN_SECRET}")
 CURL=(curl -sS -k --fail-with-body "${H[@]}")
 
 api() { "${CURL[@]}" "$@"; }

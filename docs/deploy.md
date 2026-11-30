@@ -55,5 +55,5 @@ Do not build or test inside the install directory, and do not run feature work o
   (for example under `/tmp`), never in the install directory, and only under the lock:
   `flock /run/hyperprox-build.lock nice -n 10 env NODE_OPTIONS=--max-old-space-size=2048 <command>`. One at a time.
 - A **nightly fresh-install test** (a scheduled pipeline with `FRESH_INSTALL=1`) installs the public installer in a
-  throwaway container and checks `/health` and the login page. It is skipped unless the `PVE_API_TOKEN` CI variable
+  throwaway container and checks `/health` and the login page. It is skipped unless the `PVE_TOKEN_SECRET` CI variable
   is set; see `scripts/ci-fresh-install.sh` for the variables it reads.
