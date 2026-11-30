@@ -370,8 +370,11 @@ export function buildRouterVisual(input: {
       }
     })
     .sort((a, b) => Number(b.active) - Number(a.active) || b.bytes - a.bytes)
+  const fwNow = String(board?.['current-firmware'] ?? '')
+  const fwNext = String(board?.['upgrade-firmware'] ?? '')
   return {
     kind: 'mikrotik',
+    ...(fwNow && fwNext && fwNow !== fwNext ? { firmware: { current: fwNow.slice(0, 20), available: fwNext.slice(0, 20) } } : {}),
     router: {
       name: String(identity?.name ?? board?.model ?? 'RouterOS').slice(0, 60),
       model: String(board?.model ?? resource['board-name'] ?? '').slice(0, 60),
@@ -465,13 +468,17 @@ export const mikrotikPlugin: Plugin = {
 
   async load(ctx: PluginContext): Promise<PluginTileData> {
     const settingsWan = (this as any)._wan as string | undefined
-    const [resource, arp, leases, wans, lists] = await Promise.all([
+    const [resource, arp, leases, wans, lists, board] = await Promise.all([
       ctx.get('/rest/system/resource'),
       ctx.get('/rest/ip/arp').catch(() => [] as any[]),
       ctx.get('/rest/ip/dhcp-server/lease').catch(() => [] as any[]),
       findWans(ctx, settingsWan),
       interfaceLists(ctx),
+      ctx.get('/rest/system/routerboard').catch(() => null),
     ])
+    const fwNow = String(board?.['current-firmware'] ?? '')
+    const fwNext = String(board?.['upgrade-firmware'] ?? '')
+    const fwStale = Boolean(fwNow && fwNext && fwNow !== fwNext)
 
     // --- who is on the network ----------------------------------------------
     // ARP is the honest answer to "awake right now": a lease persists for hours
@@ -534,12 +541,14 @@ export const mikrotikPlugin: Plugin = {
     rows.push({ label: 'Router', value: `${resource['board-name'] ?? 'RouterOS'} · ${resource.version ?? ''}`.trim() })
     rows.push({ label: 'Load', value: `CPU ${cpu}% · up ${humaniseUptime(String(resource.uptime ?? ''))}`,
                 tone: cpu > 80 ? 'bad' : cpu > 50 ? 'warn' : 'good' })
+    // The router's boot firmware drifts behind RouterOS unseen; the page says how to bring it up to date.
+    if (fwStale) rows.push({ label: 'Firmware', value: `${fwNow} → ${fwNext} (not upgraded yet)`, tone: 'warn' })
 
     return {
       headline: haveTraffic
         ? `↓ ${mbps(down)} ↑ ${mbps(up)} Mbps · ${liveAll.length} devices`
         : `${liveAll.length} devices on the network`,
-      tone: cpu > 80 ? 'bad' : 'good',
+      tone: cpu > 80 ? 'bad' : fwStale ? 'warn' : 'good',
       rows,
     }
   },
