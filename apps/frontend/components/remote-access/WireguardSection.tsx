@@ -11,6 +11,7 @@ import { apiJson, type ApiResult } from '@/lib/api'
 import { browserKeypair } from '@/lib/wg-keys'
 import { Badge, Btn, ConfirmDialog, Notice, fmtTime } from '@/components/updates/ui'
 import { Panel } from './panel'
+import { CopyButton } from '@/components/visual/CopyButton'
 import { StatusDots, type DotState } from '@/components/visual/kit'
 import { InstallHandoffNotice, WgServerHeading, type PendingVpnEntry } from './InstallHandoff'
 
@@ -63,6 +64,14 @@ export function WireguardSection({ machines, send, notice }: { machines: RemoteM
     setWgMod(r.ok && r.body ? r.body : { ok: null, reason: r.error ?? null, fix: null })
   }
   const [routerErr, setRouterErr] = useState<string | null>(null)
+  const [checking, setChecking] = useState<'router' | 'module' | null>(null)
+  // "I ran it, check again": read the router (or the node's module) again and say what it found, with the time.
+  const recheck = async (what: 'router' | 'module') => {
+    setChecking(what)
+    if (what === 'module') { await checkModule(f.machineId ?? '') } else { await load() }
+    setChecking(null)
+    notice('info', `Checked again at ${new Date().toLocaleTimeString()}. What is still missing stays listed.`)
+  }
   const [shown, setShown] = useState<{ title: string; config: string } | null>(null)
   const [form, setForm] = useState<null | 'server' | { device: string } | 'connect' | 'router-device'>(null)
   const [f, setF] = useState<Record<string, any>>({})
@@ -147,8 +156,12 @@ export function WireguardSection({ machines, send, notice }: { machines: RemoteM
               {!router.writable && (
                 <Notice tone="info">
                   <div className="space-y-1">
-                    <div>Read-only: HyperProx has no write login for the router. It never uses the router&apos;s admin login. To let it add WireGuard peers, run these on the router, then add the login under Settings → Remote access:</div>
+                    <div>Read-only: HyperProx has no write login for the router. It never uses the router&apos;s admin login. To let it add WireGuard peers, run these on the router, then add the login under <a href="/settings?tab=remote" className="underline" style={{ color: 'var(--accent)' }}>Settings → Remote access</a>:</div>
                     <pre className="whitespace-pre-wrap rounded border p-2 font-mono text-xs" style={{ borderColor: 'var(--border)' }}>{router.setup!.join('\n')}</pre>
+                    <div className="flex flex-wrap gap-2">
+                      <CopyButton text={router.setup!.join('\n')} label="Copy the commands" />
+                      <Btn small onClick={() => void recheck('router')} disabled={checking === 'router'}>{checking === 'router' ? 'Checking…' : 'I ran it, check again'}</Btn>
+                    </div>
                   </div>
                 </Notice>
               )}
@@ -166,6 +179,10 @@ export function WireguardSection({ machines, send, notice }: { machines: RemoteM
                       <div className="space-y-1">
                         <div>No input rule lets WireGuard in on UDP {i.listenPort}. HyperProx does not change the router&apos;s firewall. Review this command and run it on the router yourself:</div>
                         <code className="block break-all font-mono text-xs">{i.firewallCommand}</code>
+                        <div className="flex flex-wrap gap-2">
+                          {i.firewallCommand && <CopyButton text={i.firewallCommand} label="Copy the command" />}
+                          <Btn small onClick={() => void recheck('router')} disabled={checking === 'router'}>{checking === 'router' ? 'Checking…' : 'I ran it, check again'}</Btn>
+                        </div>
                       </div>
                     </Notice>
                   )}
@@ -204,6 +221,10 @@ export function WireguardSection({ machines, send, notice }: { machines: RemoteM
               <div className="space-y-1">
                 <div>{wgMod.reason} HyperProx never loads it for you. Run this on the node, then choose the machine again:</div>
                 <pre className="whitespace-pre-wrap rounded border p-2 font-mono text-xs" style={{ borderColor: 'var(--border)' }}>{wgMod.fix}</pre>
+                <div className="flex flex-wrap gap-2">
+                  {wgMod.fix && <CopyButton text={wgMod.fix} label="Copy the command" />}
+                  <Btn small onClick={() => void recheck('module')} disabled={checking === 'module'}>{checking === 'module' ? 'Checking…' : 'I ran it, check again'}</Btn>
+                </div>
               </div>
             </Notice>
           )}
