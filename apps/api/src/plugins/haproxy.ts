@@ -56,6 +56,7 @@ export const haproxyPlugin: Plugin = {
   manifest: {
     id: 'haproxy',
     name: 'HAProxy',
+    about: 'Shows each HAProxy load balancer as frontends, backends and servers with live health, sessions and errors, and lets you drain or re-enable a server without editing its config by hand.',
     description: 'Each HAProxy load balancer, drawn as frontends, backends and servers with live state, weights, sessions, request rates, errors, health checks and response times. Drain, maintenance, weights, health checks, adding and removing servers and the balance algorithm in a click, and Proxy load balancing: spread traffic for one app across two or more guests (the Load balancing page, by contrast, moves guests between nodes).',
     kind: 'device',
     icon: '⚖️',

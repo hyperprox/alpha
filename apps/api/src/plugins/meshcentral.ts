@@ -506,6 +506,7 @@ export const meshcentralPlugin: Plugin = {
   manifest: {
     id:   'meshcentral',
     name: 'MeshCentral',
+    about: 'Finds MeshCentral installed with npm in any guest and keeps it updated from the Updates page, checking that sign-in still works afterwards.',
     description: 'Finds MeshCentral installed with npm in any guest and keeps it updated from the Updates page: release notes, security flag, origin pre-flight, and a real sign-in check through the public URL.',
     kind: 'device',
     icon: '🖧',

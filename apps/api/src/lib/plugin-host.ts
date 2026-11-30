@@ -92,6 +92,8 @@ export interface PluginManifest {
   id:          string
   name:        string
   description: string
+  /** One or two plain sentences on what the plug-in does, shown at the top of its own page; the gallery card keeps `description`. */
+  about?:      string
   /** `tile` renders in a pane; `device` teaches HyperProx to talk to something. */
   kind:        'tile' | 'device'
   /** Emoji or short label shown on the gallery card. */

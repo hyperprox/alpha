@@ -35,6 +35,7 @@ export const qnapPlugin: Plugin = {
   manifest: {
     id: 'qnap',
     name: 'QNAP',
+    about: 'Shows each QNAP NAS: drive bays and health, volumes, shares, temperatures and firmware. Restarting or shutting it down asks you to confirm first.',
     description: 'Each QNAP NAS: drive bays and SMART health, volumes, shares, temperatures and firmware, with restart and shut down behind the confirm step.',
     kind: 'device',
     icon: '🗄️',

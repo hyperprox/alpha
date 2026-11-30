@@ -412,6 +412,7 @@ export const mikrotikPlugin: Plugin = {
     // including the whole connection table, and a router is the one box where
     // the monitoring must not become the load.
     refreshSeconds: 10,
+    about: "Shows your MikroTik router's internet throughput and how many devices are on the network. Changes go through a previewed plan with a safety undo, so a bad change puts itself back.",
     description: 'Internet throughput, how many devices are on the network, and which are awake.',
     kind: 'device',
     icon: '🛜',

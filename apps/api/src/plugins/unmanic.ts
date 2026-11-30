@@ -100,6 +100,7 @@ export const unmanicPlugin: Plugin = {
   manifest: {
     id:   'unmanic',
     name: 'Unmanic',
+    about: 'Shows the transcode workers on every node, what is encoding right now and how deep the queue is, so you can see whether the converters are keeping up.',
     description: 'Transcode workers across every node: what is encoding right now and how deep the queue is.',
     kind: 'device',
     icon: '🎞️',

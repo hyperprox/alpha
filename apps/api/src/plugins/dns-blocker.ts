@@ -61,6 +61,7 @@ function makePlugin(kind: DnsKind): Plugin {
     manifest: {
       id: kind,
       name,
+      about: `Shows what ${name} is blocking: queries today, the top blocked domains and busiest devices, and whether its upstream DNS answers. It fixes what is wrong (a stale list, a dead upstream) from the page, and the page says how to point your network at it.`,
       description: `Each ${name}: queries today and the share blocked, the top blocked domains and busiest devices (hideable), whether its upstream DNS servers answer and how fast, the age of its block lists and whether blocking is on, with a fix for each problem: turn blocking back on, pause it for a while, update the lists, switch the upstream, allow a domain or restart it.`,
       kind: 'device',
       icon: kind === 'pihole' ? '🛡️' : '🚫',

@@ -32,6 +32,7 @@ export const homepagePlugin: Plugin = {
   manifest: {
     id: 'homepage',
     name: 'Homepage',
+    about: 'Keeps a Homepage dashboard filled in with every service on your cluster, grouped, with links and up or down dots. Your own groups and edits are left alone.',
     description: 'Fills a Homepage dashboard (gethomepage.dev) with every service on the cluster, grouped, with links and up/down dots, and keeps it in sync. Your own groups and edits are kept; every write is previewed as a diff and backed up first.',
     kind: 'device',
     icon: '🏠',

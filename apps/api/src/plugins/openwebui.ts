@@ -56,6 +56,7 @@ export const openWebuiPlugin: Plugin = {
   manifest: {
     id: 'openwebui',
     name: 'Open WebUI',
+    about: 'Shows the models your chat page can use, whether the Ollama behind it answers (with a Reconnect button), and whether open sign-up is switched off.',
     description: 'Your chat page for local models: the models available, whether the Ollama behind it answers (with a Reconnect button), and whether open sign-up is off.',
     kind: 'device',
     icon: '💬',
