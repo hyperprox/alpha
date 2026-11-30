@@ -14,7 +14,7 @@ import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { BusyNote, Notice } from '@/components/vault/ui'
 import { HudHeader, Icon, Panel, Pill, styles as vs } from '@/components/visual/kit'
-import { PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
+import { NotSetUp, PluginSwitcher, ReadBar, useSetupState } from '@/components/plugins/visual/plugin-kit'
 import { headline, photoShare, plural, queueFill, queueOrder, size, type Overview, type Problem, type QueueRow } from './logic'
 import { PluginUpdatesLine } from '@/components/updates/PluginUpdates'
 
@@ -71,9 +71,14 @@ export function ImmichPage() {
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null)
 
+  const [readAt, setReadAt] = useState<number | null>(null)
+  const [loading, setLoading] = useState(false)
+  const setup = useSetupState('immich')
   const load = useCallback(async () => {
+    setLoading(true)
     const r = await apiJson<{ data: Overview }>(`${API}/overview`)
-    if (r.ok) { setO(r.body!.data); setError(null) } else setError(r.error ?? 'Could not read Immich.')
+    setLoading(false)
+    if (r.ok) { setO(r.body!.data); setError(null); setReadAt(Date.now()) } else setError(r.error ?? 'Could not read Immich.')
   }, [])
   useEffect(() => { if (admin) void load() }, [admin, load])
 
@@ -102,10 +107,12 @@ export function ImmichPage() {
   return (
     <div className={vs.page}>
       <PluginSwitcher current="immich" />
-      <HudHeader eyebrow="Plug-in · Photos" title="Immich" icon="cloud" chips={chips}
+      <HudHeader eyebrow="Plug-in · Photos" title="Immich" icon="cloud" chips={chips} actions={<ReadBar readAt={readAt} loading={loading} onRefresh={() => void load()} />}
         ring={o ? { value: photoShare(o), text: `${Math.round(photoShare(o) * 100)}%`, label: 'photos by size' } : undefined} />
-      {error && <Notice kind="error">{error}{' '}<a href="/catalogue?recipe=immich" style={{ color: 'var(--hx-accent)' }}>Install Immich from the Catalogue</a></Notice>}
-      {!o && !error && <BusyNote>Reading Immich…</BusyNote>}
+      {setup.configured === false && !o
+        ? <NotSetUp id="immich" name="Immich" needs={setup.needs} hasSettings={setup.hasSettings} installHref="/catalogue?recipe=immich" installLabel="Install Immich from the Catalogue" />
+        : error && <Notice kind="error">{error}{' '}<button type="button" onClick={() => void load()} disabled={loading} style={{ color: 'var(--hx-accent)', textDecoration: 'underline' }}>Check again</button></Notice>}
+      {!o && !error && setup.configured !== false && <BusyNote>Reading Immich…</BusyNote>}
       {note && <p className="text-sm" role="status" style={{ color: note.ok ? 'var(--good)' : 'var(--warn-2)' }}>{note.text}</p>}
       {o && (
         <>
