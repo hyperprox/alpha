@@ -29,7 +29,7 @@ const API = '/api/plugins/home-assistant'
 
 /** An everyday mark, recorded by HyperProx from what Home Assistant said the device was when it was marked. */
 export interface EverydayMark { entity_id: string; domain: string; device_class: string | null; friendly_name: string }
-export interface Policy { protected: string[]; securityDomains: string[]; everyday: EverydayMark[]; normalRole: 'operator' | 'admin'; notifySecurity: boolean }
+export interface Policy { protected: string[]; securityDomains: string[]; everyday: EverydayMark[]; normalRole: 'operator' | 'admin'; notifySecurity: boolean; ignored?: string[] }
 export interface Instance {
   id: string; name: string; clusterId: string | null; insecureTLS: boolean; fingerprint?: string | null; policy: Policy
   url?: string; hasToken?: boolean
@@ -80,7 +80,12 @@ export function useInstances() {
 
 function StatusLine({ i }: { i: Instance }) {
   const [s, setS] = useState<Status | null>(null)
-  useEffect(() => { apiJson<{ data: Status }>(`${API}/instances/${i.id}/status`).then(r => setS(r.ok ? r.body!.data : { reachable: false, error: r.error ?? 'Could not check', version: null, location: null, user: null })) }, [i.id])
+  const [tick, setTick] = useState(0)
+  const [checking, setChecking] = useState(false)
+  useEffect(() => {
+    setChecking(true)
+    void apiJson<{ data: Status }>(`${API}/instances/${i.id}/status`).then(r => { setS(r.ok ? r.body!.data : { reachable: false, error: r.error ?? 'Could not check', version: null, location: null, user: null }); setChecking(false) })
+  }, [i.id, tick])
   if (!s) return <BusyNote>Checking {i.name}…</BusyNote>
   return (
     <div className="flex flex-col gap-2">
@@ -89,8 +94,20 @@ function StatusLine({ i }: { i: Instance }) {
       </p>
       {s.user?.isAdmin && (
         <Notice kind="warn">
-          This token belongs to a Home Assistant <b>administrator</b> ({s.user.name || 'unnamed user'}). HyperProx only sends the controls listed here,
-          but the token itself could change Home Assistant. Create a dedicated, non-admin user for HyperProx and use its token instead.
+          <span>
+            HyperProx is signed in as a Home Assistant <b>administrator</b> ({s.user.name || 'unnamed user'}). HyperProx only sends the controls listed here,
+            but the sign-in itself could change Home Assistant. A normal user is safer.
+            <details style={{ marginTop: 6 }}>
+              <summary className="cursor-pointer">How do I do this?</summary>
+              <ol style={{ margin: '6px 0 0 18px', padding: 0 }}>
+                <li>In Home Assistant open Settings, People, Add person. Tick &quot;Allow person to login&quot; and leave &quot;Administrator&quot; off.</li>
+                <li>Sign in as that person, open their Profile, Security, and create a long-lived access token.</li>
+                <li>Here, open the Settings tab, paste that token, and save.</li>
+                <li>Come back and press Check again.</li>
+              </ol>
+            </details>
+            <GhostButton type="button" disabled={checking} onClick={() => setTick(t => t + 1)} style={{ height: 30, padding: '0 10px', marginTop: 6 }}>{checking ? 'Checking…' : 'Check again'}</GhostButton>
+          </span>
         </Notice>
       )}
     </div>
@@ -173,7 +190,7 @@ function primaryControl(d: Device): Control | null {
   return null
 }
 
-export function DevicesView({ inst }: { inst: Instance }) {
+export function DevicesView({ inst, onHealth }: { inst: Instance; onHealth?: () => void }) {
   const { role } = useSession()
   const [data, setData] = useState<DevicesData | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -358,6 +375,7 @@ export function DevicesView({ inst }: { inst: Instance }) {
             <details className={pv.offline}>
               <summary><span>Offline devices</span><em>{offline.length} NOT ANSWERING</em></summary>
               <ul>{offline.map(x => <li key={x.d.entityId}>{x.d.name}</li>)}</ul>
+              {onHealth && <button type="button" className={vs.btn} onClick={onHealth}>See them in Health (to ignore the ones you know about)</button>}
             </details>
           )}
         </>
@@ -396,13 +414,37 @@ export function DevicesView({ inst }: { inst: Instance }) {
 
 // ── Health (the plug-in's view, for any instance) ────────────────────────────
 
-function HealthView({ inst }: { inst: Instance }) {
+function HealthView({ inst, canIgnore, onChanged }: { inst: Instance; canIgnore: boolean; onChanged: () => void }) {
   const [d, setD] = useState<any>(null)
-  useEffect(() => { setD(null); apiJson<{ data: any }>(`${API}/instances/${inst.id}/health`).then(r => setD(r.ok ? r.body!.data : { ok: false, error: r.error })) }, [inst.id])
+  const [at, setAt] = useState<Date | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null)
+  const ignored = inst.policy.ignored ?? []
+  const load = useCallback(async () => {
+    setBusy(true)
+    const r = await apiJson<{ data: any }>(`${API}/instances/${inst.id}/health`)
+    setBusy(false); setAt(new Date())
+    setD((prev: any) => (r.ok ? r.body!.data : prev?.ok ? prev : { ok: false, error: r.error }))
+  }, [inst.id])
+  useEffect(() => { void load() }, [load, ignored.join(',')])
+  // Ignore (or stop ignoring) one entity: kept with the house's settings, confirmed like any settings change. Controls are untouched.
+  const setIgnore = async (entityId: string, on: boolean, name: string) => {
+    if (on && !(await askConfirm({ summary: `Leave ${name} out of "needs attention" on ${inst.name}? It is still listed under Ignored here, and you can stop ignoring it at any time. Its controls are not affected.` }))) return
+    const next = on ? [...new Set([...ignored, entityId])] : ignored.filter(x => x !== entityId)
+    const r = await apiJson(`${API}/instances/${inst.id}`, 'PUT', { policy: { ignored: next } }, IN_PAGE)
+    setNote(r.ok ? { text: on ? `${name} is ignored now.` : `${name} counts again.`, ok: true } : { text: r.error ?? 'That did not work.', ok: false })
+    if (r.ok) onChanged()
+  }
   if (!d) return <BusyNote>Reading {inst.name}…</BusyNote>
   if (!d.ok) return <Notice kind="error">{d.error}</Notice>
+  const keyOf = (t: any, r: any) => String(r.entityId ?? '')
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={vs.btn} disabled={busy} onClick={() => void load()}>{busy ? 'Reading…' : 'Refresh'}</button>
+        {at && <small style={{ color: 'var(--text-muted)' }}>read {at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</small>}
+        {note && <small role="status" style={{ color: note.ok ? 'var(--good)' : 'var(--warn-2)' }}>{note.text}</small>}
+      </div>
       <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(9rem,1fr))' }}>
         {(d.stats ?? []).map((s: any) => (
           <div key={s.label} className="rounded-lg border px-3 py-2" style={{ background: 'var(--surface)', borderColor: 'var(--border-soft)' }}>
@@ -411,25 +453,75 @@ function HealthView({ inst }: { inst: Instance }) {
           </div>
         ))}
       </div>
-      {(d.tables ?? []).filter((t: any) => /Needs you|Batteries|Unavailable/.test(t.title)).map((t: any) => (
-        <details key={t.title} open={t.rows.length > 0 && t.rows.length <= 12} className="rounded-lg border" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
-          <summary className="cursor-pointer px-3 py-2 font-semibold" style={{ color: 'var(--text-bright)' }}>{t.title} <small style={{ color: 'var(--text-dimmer)' }}>{t.rows.length}</small></summary>
-          {t.rows.length === 0 ? <p className="px-3 pb-3 text-sm" style={{ color: 'var(--text-muted)' }}>{t.empty}</p> : (
-            <div className="overflow-x-auto"><table className="w-full text-sm">
-              <tbody>{t.rows.map((r: any, n: number) => (
-                <tr key={n} className="border-t" style={{ borderColor: 'var(--border-dim)' }}>
-                  {t.columns.map((c: any) => <td key={c.key} className="px-3 py-1.5" style={{ color: 'var(--text-soft)', textAlign: c.align ?? 'left' }}>{String(r[c.key] ?? '—')}</td>)}
-                </tr>
-              ))}</tbody>
-            </table></div>
-          )}
-        </details>
-      ))}
+      {(d.tables ?? []).filter((t: any) => /Needs you|Batteries|Unavailable|Ignored/.test(t.title)).map((t: any) => {
+        const isIgnored = /^Ignored/.test(t.title)
+        const canAct = canIgnore && (isIgnored || /Needs you|Unavailable/.test(t.title))
+        return (
+          <details key={t.title} open={t.rows.length > 0 && t.rows.length <= 12} className="rounded-lg border" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
+            <summary className="cursor-pointer px-3 py-2 font-semibold" style={{ color: 'var(--text-bright)' }}>{t.title} <small style={{ color: 'var(--text-dimmer)' }}>{t.rows.length}</small></summary>
+            {t.rows.length === 0 ? <p className="px-3 pb-3 text-sm" style={{ color: 'var(--text-muted)' }}>{t.empty}</p> : (
+              <div className="overflow-x-auto"><table className="w-full text-sm">
+                <tbody>{t.rows.map((r: any, n: number) => (
+                  <tr key={n} className="border-t" style={{ borderColor: 'var(--border-dim)' }}>
+                    {t.columns.map((c: any) => <td key={c.key} className="px-3 py-1.5" style={{ color: 'var(--text-soft)', textAlign: c.align ?? 'left' }}>{String(r[c.key] ?? '—')}</td>)}
+                    {canAct && keyOf(t, r) && (
+                      <td className="px-3 py-1.5" style={{ textAlign: 'right' }}>
+                        <button type="button" className={vs.btn} onClick={() => void setIgnore(keyOf(t, r), !isIgnored, String(r.what ?? r.name ?? r.entityId))}>{isIgnored ? 'Stop ignoring' : 'Ignore'}</button>
+                      </td>
+                    )}
+                  </tr>
+                ))}</tbody>
+              </table></div>
+            )}
+          </details>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * Pick devices by name instead of typing entity ids. The list is the house's own device list; `want` says which devices
+ * make sense to offer (the ones the other tier holds), and a device already chosen always shows so it can be unchosen.
+ */
+function DevicePicker({ inst, value, onChange, want, empty }: { inst: Instance | null; value: string[]; onChange: (v: string[]) => void; want: 'normal' | 'security'; empty: string }) {
+  const [d, setD] = useState<DevicesData | null>(null)
+  const [q, setQ] = useState('')
+  useEffect(() => {
+    if (!inst) return
+    void apiJson<{ data: DevicesData }>(`${API}/instances/${inst.id}/devices`).then(r => setD(r.ok ? r.body!.data : { areas: [], unreachable: true, error: r.error }))
+  }, [inst])
+  if (!inst) return <small style={{ color: 'var(--text-dimmer)' }}>Save the house first, then pick devices here by name.</small>
+  if (!d) return <BusyNote>Reading the device list…</BusyNote>
+  if (d.unreachable) return <Notice kind="warn">The device list could not be read ({d.error ?? 'not answering'}), so devices cannot be picked right now.</Notice>
+  const all = d.areas.flatMap(a => a.devices.map(x => ({ ...x, area: a.name })))
+  const shown = all.filter(x => (x.tier === want || value.includes(x.entityId)) && (!q || `${x.name} ${x.area}`.toLowerCase().includes(q.toLowerCase())))
+  const missing = value.filter(v => !all.some(x => x.entityId === v))
+  return (
+    <div className="flex flex-col gap-1">
+      <input style={INPUT} value={q} onChange={e => setQ(e.target.value)} placeholder="Find a device by name or room" aria-label="Find a device" />
+      <div className="flex flex-col gap-1" style={{ maxHeight: 220, overflowY: 'auto' }}>
+        {shown.length === 0 && <small style={{ color: 'var(--text-dimmer)' }}>{empty}</small>}
+        {shown.map(x => (
+          <label key={x.entityId} className="flex items-center gap-2 text-sm" style={{ color: 'var(--text)' }}>
+            <input type="checkbox" checked={value.includes(x.entityId)} onChange={e => onChange(e.target.checked ? [...value, x.entityId] : value.filter(v => v !== x.entityId))} />
+            <span>{x.name}{x.area ? <small style={{ color: 'var(--text-dimmer)' }}> · {x.area}</small> : null}</span>
+          </label>
+        ))}
+        {missing.map(v => (
+          <label key={v} className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-muted)' }}>
+            <input type="checkbox" checked onChange={() => onChange(value.filter(x => x !== v))} /> <span>{v} <small>(not in the device list now)</small></span>
+          </label>
+        ))}
+      </div>
     </div>
   )
 }
 
 // ── Settings: add, edit, remove (admin, confirmed) ────────────────────────
+
+/** The kinds of device a house can protect as a whole, in plain words (the id is Home Assistant's own name for it). */
+const KINDS: Array<[string, string]> = [['climate', 'Heating and cooling'], ['cover', 'Blinds and covers'], ['switch', 'Switches'], ['light', 'Lights'], ['fan', 'Fans'], ['media_player', 'Media players']]
 
 const ADVICE = 'Home Assistant long-lived tokens carry everything their user can do. Make a dedicated, non-admin user for HyperProx in Home Assistant (Settings → People → Add person, "Allow person to login", administrator off), sign in as it, then Profile → Security → Long-lived access tokens. The token is kept in the vault and never shown again.'
 
@@ -438,8 +530,8 @@ function InstanceForm({ inst, onSaved, onCancel }: { inst: Instance | null; onSa
   const [f, setF] = useState({
     name: inst?.name ?? '', url: inst?.url ?? '', token: '', clusterId: inst?.clusterId ?? '', insecureTLS: inst?.insecureTLS ?? false,
     normalRole: inst?.policy.normalRole ?? 'operator', notifySecurity: inst?.policy.notifySecurity ?? true,
-    protectedText: (inst?.policy.protected ?? []).join('\n'), domainsText: (inst?.policy.securityDomains ?? []).join(', '),
-    everydayText: (inst?.policy.everyday ?? []).map(e => e.entity_id).join('\n'), fingerprint: inst?.fingerprint ?? '',
+    protectedList: inst?.policy.protected ?? [], domainList: inst?.policy.securityDomains ?? [],
+    everydayList: (inst?.policy.everyday ?? []).map(e => e.entity_id), fingerprint: inst?.fingerprint ?? '',
   })
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -457,8 +549,8 @@ function InstanceForm({ inst, onSaved, onCancel }: { inst: Instance | null; onSa
       name: f.name, url: f.url, clusterId: f.clusterId || null,
       policy: {
         normalRole: f.normalRole, notifySecurity: f.notifySecurity,
-        protected: f.protectedText.split(/[\s,]+/).filter(Boolean), securityDomains: f.domainsText.split(/[\s,]+/).filter(Boolean),
-        everyday: f.everydayText.split(/[\s,]+/).filter(Boolean),
+        protected: f.protectedList, securityDomains: f.domainList,
+        everyday: f.everydayList,
       },
       insecureTLS: f.insecureTLS, fingerprint: f.fingerprint || null,
     }
@@ -527,13 +619,22 @@ function InstanceForm({ inst, onSaved, onCancel }: { inst: Instance | null; onSa
           <select style={INPUT} value={f.normalRole} onChange={e => set('normalRole', e.target.value)}>
             <option value="operator">Operators and above</option><option value="admin">Admins and above</option>
           </select></label>
-        <label><span style={LABEL}>Protected devices (entity ids, one per line)</span>
-          <textarea style={{ ...INPUT, height: 90, padding: 8 }} value={f.protectedText} onChange={e => set('protectedText', e.target.value)} placeholder="switch.water_heater" /></label>
-        <label><span style={LABEL}>Everyday devices (entity ids, one per line): scenes, scripts, buttons, or a switch HyperProx took for a door or lock</span>
-          <textarea style={{ ...INPUT, height: 70, padding: 8 }} value={f.everydayText} onChange={e => set('everydayText', e.target.value)} placeholder="scene.movie_night" />
-          <small style={{ color: 'var(--text-dimmer)' }}>These lose the confirm step. HyperProx records each one as Home Assistant describes it now; if its name or class changes later, it needs the confirm step again. Locks, alarms, sirens, garage, gate and door covers, and anything whose name sounds like a door, gate, lock or alarm can never be made everyday. Each change is recorded.</small></label>
-        <label><span style={LABEL}>Whole kinds to protect too (e.g. climate, cover)</span>
-          <input style={INPUT} value={f.domainsText} onChange={e => set('domainsText', e.target.value)} /></label>
+        <div><span style={LABEL}>Devices to treat as security devices too (admins only, with a confirm step)</span>
+          <DevicePicker inst={inst} want="normal" value={f.protectedList} onChange={v => set('protectedList', v)} empty="Every device that can be protected already is." /></div>
+        <div><span style={LABEL}>Devices that do not need the confirm step (scenes, scripts, buttons, or a switch HyperProx took for a door or lock)</span>
+          <DevicePicker inst={inst} want="security" value={f.everydayList} onChange={v => set('everydayList', v)} empty="No device is waiting behind the confirm step." />
+          <small style={{ color: 'var(--text-dimmer)' }}>These lose the confirm step. HyperProx records each one as Home Assistant describes it now; if its name or class changes later, it needs the confirm step again. Locks, alarms, sirens, garage, gate and door covers, and anything whose name sounds like a door, gate, lock or alarm can never be made everyday. Each change is recorded.</small></div>
+        <div><span style={LABEL}>Treat a whole kind of device as security</span>
+          <div className="flex flex-wrap gap-3">
+            {KINDS.map(([id, word]) => (
+              <label key={id} className="flex items-center gap-1 text-sm" style={{ color: 'var(--text)' }}>
+                <input type="checkbox" checked={f.domainList.includes(id)} onChange={e => set('domainList', e.target.checked ? [...f.domainList, id] : f.domainList.filter((x: string) => x !== id))} />{word}
+              </label>
+            ))}
+            {f.domainList.filter((x: string) => !KINDS.some(([id]) => id === x)).map((x: string) => (
+              <label key={x} className="flex items-center gap-1 text-sm" style={{ color: 'var(--text)' }}><input type="checkbox" checked onChange={() => set('domainList', f.domainList.filter((y: string) => y !== x))} />{x}</label>
+            ))}
+          </div></div>
         <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-soft)' }}>
           <input type="checkbox" checked={f.notifySecurity} onChange={e => set('notifySecurity', e.target.checked)} /> Notify my channels after every security action
         </label>
@@ -589,8 +690,8 @@ export function HomeAssistantPage() {
                   style={{ borderBottom: `2px solid ${tab === t ? colour(inst) : 'transparent'}`, color: tab === t ? 'var(--text-bright)' : 'var(--text-muted)', fontWeight: tab === t ? 600 : 400 }}>{t}</button>
               ))}
             </div>
-            {tab === 'devices' && <DevicesView key={inst.id} inst={inst} />}
-            {tab === 'health' && <HealthView inst={inst} />}
+            {tab === 'devices' && <DevicesView key={inst.id} inst={inst} onHealth={() => setTab('health')} />}
+            {tab === 'health' && <HealthView key={inst.id} inst={inst} canIgnore={admin} onChanged={() => void reload()} />}
             {tab === 'settings' && admin && <InstanceForm key={inst.id} inst={inst} onSaved={() => void reload()} />}
           </>
         )}

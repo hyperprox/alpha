@@ -214,7 +214,7 @@ export class HAControlService {
       this.healthCache.set(m.id, hit)
     }
     return buildHealthDetail(hit.states, hit.config, hit.log, warn,
-      opts.viewer ? { viewer: { hide: s => tierOf(s as HAState, m.policy) === 'security' } } : {})
+      { ...(opts.viewer ? { viewer: { hide: (s: any) => tierOf(s as HAState, m.policy) === 'security' } } : {}), ignored: m.policy.ignored ?? [] })
   }
 
   /**
