@@ -55,7 +55,7 @@ git config user.signingkey <path to release_ed25519.pub>
 git config tag.gpgSign true
 ```
 
-Then `git tag -a vX.Y.Z -m "..."` signs automatically; check it with `git tag -v vX.Y.Z` (needs `gpg.ssh.allowedSignersFile .github/allowed_signers`). The private key stays on the release machine and is never copied or committed. See [verifying-releases.md](verifying-releases.md).
+Tags are made as the GitHub account email so GitHub can match them: `git -c user.name=HyperProx -c user.email=info.hyperprox@gmail.com tag -s -a vX.Y.Z -m "..."` (commits stay `dev@hyperprox.dev`); check it with `git tag -v vX.Y.Z` (needs `gpg.ssh.allowedSignersFile .github/allowed_signers`). The private key stays on the release machine and is never copied or committed. See [verifying-releases.md](verifying-releases.md).
 
 ## Building and testing
 
