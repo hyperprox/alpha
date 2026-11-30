@@ -12,7 +12,8 @@ import { apiJson, errorText, failureText } from '@/lib/api'
 import { inWords } from '../when'
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { GhostButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
+import { CopyButton, GhostButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
+import { ConfirmDialog } from '@/components/vault/ConfirmDialog'
 import { ReconfirmModal } from '@/components/vault/ReconfirmModal'
 import { HudHeader, Page, Panel, Pill, styles as ks, type PillTone, type StatChip } from '@/components/visual/kit'
 import ss from '../settings.module.css'
@@ -33,6 +34,9 @@ function Tag({ s }: { s: string }) {
   return <Pill tone={TONE[s]}>{WORDS[s] ?? s}</Pill>
 }
 
+/** What prints a machine's own SSH host key fingerprints, to compare by hand. */
+const HOST_FP_COMMAND = 'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done'
+
 export default function SetupChecklistPage() {
   const [data, setData] = useState<Data | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -51,6 +55,8 @@ export default function SetupChecklistPage() {
   // Every change here is confirmed first (the shared dialog, lib/confirm-bus.ts). Trusting host keys asks for the master
   // password instead; the request is retried once it is entered.
   const [reconfirm, setReconfirm] = useState<null | (() => void)>(null)
+  // Replacing keys the installer read on the node itself: asked in a dialog, never the browser's own box.
+  const [replaceAsk, setReplaceAsk] = useState<null | { item: Item; message: string }>(null)
   async function send(method: string, url: string, body: unknown, retry: () => void): Promise<any | null> {
     const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) })
     const j = await r.json().catch(() => ({ success: false, error: errorText(null, 'That did not work.', r.status) }))
@@ -125,7 +131,7 @@ export default function SetupChecklistPage() {
       // It would replace keys the installer read on the node itself: only on a second, explicit confirmation, and the
       // server asks for the master password once more (entered in the last minute).
       if (j.code === 'anchor_installer') {
-        if (window.confirm(`${j.error}\n\nReplace them?`)) return saveAnchor(item, true)
+        setReplaceAsk({ item, message: String(j.error ?? 'These keys were read on the node itself.') })
         return
       }
       if (!j.success) throw new Error(j.error)
@@ -224,6 +230,10 @@ export default function SetupChecklistPage() {
         </div>
       )}
 
+      {replaceAsk && (
+        <ConfirmDialog title="Replace the installer's keys?" confirmLabel="Replace them" message={`${replaceAsk.message} Replace them?`}
+          onConfirm={() => { const a = replaceAsk; setReplaceAsk(null); void saveAnchor(a.item, true) }} onCancel={() => setReplaceAsk(null)} />
+      )}
       {reconfirm && <ReconfirmModal onClose={() => setReconfirm(null)} onDone={() => { const f = reconfirm; setReconfirm(null); f() }} />}
 
       {data && items.length === 0 && (
@@ -252,16 +262,22 @@ export default function SetupChecklistPage() {
                   {item.rows.length > 0 && (
                     <ul className={ss.lines}>
                       {item.rows.map(r => <li key={r.node}><Tag s={r.state} /><span className="font-mono">{r.node}</span><span style={{ color: 'var(--text-muted)' }}>{r.reason}</span>
-                        {item.id === 'host-keys' && r.state === 'not-done' && r.fingerprint && (noEvidence.has(r.node) || r.node.includes(':')) && <GhostButton disabled={!!busy} title="HyperProx found no evidence for this key. Compare it with the fingerprint the machine prints (for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done), then confirm." onClick={() => confirmKey(r)}>Compare by hand and confirm</GhostButton>}
+                        {item.id === 'host-keys' && r.state === 'not-done' && r.fingerprint && (noEvidence.has(r.node) || r.node.includes(':')) && <GhostButton disabled={!!busy} title="HyperProx found no evidence for this key. Compare it with the fingerprint the machine prints (the command is shown below), then confirm." onClick={() => confirmKey(r)}>Compare by hand and confirm</GhostButton>}
                         {item.id === 'igpu-access' && r.state === 'done' && <GhostButton disabled={!!busy} onClick={() => igpu(r.node, 'undo')}>Undo</GhostButton>}
                         {item.id === 'igpu-access' && r.state === 'not-done' && data.logins[r.node] && <GhostButton disabled={!!busy} onClick={() => igpu(r.node, 'apply')}>Open on this node</GhostButton>}
                       </li>)}
                     </ul>
                   )}
+                  {item.id === 'host-keys' && item.rows.some(r => r.state === 'not-done' && r.fingerprint && (noEvidence.has(r.node) || r.node.includes(':'))) && (
+                    <div className="text-sm flex flex-col gap-2">
+                      <div style={{ color: 'var(--text-muted)' }}>To compare by hand, run this on the machine itself and check the fingerprint it prints matches the one above:</div>
+                      <div className="flex items-start gap-2"><pre className={ss.pre} style={{ margin: 0, flex: 1 }}>{HOST_FP_COMMAND}</pre><CopyButton text={HOST_FP_COMMAND} /></div>
+                    </div>
+                  )}
                   {item.id === 'host-keys' && item.command && (
                     <div className="text-sm flex flex-col gap-2">
                       <div style={{ color: 'var(--text-muted)' }}>Not installed from a node? Run this once on any node&apos;s own console (its screen, IPMI or iKVM, or an SSH session whose key you already checked; not HyperProx&apos;s Terminal on a key that is not verified yet), and paste what it prints (public keys only):</div>
-                      <pre className={ss.pre}>{item.command}</pre>
+                      <div className="flex items-start gap-2"><pre className={ss.pre} style={{ margin: 0, flex: 1 }}>{item.command}</pre><CopyButton text={item.command} /></div>
                       <textarea aria-label="Command output" style={{ ...INPUT, height: 70, paddingTop: 8, fontFamily: 'var(--font-mono, monospace)' }} value={anchorOut} onChange={e => setAnchorOut(e.target.value)} placeholder="Paste the output here" />
                       <div><PrimaryButton disabled={!anchorOut.trim() || !!busy} onClick={() => saveAnchor(item)}>{busy === 'anchor' ? 'Verifying…' : 'Use it and verify'}</PrimaryButton></div>
                     </div>

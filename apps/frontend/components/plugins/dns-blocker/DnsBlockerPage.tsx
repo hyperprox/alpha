@@ -12,6 +12,7 @@
 //  upstream and the guest DNS setting (admin). A confirm says exactly what changes.
 // =============================================================================
 
+import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { apiJson, atLeast } from '@/lib/api'
@@ -112,7 +113,7 @@ function BlockerView({ kind, inst, onChanged }: { kind: DnsKind; inst: Instance;
             } />
           {note && <p className="text-sm" role="status" style={{ color: note.ok ? 'var(--good)' : 'var(--warn-2)' }}>{note.text}</p>}
           {inst.autoConnected && <AutoConnectedNote evidence={inst.autoConnected.evidence} />}
-          {r.newerVersion && <Notice kind="info">A newer release ({r.newerVersion}) is out. HyperProx pins what it installs, so it does not update by itself: see the Updates page.</Notice>}
+          {r.newerVersion && <Notice kind="info">A newer release ({r.newerVersion}) is out. HyperProx pins what it installs, so it does not update by itself: see the <Link href="/updates" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>Updates page</Link>.</Notice>}
           {r.missing.length > 0 && <Notice kind="warn">Part of {name} did not answer ({r.missing.join(', ')}). The rest of the page is real.</Notice>}
 
           <Panel title="Needs a look" sub={`${r.problems.filter(p => p.severity !== 'info').length} to fix`} label="Problems and their fixes">
@@ -273,17 +274,17 @@ function InstanceForm({ kind, inst, onSaved, onCancel }: { kind: DnsKind; inst: 
     set('password', '')
     onSaved()
   }
-  const remove = async () => {
-    if (!inst || !window.confirm(`Remove ${inst.name} from HyperProx? Its saved login is deleted from the vault. ${name} itself is not touched.`)) return
-    const r = await apiJson(`${API}/instances/${inst.id}`, 'DELETE', undefined, IN_PAGE)
-    if (r.code === 'guest_dns') {
-      if (window.confirm(`${r.error ?? ''}\n\nRemove it anyway?`)) {
-        const f = await apiJson(`${API}/instances/${inst.id}?force=1`, 'DELETE')
-        if (!f.ok) { setErr(f.error ?? 'Could not remove it.'); return }
-        onSaved()
-      }
-      return
-    }
+  // Removing asks in this page's own dialog (not the browser's): first the plain question, then, when the server says a
+  // guest still uses this blocker for DNS, its warning with a second "remove it anyway".
+  const [ask, setAsk] = useState<{ text: string; force: boolean } | null>(null)
+  const [removing, setRemoving] = useState(false)
+  const remove = async (force: boolean) => {
+    if (!inst) return
+    setRemoving(true)
+    const r = force ? await apiJson(`${API}/instances/${inst.id}?force=1`, 'DELETE', undefined, IN_PAGE) : await apiJson(`${API}/instances/${inst.id}`, 'DELETE', undefined, IN_PAGE)
+    setRemoving(false)
+    if (!force && r.code === 'guest_dns') { setAsk({ text: `${r.error ?? ''} Remove it anyway?`, force: true }); return }
+    setAsk(null)
     if (!r.ok) { setErr(r.error ?? 'Could not remove it.'); return }
     onSaved()
   }
@@ -309,8 +310,17 @@ function InstanceForm({ kind, inst, onSaved, onCancel }: { kind: DnsKind; inst: 
       <label className="flex items-start gap-2 text-sm" style={{ color: 'var(--text)' }}><input type="checkbox" checked={f.insecure} onChange={e => set('insecure', e.target.checked)} />
         <span>Accept a self-signed certificate<span className="block text-[12px]" style={{ color: 'var(--text-dim)' }}>Only for an https:// address on your own network.</span></span></label>
       {err && <Notice kind="error">{err}</Notice>}
+      {ask && (
+        <Modal title={`Remove ${inst?.name ?? name}?`} onClose={() => setAsk(null)} footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <GhostButton type="button" onClick={() => setAsk(null)}>Cancel</GhostButton>
+            <PrimaryButton type="button" disabled={removing} onClick={() => void remove(ask.force)}>{removing ? 'Removing…' : ask.force ? 'Remove it anyway' : 'Remove'}</PrimaryButton>
+          </div>}>
+          <p className="text-sm" style={{ color: 'var(--text-soft)' }}>{ask.text}</p>
+        </Modal>
+      )}
       <div className="flex flex-wrap justify-end gap-2">
-        {inst && <GhostButton type="button" onClick={() => void remove()} style={{ color: 'var(--crit-soft)' }}>Remove</GhostButton>}
+        {inst && <GhostButton type="button" onClick={() => setAsk({ text: `Remove ${inst.name} from HyperProx? Its saved login is deleted from the vault. ${name} itself is not touched.`, force: false })} style={{ color: 'var(--crit-soft)' }}>Remove</GhostButton>}
         {onCancel && <GhostButton type="button" onClick={onCancel}>Cancel</GhostButton>}
         <PrimaryButton type="button" disabled={busy || missing} onClick={() => void save()}>{busy ? 'Checking…' : inst ? 'Save' : 'Check and add'}</PrimaryButton>
       </div>
@@ -346,7 +356,7 @@ export function DnsBlockerPage({ kind }: { kind: DnsKind }) {
         {admin && <AutoConnectPanel plugins={[kind]} onChanged={() => void reload()} />}
         {adding && <InstanceForm kind={kind} inst={null} onCancel={() => setAdding(false)} onSaved={() => { setAdding(false); void reload() }} />}
         {list && list.length === 0 && !adding && (
-          <Notice kind="info">No {name} found yet. HyperProx connects one by itself as soon as it finds it{admin ? ': install one from the Catalogue, or add one by hand if it is somewhere the scan cannot reach' : ''}.</Notice>
+          <Notice kind="info">No {name} found yet. HyperProx connects one by itself as soon as it finds it{admin ? <>: install one from the <Link href="/catalogue" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>Catalogue</Link>, or add one by hand if it is somewhere the scan cannot reach</> : ''}.</Notice>
         )}
         {list && s && (
           <>

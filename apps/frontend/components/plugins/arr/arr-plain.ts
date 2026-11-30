@@ -72,13 +72,28 @@ export const KIND_WORD: Record<ItemKind, string> = { show: 'Show', film: 'Film',
  * The count on the "Needs you" tab and in the header: everything the server counted (stuck downloads, failed requests,
  * faults in Seerr's links) plus finished downloads this page found that cannot be filed (read by the page on its own).
  */
-export function needsCount(p: PlainData | null | undefined, unfiled = 0): number {
-  return (p?.summary.stuck ?? 0) + unfiled
+export function needsCount(p: PlainData | null | undefined, unfiled = 0, other = 0): number {
+  return (p?.summary.stuck ?? 0) + unfiled + other
+}
+
+/**
+ * Faults that live outside the queue: the VPN, an app that is not answering, indexers that fail. The Advanced tab shows
+ * them in full; "Needs you" lists them too so the badge and "All good" never contradict it.
+ */
+export interface OtherNeed { key: string; title: string; what: string }
+export function otherNeeds(v: { services: Array<{ name: string; up: boolean }>; indexers: Array<{ name: string; state: string }> } | null | undefined, vpnProblems: number): OtherNeed[] {
+  const out: OtherNeed[] = []
+  for (const sv of v?.services ?? []) if (!sv.up) out.push({ key: `svc:${sv.name}`, title: `${sv.name} is not answering`, what: 'Its queue and health are missing until it answers again. Check that it is running; Advanced shows the detail.' })
+  const failing = (v?.indexers ?? []).filter(i => i.state === 'failing')
+  if (failing.length) out.push({ key: 'indexers', title: `${failing.length} ${failing.length === 1 ? 'indexer is' : 'indexers are'} failing`, what: `${failing.map(i => i.name).join(', ')}. Searches that depend on ${failing.length === 1 ? 'it' : 'them'} find nothing. Advanced shows the detail.` })
+  if (vpnProblems > 0) out.push({ key: 'vpn', title: `The VPN has ${vpnProblems === 1 ? 'a problem' : `${vpnProblems} problems`}`, what: 'Downloads may be paused or unprotected until it is fixed.' })
+  return out
 }
 
 /** The summary line, with unfiled finished downloads added to the stuck count the same way the tab does. */
-export function summaryLine(p: PlainData | null | undefined, unfiled = 0): string {
+export function summaryLine(p: PlainData | null | undefined, unfiled = 0, other = 0): string {
   if (!p) return 'Reading the queue…'
+  unfiled += other
   if (!unfiled) return p.summary.text
   const t = p.summary.text
   const n = p.summary.stuck + unfiled

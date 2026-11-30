@@ -134,13 +134,13 @@ function stepLabel(index, total) {
 
 /**
  * The Done page's line for a service the scan found and the person kept on. Found is not connected: NPM and PBS
- * need a login HyperProx does not have yet (the wizard never asks for one), so they say where they were found and
- * where to add the login, with a link there. Ollama needs no login, so it is connected.
+ * need a login HyperProx does not have yet (the wizard does not ask for one), so they say where they were found and
+ * where to add the login, with a link straight to that place (the Proxy tab of Settings, the plug-in's own page). Ollama needs no login, so it is connected.
  */
 function serviceDoneRow(a) {
   const LOGIN_PLACE = {
-    npm: { where: 'Settings → Proxy', href: '/proxy' },
-    pbs: { where: 'Plug-ins → Proxmox Backup Server', href: '/plugins' },
+    npm: { where: 'Settings → Proxy', href: '/settings?tab=proxy' },
+    pbs: { where: 'Plug-ins → Proxmox Backup Server', href: '/plugins/pbs' },
   }
   if (!a.enabled) return { label: a.name, status: 'skipped', reason: 'found, and left off as you chose' }
   const at = `${a.host}:${a.port}`

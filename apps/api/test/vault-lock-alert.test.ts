@@ -77,7 +77,7 @@ test('Gotify: click URL in extras, app token in X-Gotify-Key; generic webhook: c
 test('without HYPERPROX_PUBLIC_URL the message says how to unlock, with no link', () => {
   const r = buildAlert({ url: 'https://ntfy.example.com/t', kind: 'ntfy' }, 'idle', now)
   assert.equal(r.headers.Click, undefined)
-  assert.match(r.body, /set HYPERPROX_PUBLIC_URL/)
+  assert.match(r.body, /save the address you open HyperProx at/)
 })
 
 test('sending: logs name the kind and status only, never the address or token', async () => {

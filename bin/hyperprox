@@ -9,6 +9,8 @@
 #                      let an admin token save plug-in settings without the master password (root only)
 #                      API tokens for automation; writes the database directly, works while locked.
 #                      create prints the token once on stdout (messages go to stderr)
+#   hyperprox setup-link
+#                      print the first-time setup link again (only until the owner account exists)
 #   hyperprox pve-exporter [status | --fresh]
 #                      give the PVE exporter its own read-only Proxmox token (PVEAuditor) and restart it;
 #                      needs HyperProx unlocked, since it is made with the admin token held in memory
@@ -166,6 +168,18 @@ cmd_token() {
 
 # The PVE exporter's read-only token. The API makes it (only it holds the admin token, and only while
 # unlocked); apps/api/dist/cli/pve-exporter.js calls it with a one-off API token it revokes afterwards.
+cmd_setup_link() {
+  local secret base
+  secret="$(envval SETUP_SECRET)"
+  if [[ -z "$secret" ]]; then
+    echo "There is no setup key: the owner account already exists. Sign in at /login." >&2
+    exit 1
+  fi
+  base="$(envval HYPERPROX_PUBLIC_URL)"
+  [[ -n "$base" ]] || base="https://$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "${base%/}/login#k=${secret}"
+}
+
 cmd_pve_exporter() {
   local js="${HYPERPROX_DIR}/apps/api/dist/cli/pve-exporter.js" db
   if [[ ! -r "$ENV_FILE" ]]; then
@@ -186,6 +200,7 @@ case "${1:-}" in
   status) cmd_status ;;
   lock)   cmd_lock ;;
   token)  shift; cmd_token "$@" ;;
+  setup-link) cmd_setup_link ;;
   pve-exporter) shift; cmd_pve_exporter "$@" ;;
   -h|--help|help) echo "$USAGE" ;;
   "")     echo "$USAGE" >&2; exit 2 ;;

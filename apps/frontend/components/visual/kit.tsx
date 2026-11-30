@@ -174,15 +174,19 @@ export function SemiGauge({ value, max, label, unit, color = 'var(--hx-accent)' 
 export interface StatChip { label: string; value: ReactNode; tone?: Tone }
 
 /** The header every plug-in page opens with: brackets, a scan line, a ring or an icon, the title and its chips. */
-export function HudHeader({ eyebrow, title, icon, ring, core, chips, actions, label, level = 1, children }: {
+export function HudHeader({ eyebrow, title, icon, ring, core, chips, actions, label, level = 1, intro, children }: {
   eyebrow?: ReactNode; title: ReactNode; icon?: string; ring?: { value: number; text: ReactNode; label: string }
   /** Concentric rings instead of one: the dashboard's cluster core. */
   core?: CoreProps
   chips?: StatChip[]; actions?: ReactNode; label?: string; children?: ReactNode
+  /** A short explanation of the page: shown in full on a wide screen, folded under "What is this?" on a phone. */
+  intro?: ReactNode
   /** The heading level: 1 when the HUD heads the page, 2 under a page that already has its own title. */
   level?: 1 | 2
 }) {
   const H = level === 1 ? 'h1' : 'h2'
+  const [introOpen, setIntroOpen] = useState(false)
+  const introId = useId()
   return (
     <section className={s.hud} aria-label={label ?? 'Overview'}>
       <div className={s.scan} aria-hidden />
@@ -200,6 +204,12 @@ export function HudHeader({ eyebrow, title, icon, ring, core, chips, actions, la
               </div>
             ))}
           </dl>
+        )}
+        {intro && (
+          <div className={s.hudIntro}>
+            <button type="button" className={s.hudIntroToggle} aria-expanded={introOpen} aria-controls={introId} onClick={() => setIntroOpen(o => !o)}>{introOpen ? 'Hide' : 'What is this?'}</button>
+            <div id={introId} className={s.hudIntroBody} data-open={introOpen ? 'true' : 'false'}>{intro}</div>
+          </div>
         )}
         {children}
         {actions && <div className={s.hudActions}>{actions}</div>}

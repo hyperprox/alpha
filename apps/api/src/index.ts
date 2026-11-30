@@ -72,6 +72,7 @@ import { ssoPublicRoutes, ssoAdminRoutes } from './routes/sso'
 import { autoConnectRoutes } from './routes/auto-connect'
 import { removedGuestsRoutes } from './routes/removed-guests'
 import { acceptedWarningsRoutes } from './routes/accepted-warnings'
+import { auditRoutes } from './routes/audit'
 import { catalogueRoutes } from './routes/catalogue'
 import { siteRoutes } from './routes/sites'
 // Site metrics (lib/site-metrics): routes under /api/site-metrics and the five-minute collector.
@@ -86,6 +87,8 @@ import { certsRoutes }            from './routes/certs'
 import { haRoutes }               from './routes/ha'
 import { placementRoutes }        from './routes/placement'
 import { notifyRoutes }           from './routes/notify'
+import { vaultSettingsRoutes }   from './routes/vault-settings'
+import { loadIdleLock }          from './lib/vault/idle-setting'
 import { remoteRoutes }           from './routes/remote'
 import { vpnRoutes }              from './routes/vpn'
 import { monitoringRoutes }       from './routes/monitoring'
@@ -103,6 +106,7 @@ import { installLockAlerts }    from './lib/vault/lock-alert'
 import { setApiTokenStore, PrismaApiTokenStore } from './lib/api-tokens'
 import { setNotifyService } from './lib/notify'
 import { productionNotifyService } from './lib/notify/service'
+import { loadSavedPublicUrl } from './lib/notify/public-url'
 import { migrationSettled } from './lib/credentials'
 import { loadPolicy as loadUpdatesPolicy } from './lib/updates/policy'
 import { loadCertsPolicy } from './lib/certs/policy'
@@ -182,6 +186,8 @@ async function main() {
     certsUrl: () => loadCertsPolicy().policy.alerts.webhookUrl ?? undefined,
   }, m => server.log.info(m), () => migrationSettled())
   setNotifyService(notify)
+  void loadIdleLock().catch(e => server.log.warn({ err: e }, 'could not read the saved idle-lock length'))
+  void loadSavedPublicUrl().catch(e => server.log.warn({ err: e }, 'could not read the saved HyperProx address for notifications'))
   server.addHook('onClose', async () => notify.stop())
 
   // -- Background services (lib/services/bootstrap.ts) --------------------------
@@ -255,6 +261,7 @@ async function main() {
   await server.register(autoConnectRoutes,     { prefix: '/api/auto-connect' })
   await server.register(removedGuestsRoutes,   { prefix: '/api/removed-guests' })
   await server.register(acceptedWarningsRoutes, { prefix: '/api/accepted-warnings' })
+  await server.register(auditRoutes,           { prefix: '/api/audit' })
   // Local plug-ins in the git-ignored apps/api/src/local-plugins (none: nothing is registered but an empty list).
   await registerLocalPlugins(server, loadLocalPlugins(undefined, PLUGINS.map(p => p.manifest.id)))
   await server.register(catalogueRoutes,      { prefix: '/api/catalogue' })
@@ -267,6 +274,7 @@ async function main() {
   await server.register(haRoutes,             { prefix: '/api/ha' })
   await server.register(placementRoutes,      { prefix: '/api/placement' })
   await server.register(notifyRoutes,         { prefix: '/api/settings/notifications' })
+  await server.register(vaultSettingsRoutes,  { prefix: '/api/settings/vault' })
   await server.register(remoteRoutes,         { prefix: '/api/remote' })
   await server.register(vpnRoutes,            { prefix: '/api/vpn' })
   await server.register(wsRoutes,             { prefix: '/ws' })

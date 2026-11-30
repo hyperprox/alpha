@@ -148,6 +148,8 @@ export function tokenForbidden(method: string, path: string): boolean {
   const p = normalisePath(path)
   if (p === '/api/auth' || p.startsWith('/api/auth/')) return !(p === '/api/auth/status' && (m === 'GET' || m === 'HEAD'))
   if (p === '/api/secrets' || p.startsWith('/api/secrets/')) return true
+  // The audit trail is a signed-in admin to read, never a token.
+  if (p === '/api/audit') return true
   // Single sign-on settings, tests and the plug-ins' "use this as the sign-in" are about who can sign in: a person's act.
   if (p === '/api/sso' || p.startsWith('/api/sso/')) return true
   if (p === '/api/terminal' || p.startsWith('/api/terminal/')) return true
