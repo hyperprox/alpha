@@ -16,11 +16,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { UpdatesAllPlan, UpdatesCard, UpdatesCardProgram, UpdatesJob } from '@hyperprox/types'
 import { apiJson } from '@/lib/api'
 import { IN_PAGE } from '@/lib/confirm-bus'
-import { cardQuery, checkedWords, needsWords, programState, startAllBody, startRefusal, stateWords, viewOfAllJob, waitingCount } from '@/lib/app-update'
+import { PLAN_TIMEOUT_MS, TIMED_OUT, withTimeout, cardQuery, checkedWords, needsWords, programState, startAllBody, startRefusal, stateWords, viewOfAllJob, waitingCount } from '@/lib/app-update'
 import { Badge, Btn, ConfirmDialog, Notice } from '@/components/updates/ui'
 import { StepList } from '@/components/updates/JobPanel'
 import { AppUpdateButton } from '@/components/updates/AppUpdateDialog'
 import { ChangelogList } from '@/components/updates/ChangelogList'
+import { PlanLoading } from '@/components/updates/PlanLoading'
 import { updateLabel } from '@/lib/app-update'
 import { Page, Panel } from '@/components/visual/kit'
 
@@ -53,10 +54,16 @@ function Program({ p, onChanged }: { p: UpdatesCardProgram; onChanged: () => voi
           Installed {p.installed ?? '?'} · Latest {p.latest ?? 'not known'}
         </span>
       </div>
-      {st === 'update' && p.ref && (
+      {st === 'update' && !p.excluded && p.ref && (
         <AppUpdateButton app={{ vmid: p.ref.vmid, provider: p.ref.provider, appKey: p.ref.key }} label={updateLabel(p.name, p.latest)} kind="primary" onChanged={onChanged} />
       )}
-      {st === 'blocked' && <Notice tone="warn">{p.blocked}</Notice>}
+      {p.excluded && p.ref && (
+        <div className="space-y-2">
+          <Btn kind="primary" disabled aria-label={`${updateLabel(p.name, p.latest)} (excluded by your update policy)`}>{updateLabel(p.name, p.latest)}</Btn>
+          <Notice tone="warn">Excluded by your update policy. <a className="underline" href={`/updates?policy=${p.ref.vmid}`}>Include in Policy</a> to update it from here.</Notice>
+        </div>
+      )}
+      {st === 'blocked' && !p.excluded && <Notice tone="warn">{p.blocked}</Notice>}
       {p.kind === 'show' && (
         <div className="space-y-1 text-sm" style={{ color: 'var(--text-soft)' }}>
           <p><b>Not updated from HyperProx.</b> {p.why}</p>
@@ -127,15 +134,14 @@ export function UpdateAllDialog({ plugin, onClose, onChanged }: { plugin: string
   const [rollbackAsk, setRollbackAsk] = useState<string | null>(null)
   const jobId = useRef<string | null>(null)
 
-  useEffect(() => {
-    let live = true
-    void apiJson<{ all?: UpdatesAllPlan }>(cardQuery(plugin, { plan: true, refresh: true })).then(r => {
-      if (!live) return
-      if (!r.ok || !r.body?.all) { setError(startRefusal(r)); setStage('failed'); return }
-      setPlan(r.body.all); setStage('review')
-    })
-    return () => { live = false }
+  const readPlan = useCallback(async () => {
+    setStage('loading'); setError(null)
+    const r = await withTimeout(apiJson<{ all?: UpdatesAllPlan }>(cardQuery(plugin, { plan: true, refresh: true })), PLAN_TIMEOUT_MS)
+    if (!r) { setError(TIMED_OUT); setStage('failed'); return }
+    if (!r.ok || !r.body?.all) { setError(startRefusal(r)); setStage('failed'); return }
+    setPlan(r.body.all); setStage('review')
   }, [plugin])
+  useEffect(() => { void readPlan() }, [readPlan])
 
   const loadJob = useCallback(async () => {
     if (!jobId.current) return
@@ -200,7 +206,7 @@ export function UpdateAllDialog({ plugin, onClose, onChanged }: { plugin: string
 
   return (
     <ConfirmDialog title="Update all in this plug-in" onClose={onClose}>
-      {stage === 'loading' && <p className="text-sm" style={{ color: 'var(--text-muted)' }} role="status">Reading the guests and planning the updates…</p>}
+      {stage === 'loading' && <PlanLoading />}
       {error && <Notice tone="crit">{error}</Notice>}
       {plan && stage === 'review' && (
         <div className="space-y-3 text-sm" style={{ color: 'var(--text-soft)' }}>
@@ -233,6 +239,7 @@ export function UpdateAllDialog({ plugin, onClose, onChanged }: { plugin: string
       )}
       <div className="flex flex-wrap gap-2">
         {stage === 'review' && plan && <Btn kind="primary" disabled={busy || !plan.canStart} onClick={() => void start()}>Update all ({plan.programs.length})</Btn>}
+        {stage === 'failed' && !job && <Btn kind="primary" onClick={() => void readPlan()}>Try again</Btn>}
         <Btn onClick={onClose}>{stage === 'running' ? 'Close (it keeps running)' : stage === 'review' || stage === 'loading' ? 'Cancel' : 'Close'}</Btn>
       </div>
     </ConfirmDialog>

@@ -35,7 +35,7 @@ import { buildPlan } from '../lib/updates/planner'
 import { UpdatesRunner, PolicyRequiredError, JobStateError, type RunnerTiming } from '../lib/updates/runner'
 import { type NotifyEventInput } from '../lib/notify'
 import { ActiveJobError, PrismaStore, jobView, type UpdatesStore } from '../lib/updates/store'
-import { APPROVAL_ID, type AppEnv } from '../lib/updates/apps'
+import { APPROVAL_ID, readGuestApps, type AppEnv } from '../lib/updates/apps'
 import { UpdatesServices, type ClusterUpdates } from '../lib/updates/service'
 import { UpdatesChecker, type CheckStateStore } from '../lib/updates/check'
 import { currentClusterId } from '../lib/clusters/context'
@@ -45,9 +45,10 @@ import { planHash, PLAN_HASH } from '../lib/updates/plan-hash'
 import { AUTO_INSTALL_TIME, withAutoInstall, type AutoInstallStore } from '../lib/updates/auto-install'
 import { buildSelectedPlan, parseTargetId, targetId, MAX_SELECTION, type GuardContext } from '../lib/updates/targets'
 import { buildAppPlanView, listAppEntries, pickEntry } from '../lib/updates/app-update'
-import { buildAllPlanView, buildCard, providerIdsOf, runnable } from '../lib/updates/plugin-card'
+import { ReadTimeoutError, withFreshApps } from '../lib/updates/fresh-apps'
+import { buildAllPlanView, buildCard, providerIdsOf, runnable, type CardEntry } from '../lib/updates/plugin-card'
 import { PLUGINS } from '../plugins'
-import { appUpdateProviders, runPluginUpdateInfo, type ShownUpdate } from '../lib/plugin-host'
+import { runPluginUpdateInfo, type ShownUpdate } from '../lib/plugin-host'
 import { jobLog } from '../lib/log-once'
 import { UpdatesRuntime, updatesRuntime } from '../lib/updates/runtime'
 import { addSubscriber, broadcast, closeAllSubscribers, removeSubscriber, subscriberCount } from '../lib/updates/broadcast'
@@ -353,7 +354,9 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
       try {
         const s = svc()
         if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
-        const inv = await s.inventory(q.refresh === '1' || q.refresh === 'true')
+        // Only this guest's apps are read again, not every guest (see lib/updates/fresh-apps.ts).
+        let inv = await s.inventory(false)
+        if ((q.refresh === '1' || q.refresh === 'true') && rt.apps) inv = await withFreshApps(inv, rt.apps, s.exec, s.loadPolicy().policy, [Number(q.vmid)])
         const { entry, why } = pickEntry(listAppEntries(inv, { vmid: Number(q.vmid), provider: q.provider, key: q.key }))
         if (!entry) return sendRefusal(reply, 404, 'not_found', why ?? 'No such app')
         // Only config changes this app really offers.
@@ -367,7 +370,7 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
           policyNote: load.loaded ? undefined : `${load.error ?? 'No policy file'} — runs are refused until the policy file loads.`,
         })
         return { ...buildAppPlanView(entry, { ...plan, planHash: planHash(plan) }, approve, select), cluster: { ...s.ref } }
-      } catch (e) { return sendError(reply, e) }
+      } catch (e) { return e instanceof ReadTimeoutError ? sendRefusal(reply, 504, 'read_timeout', e.message) : sendError(reply, e) }
     })
 
 
@@ -376,27 +379,43 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     // this plug-in". Read-only; starting is POST /jobs with the plan's selection, approvals and hash.
     fastify.get<{ Querystring: { plugin?: string; plan?: string; refresh?: string } }>('/plugin-apps', async (req, reply) => {
       const q = req.query
+      const regs = rt.apps?.providers ?? []
       const plugin = PLUGINS.find(p => p.manifest.id === q.plugin)
-      if (!plugin) return sendRefusal(reply, 404, 'not_found', 'No such plug-in')
+      const ids = providerIdsOf(regs, q.plugin ?? '')
+      if (!plugin && !ids.length) return sendRefusal(reply, 404, 'not_found', 'No such plug-in')
       try {
         const s = svc()
         if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
-        const ids = providerIdsOf(appUpdateProviders(PLUGINS), plugin.manifest.id)
         let shown: ShownUpdate[] = []
-        if (plugin.updateInfo) shown = await runPluginUpdateInfo(plugin).catch(() => [])
+        if (plugin?.updateInfo) shown = await runPluginUpdateInfo(plugin).catch(() => [])
         if (!ids.length && !shown.length) return { cluster: { ...s.ref }, card: null }
-        const inv = await s.inventory(q.refresh === '1' || q.refresh === 'true')
-        const entries = ids.flatMap(id => listAppEntries(inv, { provider: id }))
-        const card = buildCard(plugin.manifest.id, entries, shown, inv.refreshedAt)
+        // The kept inventory, with only this plug-in's guests read again (a full read of every guest takes minutes).
+        let inv = await s.inventory(false)
+        if ((q.refresh === '1' || q.refresh === 'true') && rt.apps) {
+          const mine = listAppEntries(inv, {}).filter(e => ids.includes(e.app.provider)).map(e => e.vmid)
+          inv = await withFreshApps(inv, rt.apps, s.exec, s.loadPolicy().policy, [...new Set(mine)])
+        }
+        const { load, selfVmid, guards } = treeFor(s, inv, await guardsFor(s))
+        const entries: CardEntry[] = ids.flatMap(id => listAppEntries(inv, { provider: id }))
+        // A guest the policy excludes is not planned, but its programs are still read (read-only) so the card can show
+        // the version and the changelog, and say why there is no button.
+        if (rt.apps && ids.length) {
+          const env: AppEnv = { ...rt.apps, providers: regs.filter(r => r.pluginId === q.plugin) }
+          for (const g of inv.guests) {
+            if (g.unmanagedReason !== 'excluded' || !g.running) continue
+            const r = await readGuestApps(env, s.exec, load.policy, { vmid: g.vmid, type: g.type, node: g.node, name: g.name }, g.snapshotCapable).catch(() => null)
+            if (r?.apps.length) entries.push(...listAppEntries({ guests: [{ ...g, apps: r.apps }] }).map(e => ({ ...e, excluded: true })))
+          }
+        }
+        const card = buildCard(q.plugin!, entries, shown, inv.refreshedAt)
         if (q.plan !== '1') return { cluster: { ...s.ref }, card }
         const run = runnable(entries)
         const select = run.map(e => e.targetId)
         const approve = run.flatMap(e => (e.app.approvalId ? [e.app.approvalId] : []))
-        const { load, selfVmid, guards } = treeFor(s, inv, await guardsFor(s))
         const plan = !select.length ? ({ steps: [], refused: [], warnings: [] } as any) : buildSelectedPlan(inv, load.policy, { ...guards, selection: select, approvals: approve, selfVmid,
           policyNote: load.loaded ? undefined : `${load.error ?? 'No policy file'} — runs are refused until the policy file loads.` })
-        return { cluster: { ...s.ref }, card, all: buildAllPlanView(plugin.manifest.id, entries, { ...plan, planHash: planHash(plan) }, select, approve) }
-      } catch (e) { return sendError(reply, e) }
+        return { cluster: { ...s.ref }, card, all: buildAllPlanView(q.plugin!, entries, { ...plan, planHash: planHash(plan) }, select, approve) }
+      } catch (e) { return e instanceof ReadTimeoutError ? sendRefusal(reply, 504, 'read_timeout', e.message) : sendError(reply, e) }
     })
 
     fastify.post<{ Body: { mode?: string; scope?: string; approve?: unknown; select?: unknown; autoReboot?: unknown; planHash?: unknown } }>('/jobs', async (req, reply) => {
