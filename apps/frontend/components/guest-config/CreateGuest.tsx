@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { apiJson, failureText } from '@/lib/api'
+import { rootLoginProblem } from '@/lib/lxc-form'
 import { applyProposal, withoutProposal, defaultNode, hostArch, nestingByDefault, pickRootStorage, storagesFor, templateOptions, templatesForArch, type FormNode } from '@/lib/lxc-form'
 import { ConfirmOverride, confirmNeeded, type NamingSettingsView, type Proposal } from '@/components/catalogue/NamingProposal'
 
@@ -19,7 +20,7 @@ export function CreateGuestModal({ type, nodes, viewedNode, onClose }: { type: '
   const [createForm, setCreateForm] = useState({
     node: '', hostname: '', vmid: '', ostemplate: '', storage: '',
     cores: '1', memory: '512', swap: '512', rootfs_size: '8',
-    net0: 'name=eth0,bridge=vmbr0,ip=dhcp', password: '', start: true, unprivileged: true, nesting: false,
+    net0: 'name=eth0,bridge=vmbr0,ip=dhcp', password: '', ssh_public_keys: '', start: true, unprivileged: true, nesting: false,
     // VM specific
     name: '', disk_size: '32', iso: '', ostype: 'l26',
   })
@@ -46,7 +47,7 @@ export function CreateGuestModal({ type, nodes, viewedNode, onClose }: { type: '
     void apiJson<{ data: { settings: NamingSettingsView | null } }>('/api/catalogue/wizard/naming').then(r => { if (r.ok) setSavedNaming(r.body?.data?.settings ?? null) })
   }, [])
   useEffect(() => {
-    if (createType !== 'lxc' || !createForm.node) return
+    if (!createForm.node) return
     let gone = false
     // The last node's proposal leaves the form now, not when (or if) this node's arrives.
     setCreateForm(f => withoutProposal(f, lastProposal.current, touched))
@@ -115,6 +116,9 @@ export function CreateGuestModal({ type, nodes, viewedNode, onClose }: { type: '
   }
 
   const submitCreate = async () => {
+    // A container nobody can sign in to is not a finished one: it needs a password or a key (the API checks the key's shape too).
+    const loginProblem = createType === 'lxc' ? rootLoginProblem(createForm.password, createForm.ssh_public_keys) : null
+    if (loginProblem) { setCreateError(loginProblem); return }
     setCreating(true)
     setCreateError('')
     setCreateSuccess('')
@@ -131,6 +135,7 @@ export function CreateGuestModal({ type, nodes, viewedNode, onClose }: { type: '
         cores: Number(createForm.cores),
         net0: createForm.net0,
         password: createForm.password,
+        ...(createForm.ssh_public_keys.trim() ? { ssh_public_keys: createForm.ssh_public_keys.trim() } : {}),
         start: createForm.start,
         unprivileged: createForm.unprivileged,
         ...(createForm.nesting ? { features: 'nesting=1' } : {}),
@@ -200,6 +205,14 @@ export function CreateGuestModal({ type, nodes, viewedNode, onClose }: { type: '
               <div>
                 <label className="text-sm mb-1 block" style={{color:'var(--text-muted)'}}>{createType==='lxc'?'Container ID':'VM ID'}</label>
                 <input style={FIELD} value={createForm.vmid} onChange={e=>{ setTouched(t => ({ ...t, id: true })); setCreateForm(f=>({...f,vmid:e.target.value})) }} placeholder="100"/>
+                {createType === 'qemu' && proposing && <p className="text-xs mt-1" style={{color:'var(--text-muted)'}}>Looking for an ID that fits your numbering…</p>}
+                {createType === 'qemu' && proposalError && !proposing && <p className="text-xs mt-1" style={{color:'var(--warn)'}}>{proposalError}</p>}
+                {createType === 'qemu' && proposal && !proposing && (
+                  <p className="text-xs mt-1" style={{color:'var(--text-muted)'}}>
+                    Proposed: VM {proposal.vmid}{proposal.ip !== 'dhcp' ? ` · give it ${proposal.ip.split('/')[0]} (${proposal.label}) when you set up its network` : ''}
+                    {touched.id && <> · <button type="button" className="underline" onClick={() => setTouched({ id: false, net: false })}>use it</button></>}
+                  </p>
+                )}
               </div>
 
               {/* Hostname / Name */}
@@ -286,7 +299,12 @@ export function CreateGuestModal({ type, nodes, viewedNode, onClose }: { type: '
                   {/* Password */}
                   <div>
                     <label className="text-sm mb-1 block" style={{color:'var(--text-muted)'}}>Root Password</label>
-                    <input style={FIELD} type="password" value={createForm.password} onChange={e=>setCreateForm(f=>({...f,password:e.target.value}))} placeholder="optional"/>
+                    <input style={FIELD} type="password" value={createForm.password} onChange={e=>setCreateForm(f=>({...f,password:e.target.value}))} placeholder="a password, or paste a key below"/>
+                  </div>
+                  <div>
+                    <label className="text-sm mb-1 block" style={{color:'var(--text-muted)'}}>SSH public key (instead of, or with, the password)</label>
+                    <textarea style={{...FIELD, height:72, padding:'8px 12px', fontFamily:'var(--font-mono)', fontSize:12}} value={createForm.ssh_public_keys} onChange={e=>setCreateForm(f=>({...f,ssh_public_keys:e.target.value}))} placeholder="ssh-ed25519 AAAA… you@laptop" spellCheck={false} aria-label="SSH public key"/>
+                    <p className="text-xs mt-1" style={{color:'var(--text-muted)'}}>One key per line: the contents of your id_ed25519.pub file. Give a password, a key, or both, or nobody can sign in to the container.</p>
                   </div>
                   {/* Options */}
                   <div className="flex gap-4">

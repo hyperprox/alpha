@@ -417,7 +417,7 @@ export class ProxmoxClient {
       start:        params.start ? 1 : 0,
     }
     if (params.password)        body.password = params.password
-    if (params.ssh_public_keys) body.ssh_public_keys = params.ssh_public_keys
+    if (params.ssh_public_keys) body['ssh-public-keys'] = params.ssh_public_keys   // Proxmox spells it with hyphens
     if (params.features)        body.features = params.features
     if (params.onboot !== undefined) body.onboot = params.onboot ? 1 : 0
     if (params.description)     body.description = params.description

@@ -238,6 +238,10 @@ const RULES: Rule[] = [
   ['POST', /^\/api\/ha\/plans\/[^/]+\/apply$/, () => 'Apply these HA changes? They are written to the whole cluster\'s HA configuration.'],
   ['POST', /^\/api\/removed-guests\/(\d+)\/clean-up$/, m =>
     `Clean up after removed guest ${m[1]}? Its saved logins are deleted and it is taken out of backup jobs and HA.`],
+  ['PUT', /^\/api\/accepted-warnings\/([A-Z][A-Z0-9_]{2,63})$/, m =>
+    `Accept the warning ${m[1]}? It stays listed but no longer counts as something that needs attention.`],
+  ['DELETE', /^\/api\/accepted-warnings\/([A-Z][A-Z0-9_]{2,63})$/, m =>
+    `Stop accepting the warning ${m[1]}? It counts as something that needs attention again.`],
   // ── Catalogue, sites ──
   ['POST', /^\/api\/catalogue\/wizard\/apply$/, () => 'Install this app? HyperProx creates the container and sets it up.'],
   ['POST', /^\/api\/catalogue\/wizard\/jobs\/[^/]+\/cleanup$/, () => 'Clean up this failed install? The container it created is destroyed.'],

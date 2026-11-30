@@ -16,15 +16,16 @@ import { Speedometer, Sparkline, StreamChart, Meter, useHistory, zoneColor, ACCE
 import { alpha } from '@/lib/theme'
 import { CheckIcon, WarnIcon } from '@/components/dashboard/Icons'
 import {
-  HudHeader, Panel as KitPanel, Cols, GlowBars, Feed, styles as vs, type StatChip, type FeedTone,
+  HudHeader, Panel as KitPanel, Cols, GlowBars, Feed, styles as vs, type StatChip, type FeedTone, type FeedItem,
 } from '@/components/visual/kit'
 import {
-  formatBinary as formatBytes, formatBinaryPair, summarizeStorage, summarizeHA, powerStatus, serviceState, cephHealthWord,
+  formatBinary as formatBytes, formatBinaryPair, summarizeStorage, countedStorages, summarizeHA, powerStatus, serviceState, cephHealthWord,
   type ServiceState,
 } from '@/components/dashboard/summaries'
 import { CardTitle } from '@/components/dashboard/CardTitle'
 import { GPUPanel, type GPUInfoFull } from '@/components/dashboard/GpuCard'
 import type { NodeGPUStatus } from '@/lib/gpu-card'
+import { useAcceptedWarnings, type Accepted } from '@/lib/accepted-warnings'
 import { buildAttention, attentionTitle, attentionItems, type AttnItem } from '@/components/dashboard/attention'
 
 // Types
@@ -393,7 +394,7 @@ function ReadAt({ at }: { at: Date | null | undefined }) {
   return <div className="font-mono" role="status" style={{ fontSize:11, marginBottom:8, color: old ? 'var(--warn)' : 'var(--text-muted)', opacity: old ? 0.8 : 1 }}>read {at.toLocaleTimeString()}{old ? ' - older than two minutes' : ''}</div>
 }
 
-function CephPanel({ ceph, osds, readAt }: { ceph:CephStatus|null; osds:CephOSD[]; readAt?: Date|null }) {
+function CephPanel({ ceph, osds, readAt, acceptedWarnings }: { ceph:CephStatus|null; osds:CephOSD[]; readAt?: Date|null; acceptedWarnings?: ReturnType<typeof useAcceptedWarnings> }) {
   if (!ceph) return null
   const hOk=ceph.health.status==='HEALTH_OK', hWarn=ceph.health.status==='HEALTH_WARN'
   const hc=hOk?'var(--good)':hWarn?'var(--warn-2)':'var(--crit-2)'
@@ -429,10 +430,11 @@ function CephPanel({ ceph, osds, readAt }: { ceph:CephStatus|null; osds:CephOSD[
           <div className="flex items-center gap-2">
             <span style={{color:'var(--warn-2)'}}><WarnIcon size={12}/></span>
             <span style={{color:'var(--warn-2)'}}>{c?.summary?.message || key}</span>
-            {key==='POOL_NO_REDUNDANCY'&&<span className="text-gray-600">(intentional)</span>}
+            {acceptedWarnings?.accepted?.[key]&&<span className="text-gray-600">(accepted by {acceptedWarnings.accepted[key].by})</span>}
           </div>
           {c?.summary?.message && <div className="font-mono" style={{color:'var(--text-muted)',fontSize:11,marginTop:2}}>{key}{Array.isArray(c?.detail) && c.detail[0]?.message ? ` · ${c.detail[0].message}` : ''}</div>}
           <a href="/storage" style={{color:'var(--accent)',fontSize:11}}>Open Storage</a>
+          {acceptedWarnings?.accepted&&<AcceptButton code={key} w={acceptedWarnings}/>}
         </div>
       ))}
       <div className="space-y-2 mt-2">
@@ -534,6 +536,7 @@ export default function DashboardView() {
   // Why there are no (fresh) numbers: a refused token, Proxmox not answering, or HyperProx's server not answering.
   const [problem, setProblem] = useState<DashboardProblem | null>(null)
   const { alerts, down: alertsDown } = useFiringAlerts()
+  const accepted = useAcceptedWarnings()
   const [slowAt, setSlowAt] = useState<Date | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
 
@@ -737,7 +740,7 @@ export default function DashboardView() {
             : <>Live numbers paused. HyperProx can&apos;t reach Proxmox right now. Retrying.</>}
         </div>
       )}
-      <ClusterHud fast={fast} slow={slow} clusterLabel={clusterLabel} lastSync={lastSync} power={clusterPower} alerts={alerts}/>
+      <ClusterHud fast={fast} slow={slow} clusterLabel={clusterLabel} lastSync={lastSync} power={clusterPower} alerts={alerts} accepted={accepted.accepted}/>
 
       {/* Every cluster side by side, once a remote server has been added (nothing shows with none). */}
       <CommandCenterIfRemotes/>
@@ -747,7 +750,7 @@ export default function DashboardView() {
 
       <Cols>
         <StoragePanel storage={fast.storage}/>
-        <HappeningPanel fast={fast} slow={slow} alerts={alerts} alertsDown={alertsDown}/>
+        <HappeningPanel fast={fast} slow={slow} alerts={alerts} alertsDown={alertsDown} acceptedWarnings={accepted}/>
       </Cols>
 
       <PluginCards variant="chips"/>
@@ -771,7 +774,7 @@ export default function DashboardView() {
 
       {slow && (
         <div className="grid gap-4 lg:grid-cols-2">
-          <CephPanel ceph={slow.ceph} osds={slow.osds} readAt={slowAt}/>
+          <CephPanel ceph={slow.ceph} osds={slow.osds} readAt={slowAt} acceptedWarnings={accepted}/>
           <HAPanel   ha={slow.ha} readAt={slowAt}/>
         </div>
       )}
@@ -786,7 +789,7 @@ export default function DashboardView() {
 //  in words, and the five numbers people look for first.
 // ---------------------------------------------------------------------------
 
-function ClusterHud({ fast, slow, clusterLabel, lastSync, power, alerts }: { fast: FastData; slow: SlowData | null; clusterLabel: string; lastSync: Date | null; power: ClusterPower | null; alerts: FiringAlert[] | null }) {
+function ClusterHud({ fast, slow, clusterLabel, lastSync, power, alerts, accepted }: { accepted?: Accepted | null; fast: FastData; slow: SlowData | null; clusterLabel: string; lastSync: Date | null; power: ClusterPower | null; alerts: FiringAlert[] | null }) {
   const running = fast.vms.filter(v => v.status === 'running').length
   const online  = fast.nodes.filter(n => n.status === 'online').length
   const stor    = summarizeStorage(fast.storage)
@@ -797,7 +800,7 @@ function ClusterHud({ fast, slow, clusterLabel, lastSync, power, alerts }: { fas
   const powerUi = powerStatus(power)
 
   // The same list the "What's happening" panel shows, so the headline counts exactly what is listed there.
-  const attn = buildAttention(attentionInputOf(fast, slow, alerts))
+  const attn = buildAttention(attentionInputOf(fast, slow, alerts, accepted))
   const problems = attentionItems(attn).map(a => a.title)
   const title = attentionTitle(attn, cephSt)
 
@@ -835,16 +838,11 @@ function ClusterHud({ fast, slow, clusterLabel, lastSync, power, alerts }: { fas
 // ---------------------------------------------------------------------------
 
 function StoragePanel({ storage }: { storage?: any[] }) {
-  const seen = new Set<string>()
   const rows: Array<{ key: string; label: string; value: number; text: string; title: string }> = []
-  for (const st of Array.isArray(storage) ? storage : []) {
-    if (!st || typeof st.storage !== 'string' || st.active === 0 || st.enabled === 0 || !(Number(st.total) > 0)) continue
-    const key = st.shared ? `shared:${st.storage}` : `${st.node ?? ''}:${st.storage}`
-    if (seen.has(key)) continue
-    seen.add(key)
+  for (const { s: st, key, alsoAs } of countedStorages(storage)) {
     const p = pct(Number(st.used) || 0, Number(st.total))
     rows.push({ key, label: st.shared ? st.storage : `${st.storage} (${st.node})`, value: p, text: `${p}%`,
-      title: `${st.storage}${st.shared ? '' : ` on ${st.node}`}: ${formatBinaryPair(Number(st.used) || 0, Number(st.total))}` })
+      title: `${st.storage}${st.shared ? '' : ` on ${st.node}`}: ${formatBinaryPair(Number(st.used) || 0, Number(st.total))}${alsoAs.length ? `. ${alsoAs.join(', ')} show the same disk and are counted once.` : ''}` })
   }
   rows.sort((a, b) => b.value - a.value)
   return (
@@ -861,7 +859,7 @@ function StoragePanel({ storage }: { storage?: any[] }) {
 
 interface FiringAlert { name: string; severity: string; state: string; node: string; summary: string; description: string; firedAt?: string }
 
-function attentionInputOf(fast: FastData, slow: SlowData | null, alerts: FiringAlert[] | null) {
+function attentionInputOf(fast: FastData, slow: SlowData | null, alerts: FiringAlert[] | null, accepted?: Accepted | null) {
   const ha = Array.isArray(slow?.ha) ? slow!.ha : []
   const quorum = ha.find(h => h.type === 'quorum')
   const stor = summarizeStorage(fast.storage)
@@ -874,7 +872,7 @@ function attentionInputOf(fast: FastData, slow: SlowData | null, alerts: FiringA
   }
   return {
     nodes: fast.nodes, quorate: quorum ? !!quorum.quorate : null, ceph: slow?.ceph?.health ?? null,
-    storagePct: stor.total > 0 ? stor.pct : null, fullestStorage: stor.fullest, ha: slow?.ha ?? null, unreachable, alerts,
+    storagePct: stor.total > 0 ? stor.pct : null, fullestStorage: stor.fullest, ha: slow?.ha ?? null, unreachable, alerts, accepted,
   }
 }
 
@@ -895,9 +893,23 @@ function useFiringAlerts(): { alerts: FiringAlert[] | null; down: boolean } {
   return { alerts, down }
 }
 
-function HappeningPanel({ fast, slow, alerts, alertsDown }: { fast: FastData; slow: SlowData | null; alerts: FiringAlert[] | null; alertsDown?: boolean }) {
-  const items: Array<{ key: string; title: React.ReactNode; detail?: React.ReactNode; meta?: React.ReactNode; tone: FeedTone }> = buildAttention(attentionInputOf(fast, slow, alerts)) as AttnItem[]
-  if (alertsDown) items.push({ key: 'alerts-down', title: 'Alerts could not be read', detail: 'Prometheus is not answering, so firing alerts cannot be shown. Open Monitoring to check it.', tone: 'off' })
+/** "Accept this warning" (or take it back), beside a Ceph warning. The shared confirm dialog asks first. */
+function AcceptButton({ code, w }: { code: string; w: ReturnType<typeof useAcceptedWarnings> }) {
+  const on = !!w.accepted?.[code]
+  return (
+    <button type="button" className={vs.feedBtn} disabled={w.busy === code} onClick={() => (on ? w.unaccept(code) : w.accept(code))}
+      title={on ? 'Count this warning again' : 'Keep showing it, but do not count it as needing attention'}>
+      {w.busy === code ? 'Saving…' : on ? 'Stop accepting' : 'Accept this warning'}
+    </button>
+  )
+}
+
+function HappeningPanel({ fast, slow, alerts, alertsDown, acceptedWarnings }: { fast: FastData; slow: SlowData | null; alerts: FiringAlert[] | null; alertsDown?: boolean; acceptedWarnings?: ReturnType<typeof useAcceptedWarnings> }) {
+  const items: FeedItem[] = buildAttention(attentionInputOf(fast, slow, alerts, acceptedWarnings?.accepted)).map(a => ({
+    key: a.key, title: a.title, detail: a.detail, meta: a.meta, tone: a.tone, href: a.href, hrefLabel: a.hrefLabel,
+    action: a.warningCode && acceptedWarnings?.accepted ? <AcceptButton code={a.warningCode} w={acceptedWarnings} /> : undefined,
+  }))
+  if (alertsDown) items.push({ key: 'alerts-down', title: 'Alerts could not be read', detail: 'Prometheus is not answering, so firing alerts cannot be shown.', tone: 'off', href: '/monitoring', hrefLabel: 'Open Monitoring to check it' })
   else if (!items.length) items.push({ key: 'calm', title: alerts === null ? 'Checking…' : 'Nothing needs attention', detail: alerts === null ? undefined : 'No alert is firing and every node is online.', tone: alerts === null ? 'off' : 'ok' })
 
   return (
