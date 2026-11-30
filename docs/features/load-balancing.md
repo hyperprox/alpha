@@ -15,6 +15,11 @@ not compete with it. Open it from the rail, or go to `/balance` (old `/placement
   drawn as the guest travelling between nodes, with both nodes' bars before and after, and shows the
   downtime (a running container restarts), the data to copy and the network cost. A plan:
   - only moves guests the checks below say can move;
+  - never leaves the node a guest goes to above its **room to land** ceiling: 75% RAM and 70% CPU by
+    default (the 95th percentile, counting memory you say the node keeps for itself). A move that ends
+    within 10 points of a ceiling must gain twice the smallest gain, because a small gain is not worth the
+    headroom. The ceilings are in Settings → Load balancing;
+  - respects your pins and node roles (below);
   - never pushes a node over the busy line (80% CPU or 90% memory by default);
   - never leaves the node a guest goes to busier than the one it left;
   - skips moves that gain fewer points than you set (3 by default), because a tiny gain is not worth a
@@ -23,8 +28,18 @@ not compete with it. Open it from the rail, or go to `/balance` (old `/placement
   For an HA guest held by its own preferred-node rule, the plan suggests changing the rule instead. When
   Proxmox's auto-rebalance is on, HA guests are left to it and the page says so. Moves that finished
   recently are counted on their new node, so the page shows the cluster as it is now.
-- **Run the plan** now, in a quiet window, or schedule it for the next one. You confirm once in the
-  dialog for the whole plan. The moves run one at a time, each through the same safe path as a
+- **Pins and node roles.** Under a guest on the page, **Placement pin** lets you choose **Keep on this
+  node**, **Never move**, **Avoid these nodes** or **Prefer these nodes**. The plan respects it and says
+  "staying put: pinned by you". In Settings → Load balancing each node can be **Normal**, **Infrastructure**
+  (keep extra headroom: its ceilings are 15 points lower) or **Don't fill** (never a destination), and can
+  keep some memory for itself (the host, a share reserved for a graphics chip), which counts as in use.
+  Pins and roles only narrow what a plan may do.
+- **Moves not suggested.** Under the plan, HyperProx lists the moves it looked at and did not suggest, and
+  the limit that stopped each one, for example "would push node1 RAM to 82% (limit 75%)", "a gain of 4
+  points is too small for the headroom it uses", or "pinned by you". If nothing can usefully move, this is
+  where to find out why.
+- **Run the plan** now, in a quiet window, or schedule it for the next one. You enter your master
+  password once for the whole plan. The moves run one at a time, each through the same safe path as a
   single move, and each is recorded in the audit log. Before every move HyperProx checks again that the
   cluster has not changed: quorum, every node that was online, Ceph (a warning that was not there when you
   approved stops the plan, and degraded or unavailable placement groups, a down OSD or monitor, or

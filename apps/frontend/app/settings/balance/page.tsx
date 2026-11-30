@@ -89,6 +89,39 @@ export default function BalanceSettingsPage() {
               <p className="text-xs" style={{ color: 'var(--text-dim)' }}>The balance score is 100 less the gap between the busiest and the least busy node, each measured as a share of its own capacity at the 95th percentile of the window. A plan never pushes a node over the busy line below, and never leaves the node a guest goes to busier than the one it left.</p>
             </div>
           </Panel>
+          <Panel title="Room to land" sub="the most a move may fill a node">
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {num('destMemMax', 'RAM ceiling for a node a guest moves to (%)', 100)}
+                {num('destCpuMax', 'CPU ceiling for a node a guest moves to (%)', 100)}
+              </div>
+              <p className="text-xs" style={{ color: 'var(--text-dim)' }}>No move leaves its destination above these (95th percentile, counting the memory the node keeps for itself). Close to a ceiling a move must gain twice the smallest gain. A move that would break a ceiling is listed under &quot;Moves not suggested&quot; with the reason.</p>
+              <span style={LABEL}>Nodes</span>
+              {(view?.map.nodes ?? []).map(n => {
+                const r = s.nodeRoles?.[n.node] ?? { role: 'normal' as const }
+                const setRole = (x: Partial<typeof r>) => set('nodeRoles', { ...(s.nodeRoles ?? {}), [n.node]: { ...r, ...x } })
+                return (
+                  <div key={n.node} className="flex flex-wrap items-center gap-2 rounded-lg border p-2" style={{ borderColor: 'var(--border-soft)' }}>
+                    <b style={{ minWidth: 80, color: 'var(--text-bright)' }}>{n.node}</b>
+                    <select aria-label={`Role of ${n.node}`} value={r.role} onChange={e => setRole({ role: e.target.value as any })} style={{ ...INPUT, width: 260 }}>
+                      <option value="normal">Normal</option>
+                      <option value="infrastructure">Infrastructure: keep extra headroom</option>
+                      <option value="nofill">Don&apos;t fill: never a destination</option>
+                    </select>
+                    <label className="flex items-center gap-1 text-xs" style={{ color: 'var(--text-dim)' }}>Kept for the node (GiB)
+                      <input type="number" min={0} step={0.5} value={r.reservedMemGiB ?? 0} onChange={e => setRole({ reservedMemGiB: Number(e.target.value) })} style={{ ...INPUT, width: 90 }} aria-label={`Memory kept free on ${n.node}`} />
+                    </label>
+                  </div>
+                )
+              })}
+              <p className="text-xs" style={{ color: 'var(--text-dim)' }}>An infrastructure node (the proxy, a small node) has its ceilings lowered by 15 points. Memory kept for the node (the host, a share reserved for a graphics chip) counts as in use. Per-guest pins are set on the Load balancing page, under the guest.</p>
+              {Object.keys(s.pins ?? {}).length > 0 && (
+                <ul className="list-disc pl-5 text-sm" style={{ color: 'var(--text-soft)' }}>
+                  {Object.entries(s.pins).map(([sid, p]) => <li key={sid}>{sid}: {p.mode}{p.nodes.length ? ` ${p.nodes.join(', ')}` : ''}</li>)}
+                </ul>
+              )}
+            </div>
+          </Panel>
           <Panel title="Quiet windows" sub={view ? `cluster time: ${view.quiet.tz}` : undefined} href="/balance" linkLabel="Load balancing">
             <div className="space-y-4">
               {view && <p className="text-sm" style={{ color: 'var(--text-soft)' }}>{quietWords(view.quiet)}</p>}

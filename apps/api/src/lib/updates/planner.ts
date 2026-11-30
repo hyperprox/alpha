@@ -27,6 +27,7 @@ export const DETAIL = {
   rebootStandalone: 'standalone',
   selfGuest:     'guest-apt',
   selfReboot:    'node-reboot',
+  stoppedApt:    'while-stopped',
 } as const
 
 /** The first word of a step's detail. */
@@ -131,6 +132,14 @@ export function buildPlan(inv: UpdatesInventory, policy: Policy, ctx: PlanContex
   for (const g of [...inv.guests].sort((a, b) => a.vmid - b.vmid)) {
     // A guest without apt can still hold an app a provider updates.
     const appOnly = !g.managed && g.unmanagedReason === 'no-apt' && Boolean(g.apps?.length)
+    // Stopped, and the policy says "update while stopped": started, upgraded and shut down again by the run. What is
+    // pending is unknown until it is up, so the step says so.
+    if (g.stoppedUpdate && !g.managed && !ctx.remote && !g.neverStart && guestPolicy(policy, g.vmid).updateWhileStopped) {
+      const st = String(g.vmid)
+      add(st, 'snapshot', g.snapshotCapable ? 'before updating' : `${DETAIL.snapshotNone} — bind-mounted storage`)
+      add(st, 'apt', `${DETAIL.stoppedApt} — start it, apt-get upgrade (whatever is pending), shut it down again`)
+      continue
+    }
     if (!g.managed && !appOnly) {
       if (g.error && g.unmanagedReason !== 'excluded') warnings.push(`${g.vmid} (${g.name}): not read — ${g.error}`)
       continue

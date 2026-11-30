@@ -21,6 +21,40 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — Load balancing keeps headroom
+
+### New
+- Load balancing no longer suggests a move that would leave the node it goes to short of room. By default no move may take a node above 75% memory or 70% CPU, and a move that lands close to those limits has to gain twice as much to be worth it. Both limits are in Settings.
+- **Placement pins.** Under any guest on the Load balancing page you can choose Keep on this node, Never move, Avoid these nodes or Prefer these nodes, and the plan respects it and says "pinned by you".
+- Each node can now be marked Infrastructure (keep extra headroom) or Don't fill (never a destination), and can keep some memory for itself, which counts as in use.
+- A new **Moves not suggested** list under the plan shows each move that was looked at and the limit that stopped it, for example "would push this node's RAM to 82% (limit 75%)".
+
+### Improved
+- A move that would leave its destination busier than the node it came from is now explained in that list instead of silently skipped.
+    - Technical: new settings `destMemMax`, `destCpuMax`, `pins`, `nodeRoles`; `PUT/DELETE /api/placement/guests/:type/:vmid/pin` and `/api/placement/nodes/:node/role` (admin, audited); `BalancePlan.notSuggested`.
+
+## 2026-11-30 — Templates
+
+### New
+- A new **Templates** page covers what Proxmox offers for installing things, in one place. Browse Proxmox's container templates (Debian, Ubuntu, Alpine, TurnKey appliances and more) as tiles, search them, and download one with a progress bar. Tiles show what is already downloaded and where.
+- **ISO images** lists every image with the guests that still use it, downloads from a web address with the publisher's checksum checked by Proxmox, and refuses to delete an image a guest still uses.
+- **VM templates**: turn a stopped VM into a template (it says this is one way), see your templates and the clones that depend on them, and clone one, linked or full.
+- **Cloud images**: pick an official Debian or Ubuntu cloud image and HyperProx builds a cloud-init template from it, so new VMs are ready in a few clicks.
+- **Create from template** works for containers and VMs: it suggests the best node, an ID and an address from your naming rule, makes the root password or SSH key and keeps it in the vault, can add the guest to HA and a backup job, and shows you the plan before it runs. It then runs as a tracked job with live output.
+- Every change is confirmed, kept to admins, refused to API tokens and written to the audit log.
+    - Technical: `/api/templates/*` (`routes/templates.ts`, `lib/templates`). Uses Proxmox's `aplinfo`, storage `download-url`, qemu `clone`/`template` and the normal create calls; a running job holds a busy marker so deploys wait.
+
+## 2026-11-30 — Edit the updates policy on the page
+
+### New
+- **Policy** on the Updates page edits what is updated without opening a file: exclude or include a guest (with a reason), choose upgrade-only or full for a node, add or remove its package holds, change the accepted Ceph warnings and the schedule. Each change is confirmed, recorded, and kept safe with a backup of the old file; the page shows who last edited it and when.
+- Removing a hold or kernel pin from a protected node, or giving it a full upgrade, makes you type the node's name first.
+- **Update while stopped** for guests that are normally off: a run starts the guest, updates it, then shuts it down again. **Never start** keeps a guest from ever being started.
+
+### Improved
+- The Skipped list now says why each guest is skipped and offers the fix next to it: Edit policy, Update while stopped?, or "Not updated by HyperProx (Windows)".
+    - Technical: `GET`/`PUT /api/updates/policy/editor` (admin, in-page confirmation, never an API token, etag-checked, audited as `updates.policy.edit`); writes through the `yaml` Document API so comments survive, with `.bak-` copies and `.edited.json` beside the file. New policy keys `update_while_stopped`, `never_start`, `note` (guests) and `protected` (nodes).
+
 ## 2026-11-30 — Change your mind about a download
 
 ### New
@@ -52,6 +86,18 @@ know or do before they install. Newest entry at the top.
 - Every plug-in page on the website now has a What it can do list, in plain words: what you can press, change or switch, as well as what you can see.
 - The Arr Stack page covers the Gluetun VPN panel properly: the tunnel, where it comes out, the forwarded port beside qBittorrent’s, speeds, the three VPN buttons and the ten-minute alert.
 - Plug-in summaries now describe what a plug-in does instead of saying it fixes things.
+
+## 2026-11-30 — A fresh install works from the first minute
+
+### New
+- The installer now asks whether HyperProx may log in to your nodes (Enter says yes). It makes a key just for HyperProx, adds it to your nodes and checks that it works, so the Catalogue, Updates, VPN and Terminal work straight away instead of refusing with "no node login stored". Say no and nothing is added.
+    - Technical: `bootstrap.sh --node-login | --no-node-login`; the key's public half goes in root's `authorized_keys` (marked `hyperprox-ct<ID>`), the private half goes to the setup wizard over loopback and into the vault at the owner's first sign-in. A failed install removes the line again.
+
+### Fixed
+- Your nodes' SSH host keys are now verified by themselves after you create the owner account. On a fresh install they used to stay unverified until you pressed Verify automatically, and anything that needed a node login failed with "has no pinned host key".
+- If you say no to reading Proxmox's own metrics, the metrics exporter is no longer started to fail with errors in its log. It starts once it has a token.
+- The DNS question now says to skip it if you use a provider other than GoDaddy.
+    - Technical: `verifyHomeHostKeys` no longer returns early when no pin exists yet; `pve-exporter` is in compose profile `pve-metrics`, added to `COMPOSE_PROFILES` when `pve.yml` holds a token.
 
 ## 2026-11-30 — An Ollama plug-in
 

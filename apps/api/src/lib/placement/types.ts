@@ -158,7 +158,31 @@ export interface Advice {
 
 export interface BusyHours { days: number[]; start: string; end: string; label?: string }
 
+/**
+ * A person's pin on one guest. keep: stays on `nodes[0]` (or, when it is elsewhere, may only go there); never: never
+ * moved by a plan; avoid: never moved onto these nodes; prefer: moved only onto these nodes (and left alone when
+ * already on one).
+ */
+export type PinMode = 'keep' | 'never' | 'avoid' | 'prefer'
+export interface GuestPin { mode: PinMode; nodes: string[]; note?: string }
+
+/** normal; infrastructure: keeps extra headroom (the destination ceilings are lowered); nofill: never a destination. */
+export type NodeRoleKind = 'normal' | 'infrastructure' | 'nofill'
+export interface NodeRole {
+  role: NodeRoleKind
+  /** Memory the node keeps for itself (the host, a reserved iGPU share, anything not for guests), GiB: counted as in use. */
+  reservedMemGiB?: number
+}
+
 export interface PlacementSettings {
+  /** No move leaves its destination above this share of memory (0..1), counting the node's reserved memory. */
+  destMemMax:        number
+  /** No move leaves its destination above this share of CPU (0..1). */
+  destCpuMax:        number
+  /** Per-guest pins, by guest id (ct:100, vm:200). */
+  pins:              Record<string, GuestPin>
+  /** Per-node roles, by node name. */
+  nodeRoles:         Record<string, NodeRole>
   /** Keep moves out of backup job windows (read from the cluster's backup schedules). */
   avoidBackups:      boolean
   /** How long a backup job is assumed to run when no finished run is in the task log, hours. */
@@ -320,6 +344,20 @@ export interface BalancePlan {
   left:        string[]
   /** How it relates to Proxmox's own scheduler, and other things worth knowing. */
   words:       string[]
+  /** Moves the planner looked at and did not suggest, and guests held still by a pin, with the reason. */
+  notSuggested: NotSuggested[]
+}
+
+export interface NotSuggested {
+  sid:    string
+  name:   string
+  from:   string
+  to:     string | null
+  /** headroom: over a destination ceiling; gain: too small; worse: leaves a node worse off; pin: a person's pin; role: a node's role; */
+  kind:   'headroom' | 'gain' | 'worse' | 'pin' | 'role'
+  /** The score gain it would have had, points (null when not worked out). */
+  gain:   number | null
+  why:    string
 }
 
 export interface BalanceResult {

@@ -386,8 +386,14 @@ export class FakeCluster implements UpdatesExecutor {
       } else this.maintenance.delete(m[2])
       return ok()
     }
+    m = /^(?:pct|qm) (start|shutdown) (\d+)/.exec(cmd)
+    if (m) { const gv = this.guests.find(x => x.vmid === Number(m![2])); if (gv) gv.running = m[1] === 'start'; return ok() }
     m = /ha-manager set '([^']+)' --state (\w+)/.exec(cmd)
-    if (m) { const s = this.haServices.find(x => x.sid === m![1]); if (s) s.state = m[2]; return ok() }
+    if (m) {
+      const s = this.haServices.find(x => x.sid === m![1]); if (s) s.state = m[2]
+      const gv = this.guests.find(x => x.vmid === Number(m![1].split(':')[1])); if (gv && s) gv.running = m[2] === 'started'
+      return ok()
+    }
     m = /systemd-run --unit=(\S+)/.exec(cmd)
     if (m) return ok()
     m = /cat (\S+hyperprox-handoff-[^ ;]+\.json)/.exec(cmd)

@@ -102,6 +102,12 @@ export type UpdatesGuest = {
   lastBackup?:      { at: string; ok: boolean; thisGuest: boolean } | null
   /** Compose projects in the guest and their images (home cluster). */
   compose?:         UpdatesComposeProject[]
+  /** Stopped, and the policy lets a run start it, update it and shut it down again ("update while stopped"). */
+  stoppedUpdate?:   boolean
+  /** The policy says Updates must never start this guest. */
+  neverStart?:      boolean
+  /** The note the policy carries for this guest (why it is excluded, say). */
+  policyNote?:      string
   error?:           string
 }
 
@@ -399,6 +405,25 @@ export type UpdatesJob = {
   finishedAt?:  string | null
   steps:        UpdatesStep[]
 }
+
+/** What the Policy editor shows and changes (GET/PUT /api/updates/policy/editor). */
+export type UpdatesPolicyEditMeta = { by: string; at: string; summary: string }
+export type UpdatesPolicyEditor = {
+  path: string
+  /** Sent back with every change; a change made against an older file is refused. */
+  etag: string
+  guests: { vmid: number; excluded: boolean; note?: string; updateWhileStopped: boolean; neverStart: boolean }[]
+  nodes: { node: string; upgrade: 'upgrade' | 'dist-upgrade'; reboot: 'auto' | 'manual'; requireHolds: string[]; requirePin?: string; protected: boolean; explicit: boolean }[]
+  acceptedWarnings: string[]
+  schedule: { enabled: boolean; cron: string; windowHours: number }
+  edited: UpdatesPolicyEditMeta | null
+  history: UpdatesPolicyEditMeta[]
+}
+export type UpdatesPolicyOp =
+  | { kind: 'guest'; vmid: number; include?: boolean; note?: string | null; updateWhileStopped?: boolean; neverStart?: boolean }
+  | { kind: 'node'; node: string; upgrade?: 'upgrade' | 'dist-upgrade'; addHold?: string; removeHold?: string; requirePin?: string | null; protected?: boolean }
+  | { kind: 'warnings'; accepted: string[] }
+  | { kind: 'schedule'; enabled?: boolean; cron?: string; windowHours?: number }
 
 export type UpdatesPolicyStatus = {
   loaded:   boolean

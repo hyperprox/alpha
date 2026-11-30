@@ -29,7 +29,7 @@ Many people run HyperProx next to one of these, not instead of it.
 | | HyperProx | Proxmox web UI | PDM | PegaProx | ProxMenux | Pulse | Helper-Scripts | Coolify | Dokploy | Runtipi | Portainer | Homepage | Homarr | Cockpit |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Licence | AGPL-3.0 | AGPL-3.0 | AGPL-3.0 | AGPL-3.0 | GPL-3.0 | MIT (paid Pro tiers) | MIT | Apache-2.0 | Apache-2.0 + proprietary dir | GPL-3.0 | zlib (CE) + paid Business | GPL-3.0 | Apache-2.0 | LGPL-2.1+ |
-| Proxmox guests: create, power, migrate | ✅ create, power, snapshot, migrate within a cluster, edit settings | ✅ everything, incl. templates, clones, cloud-init | ◐ power, migrate; create planned | ✅ incl. cross-cluster | ◐ creates VMs | — read-only | ◐ creates guests | — | — | — | — | — | — | — |
+| Proxmox guests: create, power, migrate | ✅ create, power, snapshot, migrate within a cluster, edit settings, templates, clones and cloud-init images | ✅ everything, incl. templates, clones, cloud-init | ◐ power, migrate; create planned | ✅ incl. cross-cluster | ◐ creates VMs | — read-only | ◐ creates guests | — | — | — | — | — | — | — |
 | Several clusters in one place | ✅ view and control (Command center) | — one cluster | ✅ | ✅ | — | ◐ view only | — | — | — | — | — | ◐ widgets | ? | — |
 | Installs apps | ✅ 30 guided installs (about 25 apps, the rest workers and website kinds), a Home Assistant VM, and an AI wizard; the Arr stack wired together | — (container templates only) | — | ◐ cloud-init templates | ✅ | — | ✅ 700+ scripts | ✅ 360+ | ✅ 600+ | ✅ 266 | ✅ Docker app templates | — | — | — |
 | Reverse proxy | ✅ NPM, Traefik, Caddy, HAProxy, Pangolin, NGINX in one table; installs NGINX, Caddy, Envoy, HAProxy | — | — | — | — | — | — | ✅ | ✅ | ✅ | — | — | — | — |
@@ -54,7 +54,7 @@ Being fair matters more than winning a table.
 
 - **Proxmox web interface:** it is the hypervisor's own interface. It manages everything on a cluster,
   including templates, clones, cloud-init, SDN, firewall, Ceph, backup jobs and restores, and signs in through
-  LDAP, AD and OIDC. HyperProx edits guest settings but does not yet do templates, clones, restores or SDN.
+  LDAP, AD and OIDC. HyperProx edits guest settings and handles templates, clones and cloud-init images, but does not yet do restores or SDN.
 - **PDM:** it is Proxmox's own product with enterprise support, and it does live migration between clusters. It also adds Proxmox Backup Server as a remote, which goes further than HyperProx's plug-in.
   It also manages SDN/EVPN across clusters and sign-in through LDAP, AD and OIDC.
 - **PegaProx:** load balancing and affinity rules across clusters, import from ESXi, vCenter and XCP-ng,
@@ -77,7 +77,7 @@ Being fair matters more than winning a table.
 - Notifications cannot go out by email yet.
 - DNS works with GoDaddy and Cloudflare only.
 - Guests can move between nodes of one cluster, but not to another cluster.
-- Guest settings (cores, memory, disks, network cards, mount points) are edited in HyperProx, but templates, clones and a cloud-init editor are not built yet.
+- Guest settings (cores, memory, disks, network cards, mount points) are edited in HyperProx, and templates, clones and cloud-init images are handled on the Templates page; bulk clones and a cloud-init editor for existing VMs are not built yet.
 - Proxmox Backup Server is read and cleaned up, not driven: no restores, no automatic restore tests and no creating backup jobs.
 - The browser terminal reaches guests over SSH only: no noVNC console for a VM with no network, and no Ceph management pages.
 - HyperProx is in alpha and installs whatever `main` is; versioned releases are planned.
