@@ -796,7 +796,7 @@ async function runJob(
       const s0 = job.steps.find(x => x.id === 'container')
       if (s0 && job.tcPrepared) s0.detail = `${s0.detail}: ${job.tcPrepared}`
       const out = await tcRunSetup({
-        kind: tc, ip: job.ip, hostname: job.hostname ?? recipe.id, options, owner: job.owner,
+        kind: tc, ip: job.ip, hostname: job.hostname ?? recipe.id, options, owner: job.owner, mediaLibraries: job.mediaLibraries,
         // Recorded the moment the main Unmanic has the link, so a failure after it can still be undone.
         onLink: r => { job.tcLink = r; void persistJob(job).catch(e => persistFailed(job, e)) },
       }, id => step(job, id), { arr: deps.arr, wait: deps.wait })

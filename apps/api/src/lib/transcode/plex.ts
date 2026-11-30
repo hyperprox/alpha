@@ -168,3 +168,35 @@ export interface PlexRunInput {
 }
 
 export const PLEX_NO_SIGNIN = 'No Plex sign-in was made, so the server is not claimed. Open it from a device on your network to claim it; the Plex plug-in then connects with Sign in with Plex on its page.'
+
+/** The agent and scanner Plex wants for each kind of library the Media folders step can make. Photos are not offered: Plex refused the photo agent when tried. */
+const PLEX_KINDS: Record<string, { agent: string; scanner: string }> = {
+  movie: { agent: 'tv.plex.agents.movie', scanner: 'Plex Movie' },
+  show: { agent: 'tv.plex.agents.series', scanner: 'Plex TV Series' },
+  artist: { agent: 'tv.plex.agents.music', scanner: 'Plex Music' },
+}
+
+/**
+ * One library per media folder the person mounted (paths inside the container). A folder that already has a library, by
+ * path or name, is left alone; each new one is read back from Plex's own list.
+ */
+export async function addMediaLibraries(d: TcSetupDeps, base: string, libs: Array<{ name: string; path: string; type: string }>, token?: string): Promise<string> {
+  const want = libs.filter(l => PLEX_KINDS[l.type])
+  const skipped = libs.filter(l => !PLEX_KINDS[l.type])
+  if (!want.length) return skipped.length ? `${skipped.map(l => l.path).join(', ')} not made into a library: Plex cannot make that kind from here. Add it in Plex under Settings, Libraries.` : ''
+  const have = await sections(d, base, token)
+  if (have === null) fail('Plex would not list its libraries.')
+  const made: string[] = []
+  for (const l of want) {
+    if (have!.some(h => h.title === l.name || h.locations.includes(l.path))) continue
+    const k = PLEX_KINDS[l.type]
+    const q = new URLSearchParams({ name: l.name, type: l.type, agent: k.agent, scanner: k.scanner, language: 'en-US', location: l.path })
+    const r = guard(await d.http({ method: 'POST', url: `${base}/library/sections?${q.toString()}`, headers: hdr(token), timeoutMs: 30_000 }).catch(() => null))
+    if (!r || r.status < 200 || r.status >= 300) fail(`Plex refused to add the ${l.name} library (HTTP ${r?.status ?? 'no answer'}).`)
+    made.push(l.name)
+  }
+  const back = await sections(d, base, token)
+  const miss = made.filter(n => !back?.some(b => b.title === n))
+  if (miss.length) fail(`Plex did not list the ${miss.join(' and ')} library after it was added.`)
+  return `${made.length ? `Added ${made.join(', ')} for your media folders.` : 'Your media folders already had libraries.'}${skipped.length ? ` ${skipped.map(l => l.path).join(', ')} left for you to add in Plex.` : ''}`
+}

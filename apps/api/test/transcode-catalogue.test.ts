@@ -655,7 +655,7 @@ test("wizard (Tdarr): a server and its node in one container, the library and /t
   const r = await previewInstall({ ...INPUT({ recipeId: "tdarr", hostname: "tdarr", vmid: 916, cores: 4, memoryMb: 6144, diskGb: 40, ip: "192.0.2.64/24" }) } as any, OWNER, d)
   assert.deepEqual(r.errors, [], JSON.stringify(r))
   const job = await applyPreview(r.preview!.id, OWNER, d)
-  assert.deepEqual(job.steps.map(s => s.id), ["container", "network", "install", "tc-ready", "tc-node", "tc-plugin"])
+  assert.deepEqual(job.steps.map(s => s.id), ["container", "network", "install", "tc-ready", "tc-node", "tc-libraries", "tc-plugin"])
   const done = await settled(job.jobId)
   assert.equal(done.status, "completed", `${done.error} ${JSON.stringify(done.steps)}`)
   assert.equal(done.steps.find(s => s.id === "tc-node")!.status, "done")

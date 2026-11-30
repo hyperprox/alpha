@@ -196,3 +196,53 @@ export async function tdarrServerVersion(d: Pick<TcSetupDeps, 'http'>, base: str
 }
 
 export { SetupError }
+
+/**
+ * One more Unmanic library per media folder (id 0 makes a new library), scanner as chosen. A path that already has a library is
+ * left alone, and each is read back. Unmanic's free tier allows two libraries: a refusal is reported, not hidden.
+ */
+export async function addUnmanicLibraries(d: TcSetupDeps, base: string, libs: Array<{ name: string; path: string }>, scan: boolean): Promise<string> {
+  const have: any[] = (await json(d, 'GET', base, '/settings/libraries')).libraries ?? []
+  const made: string[] = []
+  for (const l of libs) {
+    if (have.some(h => String(h.path).replace(/\/$/, '') === l.path)) continue
+    await json(d, 'POST', base, '/settings/library/write', {
+      library_config: { id: 0, name: l.name, path: l.path, enable_scanner: scan, enable_inotify: false, enable_remote_only: false, priority_score: 0, tags: [] },
+      plugins: { enabled_plugins: [] },
+    })
+    made.push(l.name)
+  }
+  const back: any[] = (await json(d, 'GET', base, '/settings/libraries')).libraries ?? []
+  const miss = libs.filter(l => made.includes(l.name) && !back.some(b => String(b.path).replace(/\/$/, '') === l.path)).map(l => l.name)
+  if (miss.length) fail(`Unmanic did not keep the ${miss.join(' and ')} librar${miss.length === 1 ? 'y' : 'ies'} (its free tier allows two libraries).`)
+  return made.length ? `Added ${made.join(', ')} for your media folders.` : 'Your media folders already had libraries.'
+}
+
+/**
+ * One Tdarr library per media folder, with processing and watching left OFF so nothing is transcoded until you turn it on.
+ * Inserted through Tdarr's own database API and read back.
+ */
+export async function addTdarrLibraries(d: TcSetupDeps, base: string, libs: Array<{ name: string; path: string }>, id: () => string): Promise<string> {
+  const cruddb = async (data: Record<string, unknown>) => {
+    const r = await d.http({ method: 'POST', url: `${base}/api/v2/cruddb`, json: { data }, timeoutMs: 20_000 })
+    if (r.status < 200 || r.status >= 300) fail(`Tdarr's database answered ${r.status}.`)
+    // A write answers with a plain status; only a read is parsed (and what it holds is what is trusted).
+    if (data.mode !== 'getAll') return null
+    try { return JSON.parse(r.body) } catch { return fail('Tdarr\'s database did not answer with JSON.') }
+  }
+  const have: any[] = (await cruddb({ collection: 'LibrarySettingsJSONDB', mode: 'getAll' })) ?? []
+  const made: Array<{ id: string; name: string }> = []
+  for (const l of libs) {
+    if (have.some(h => String(h.folder).replace(/\/$/, '') === l.path)) continue
+    const docID = id()
+    await cruddb({ collection: 'LibrarySettingsJSONDB', mode: 'insert', docID, obj: {
+      _id: docID, name: l.name, folder: l.path, foldersToIgnore: '', cache: '/temp', output: '', container: 'mkv',
+      processLibrary: false, folderWatching: false, scanOnStart: false, scanButtons: true, priority: 0,
+    } })
+    made.push({ id: docID, name: l.name })
+  }
+  const back: any[] = (await cruddb({ collection: 'LibrarySettingsJSONDB', mode: 'getAll' })) ?? []
+  const miss = made.filter(m => !back.some(b => b._id === m.id)).map(m => m.name)
+  if (miss.length) fail(`Tdarr did not keep the ${miss.join(' and ')} librar${miss.length === 1 ? 'y' : 'ies'}.`)
+  return made.length ? `Added ${made.map(m => m.name).join(', ')} for your media folders. Processing is off: turn it on per library in Tdarr.` : 'Your media folders already had libraries.'
+}

@@ -27,10 +27,11 @@ import { HARDWARE_SCRIPT, deviceSettings, groupAdd, hardwareFacts, parseHardware
 import { layoutFromOptions, judgeMedia, mediaProbeScript, prepareNoLibraryScript, LAYOUT_LINE } from './media'
 import { scriptEnv, plexScriptEnv, NVIDIA_RUN_SHA256, TDARR_VERSION, TDARR_SERVER_PORT, TDARR_WEB_PORT, UNMANIC_PORT, type TcKind } from './compose'
 import { TRANSCODE_IDS, parseMainUrl } from './recipes'
-import { PLEX_NO_SIGNIN, PlexAuthRefused, addLibraries, claimServer, enableHardwareTranscoding, plexUrl, waitForPlex, type PlexSetupDeps } from './plex'
+import { randomBytes } from 'node:crypto'
+import { PLEX_NO_SIGNIN, PlexAuthRefused, addLibraries, addMediaLibraries, claimServer, enableHardwareTranscoding, plexUrl, waitForPlex, type PlexSetupDeps } from './plex'
 import {
   linkWorker, tdarrServerVersion, tdarrUrl, unlinkWorker, unmanicUrl, waitForTdarr, waitForTdarrNode, waitForUnmanic,
-  setUnmanicLibrary, setUnmanicWorkers, wireUnmanicPlugin, type LinkRecord, type TcSetupDeps,
+  setUnmanicLibrary, setUnmanicWorkers, wireUnmanicPlugin, addUnmanicLibraries, addTdarrLibraries, type LinkRecord, type TcSetupDeps,
 } from './setup'
 
 export { TRANSCODE_RECIPES, TRANSCODE_IDS } from './recipes'
@@ -253,7 +254,7 @@ export function tcJobSteps<T extends { id: string; label: string; status: string
     : kind === 'unmanic-worker'
       ? [{ id: 'tc-ready', label: 'Wait for Unmanic to answer' }, { id: 'tc-workers', label: 'Set the workers' }, { id: 'tc-link', label: 'Link it to the main Unmanic' }, { id: 'tc-plugin', label: 'Connect the Unmanic plug-in' }]
       : kind === 'tdarr'
-        ? [{ id: 'tc-ready', label: 'Wait for the Tdarr server' }, { id: 'tc-node', label: 'Wait for its node to register' }, { id: 'tc-plugin', label: 'Tdarr plug-in' }]
+        ? [{ id: 'tc-ready', label: 'Wait for the Tdarr server' }, { id: 'tc-node', label: 'Wait for its node to register' }, { id: 'tc-libraries', label: 'Make libraries for your media folders' }, { id: 'tc-plugin', label: 'Tdarr plug-in' }]
         : [{ id: 'tc-node', label: 'Wait for the node to register with the server' }]
   const rest = steps.slice(at + 1).filter(x => x.id !== 'verify' && x.id !== 'wire')
   return [...steps.slice(0, at + 1), ...mine.map(x => ({ ...x, status: 'pending' }) as T), ...rest]
@@ -265,6 +266,8 @@ export interface TcRunInput {
   owner?: string
   /** Recorded the moment a link exists on the main Unmanic, so a failure after it can still undo it. */
   onLink: (r: LinkRecord) => void
+  /** The libraries the Media folders step mounted (paths inside the container): made into libraries in the app. */
+  mediaLibraries?: Array<{ name: string; path: string; type: string }>
 }
 
 /** The setup chores. Returns the address to show, the links to offer and the follow-up. */
@@ -282,7 +285,12 @@ export async function tcRunSetup(o: TcRunInput, step: (id: string) => StepRef, d
   if (o.kind === 'unmanic' || o.kind === 'unmanic-worker') {
     const base = unmanicUrl(o.ip)
     await t('tc-ready', async () => { await waitForUnmanic(sd, base); return `Unmanic answers at ${base}.` })
-    if (o.kind === 'unmanic') await t('tc-library', () => setUnmanicLibrary(sd, base, o.options.UNMANIC_SCAN !== '0'))
+    if (o.kind === 'unmanic') await t('tc-library', async () => {
+      const first = await setUnmanicLibrary(sd, base, o.options.UNMANIC_SCAN !== '0')
+      const libs = (o.mediaLibraries ?? []).filter(l => l.type === 'library')
+      if (!libs.length) return first
+      try { return `${first} ${await addUnmanicLibraries(sd, base, libs, o.options.UNMANIC_SCAN !== '0')}` } catch (e: any) { return { status: 'done' as const, detail: `${first} Your media folders did not become libraries: ${String(e?.message ?? e).slice(0, 300)}` } }
+    })
     await t('tc-workers', () => setUnmanicWorkers(sd, base, Number(o.options.UNMANIC_WORKERS || 1)))
     if (o.kind === 'unmanic-worker') {
       const main = parseMainUrl(o.options.TC_MAIN_URL ?? '', UNMANIC_PORT)!
@@ -302,6 +310,11 @@ export async function tcRunSetup(o: TcRunInput, step: (id: string) => StepRef, d
     await t('tc-ready', async () => { await waitForTdarr(sd, base); return `The Tdarr server answers at ${base}.` })
     const s = step('tc-node')
     await waitForTdarrNode(sd, base, o.hostname, s)
+    await t('tc-libraries', async () => {
+      const libs = (o.mediaLibraries ?? []).filter(l => l.type === 'library')
+      if (!libs.length) return { status: 'skipped' as const, detail: 'No media folders were chosen. Add libraries in Tdarr under Libraries.' }
+      try { return await addTdarrLibraries(sd, base, libs, () => randomBytes(6).toString('hex')) } catch (e: any) { return { status: 'skipped' as const, detail: `Your media folders did not become libraries: ${String(e?.message ?? e).slice(0, 300)}. Add them in Tdarr under Libraries.` } }
+    })
     await t('tc-plugin', async () => ({ status: 'skipped', detail: `HyperProx has no Tdarr plug-in yet, so it only links to Tdarr: ${base}. Add your library folders (such as /data/media/tv) under Libraries there.` }))
     return { url: base, apps: [{ id: 'tdarr', name: 'Open Tdarr', url: base }], followUp: { recipeId: 'tdarr-node', label: 'Add a node on another cluster node', url: base } }
   }
@@ -358,7 +371,10 @@ async function runPlexSetup(o: TcRunInput, step: (id: string) => StepRef, sd: Pl
 
     await chore('tc-libraries', 'Adding the libraries', async token => {
       if (o.options.PLEX_LIBRARIES === '0') return { status: 'skipped' as const, detail: 'Not asked for. Add libraries in Plex under Settings, Libraries.' }
-      return await addLibraries(sd, base, token)
+      const out = await addLibraries(sd, base, token)
+      // The folders the person mounted become libraries too (read back from Plex).
+      const extra = await addMediaLibraries(sd, base, o.mediaLibraries ?? [], token)
+      return extra ? { status: out.status, detail: `${out.detail} ${extra}`.trim() } : out
     })
 
     let claimed = false
