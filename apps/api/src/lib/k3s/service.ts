@@ -433,6 +433,13 @@ export class K3sService {
       .map(([key, v]) => ({ key, label: v.outcome.label, message: v.outcome.message ?? '', at: v.at }))
   }
 
+  /** Forget that a login could not be read there, so the next pass looks inside the guest again (a pass remembers a miss for an hour). */
+  forgetMisses(): number {
+    const n = [...this.autoMiss.values()].filter(v => v.outcome.did === 'needs_credential').length
+    for (const [k, v] of [...this.autoMiss]) if (v.outcome.did === 'needs_credential') this.autoMiss.delete(k)
+    return n
+  }
+
   /**
    * One pass: every guest where a Kubernetes API answered (the shared scan) or the Catalogue installed K3s, and that
    * is not connected yet, is looked inside (read-only, through the guarded executor) for K3s's admin login. Found:
