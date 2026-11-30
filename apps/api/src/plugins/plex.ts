@@ -12,6 +12,7 @@ import type { Plugin, PluginContext, PluginTileData, PluginDetail, PluginMetric 
 import type { PlexVisual } from '../lib/plugin-visual-types'
 import { artRef } from '../lib/plex-art'
 import { accountNames, historyStats, librarySections, plexSessions, sectionCount, withTautulliQuality } from '../lib/plex-direct'
+import { plexProvider } from '../lib/app-updates/plex-app'
 
 function mbps(kbps: number): string {
   if (!kbps) return '0 Mbps'
@@ -397,6 +398,7 @@ async function plexVisual(ctx: PluginContext): Promise<PlexVisual> {
 }
 
 export const plexPlugin: Plugin = {
+  appUpdates: [plexProvider],
   manifest: {
     id:   'plex',
     name: 'Plex activity',

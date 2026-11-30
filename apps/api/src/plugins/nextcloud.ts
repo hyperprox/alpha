@@ -20,6 +20,7 @@ import type { TileRow } from '../lib/nextcloud'
 import { stripAddresses } from '../lib/redact-addresses'
 import { asOfText, clockAt } from '../lib/ai/when'
 import '../lib/nextcloud'
+import { nextcloudProvider } from '../lib/app-updates/nextcloud-app'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 export function tileOf(rows: TileRow[]): PluginTileData {
@@ -49,6 +50,7 @@ export function detailOf(rows: TileRow[]): PluginDetail {
 }
 
 export const nextcloudPlugin: Plugin = {
+  appUpdates: [nextcloudProvider],
   manifest: {
     id: 'nextcloud',
     name: 'Nextcloud',

@@ -27,6 +27,8 @@ import { plainLines } from '../lib/arr-queue/lines'
 import { requestsStuckCount } from '../lib/arr-queue/stuck-hook'
 import { bytes as fmtBytes } from '../lib/arr-queue/format'
 import { tunarrProvider } from '../lib/arr-tunarr/provider'
+import { composeProvider } from '../lib/app-updates/compose-app'
+import { ARRSTACK_APP } from '../lib/app-updates/app-sources'
 
 type Tone = 'good' | 'warn' | 'bad'
 const EPISODE = /[Ss]\d{1,2}[Ee]\d{1,2}|\b\d{1,2}x\d{2}\b/
@@ -739,5 +741,5 @@ export const arrstackPlugin: Plugin = {
   },
 
   // Tunarr, when it runs in a guest's Docker: the Updates page shows when it is behind (lib/arr-tunarr/provider.ts).
-  appUpdates: [tunarrProvider],
+  appUpdates: [composeProvider(ARRSTACK_APP), tunarrProvider],
 }

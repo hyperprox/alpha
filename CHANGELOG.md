@@ -43,6 +43,16 @@ know or do before they install. Newest entry at the top.
 - **Create from template** works for containers and VMs: it suggests the best node, an ID and an address from your naming rule, makes the root password or SSH key and keeps it in the vault, can add the guest to HA and a backup job, and shows you the plan before it runs. It then runs as a tracked job with live output.
 - Every change is confirmed, kept to admins, refused to API tokens and written to the audit log.
     - Technical: `/api/templates/*` (`routes/templates.ts`, `lib/templates`). Uses Proxmox's `aplinfo`, storage `download-url`, qemu `clone`/`template` and the normal create calls; a running job holds a busy marker so deploys wait.
+## 2026-11-30 — Update programs from inside their plug-ins
+
+### New
+- Every plug-in whose software HyperProx can update now has an **Updates** card: each program with its installed version, the newest version, "Up to date" or "Update available", and when it was checked. Arr Stack (Sonarr, Radarr, Prowlarr, Lidarr, qBittorrent, gluetun, Seerr), Plex, Immich, Nextcloud, Open WebUI, Ollama and MeshCentral update from there with the same snapshot, confirmation, live output and roll back as before.
+- Every update shows **what changed**: the release notes of each version between yours and the newest, newest first, with breaking changes, migrations and deprecations highlighted, and a link to the full notes. When the notes cannot be read it says "No changelog available" and still links to them.
+- **Update all** in a plug-in runs its waiting updates one at a time and stops at the first failure.
+- Plex warns when people are watching ("2 people are watching") and offers **Update anyway** or **Update when idle**. A Plex update never touches the NVIDIA driver.
+- A plug-in's "What needs you" section now says "N updates available", with the button beside it.
+- Home Assistant, QNAP firmware, MikroTik RouterOS and ASUS firmware show their version and changelog with a link to where you update them. They are not updated from HyperProx, and the card says why.
+    - Technical: new providers in lib/app-updates (compose-app, plex-app, nextcloud-app), changelog.ts, show-only.ts; route GET /api/updates/plugin-apps; the version parser accepts a fourth build number.
 
 ## 2026-11-30 — Edit the updates policy on the page
 

@@ -18,6 +18,18 @@ import {
   GUARD_LIST, GUARD_RULE_COMMENT, guardView, isSoftwareMac, isStrayAddress, neighbourIndex, overlaps, ownSubnets, routedSubnets,
   portIndex, portText, type GuardView,
 } from '../lib/mikrotik-lan'
+import { fetchJson, httpGet } from '../lib/app-updates/net'
+import type { Fetchers } from '../lib/app-updates/show-only'
+import { routerOsUpdate } from '../lib/app-updates/show-only'
+
+const fetchers: Fetchers = {
+  json: fetchJson,
+  async text(url) {
+    const r = await httpGet(url, { timeoutMs: 15_000 })
+    if (r.status !== 200) throw new Error(`${new URL(url).host} answered HTTP ${r.status}`)
+    return r.body
+  },
+}
 
 type Row = { label: string; value: string; tone?: 'good' | 'warn' | 'bad' }
 
@@ -404,6 +416,12 @@ export function guardForPage(g: GuardView): NonNullable<RouterVisual['lan']>['gu
 }
 
 export const mikrotikPlugin: Plugin = {
+  async updateInfo(ctx: PluginContext) {
+    const [resource, identity] = await Promise.all([ctx.get('/rest/system/resource'), ctx.get('/rest/system/identity').catch(() => ({} as any))])
+    const r = Array.isArray(resource) ? resource[0] : resource
+    const i = Array.isArray(identity) ? identity[0] : identity
+    return [await routerOsUpdate(String(r?.version ?? ''), String(i?.name ?? 'the router').slice(0, 60), fetchers)]
+  },
   manifest: {
     id:   'mikrotik',
     name: 'MikroTik',
