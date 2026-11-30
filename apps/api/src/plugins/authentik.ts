@@ -41,6 +41,7 @@ export function detailOf(o: AkOverview): PluginDetail {
       { label: 'Failed (24 h)', value: String(failed(o)), tone: failed(o) >= 10 ? 'bad' : 'good' },
       { label: 'Outposts not reporting', value: String(o.outposts.filter(p => p.healthy === false).length), tone: o.outposts.some(p => p.healthy === false) ? 'bad' : 'good' },
     ],
+    tables: [],
   }
 }
 

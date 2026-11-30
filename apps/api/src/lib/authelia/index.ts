@@ -32,7 +32,7 @@ export interface Layout { dir: string; inDir: string; runtime: 'docker' | 'syste
 
 /** The settings as a checked layout, or a refusal in words. Nothing unchecked reaches a command. */
 export function layoutOf(s: Record<string, string>): Layout {
-  const dir = (s.config_dir || '/opt/authelia/config').trim().replace(/\/+$/, '')
+  const dir = (s.config_path || '/opt/authelia/config').trim().replace(/\/+$/, '')
   const inDir = (s.container_config_dir || '/config').trim().replace(/\/+$/, '')
   const runtime = (s.runtime || 'docker').trim().toLowerCase()
   const name = (s.service || 'authelia').trim()
