@@ -174,6 +174,7 @@ export function AttentionFeed({ items }: { items: Attention[] }) {
               <div className="min-w-0">
                 <b className="text-sm" style={{ color: a.severity === 'crit' ? 'var(--crit)' : 'var(--text-bright)' }}>{a.severity === 'crit' && <span className={vs.srOnly}>Critical: </span>}{a.title}</b>
                 <small className="block text-xs" style={{ color: 'var(--text-muted)' }}>{a.clusterName} · {a.detail}</small>
+                <Link href={a.kind === 'home' ? '/dashboard' : `/clusters/${a.clusterId}`} className="text-xs font-semibold" style={{ color: clusterColor(a.kind) }}>Open {a.clusterName} <span aria-hidden>→</span></Link>
               </div>
             </li>
           ))}

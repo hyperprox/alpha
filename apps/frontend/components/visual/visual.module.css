@@ -271,6 +271,12 @@ a.nodeTile:hover { border-color: var(--hx-line-hi); }
 .feed li[data-tone="bad"]::before { background: var(--crit); box-shadow: 0 0 6px color-mix(in srgb, var(--crit) var(--glow), transparent); }
 .feed li[data-tone="off"]::before { background: transparent; border: 1px solid var(--text-dimmer); box-shadow: none; }
 .feed li b { color: var(--text-bright); font-weight: 600; }
+.feed li .feedActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; align-items: center; }
+.feed li .feedLink { font: 500 .72rem var(--font-mono); color: var(--hx-accent); text-decoration: none; letter-spacing: .04em; }
+.feed li .feedLink:hover { text-decoration: underline; text-underline-offset: 3px; }
+.feedBtn { border: 1px solid var(--hx-line-hi); background: var(--hx-deep); border-radius: 8px; padding: 4px 10px; font: 600 .74rem var(--font-body); color: var(--text); cursor: pointer; min-height: 30px; }
+.feedBtn:hover:not(:disabled) { border-color: var(--hx-accent); }
+.feedBtn:disabled { opacity: .45; cursor: default; }
 .feed li small { display: block; font: 500 .66rem var(--font-mono); color: var(--text-muted); }
 
 /* ── plug-in tiles ── */

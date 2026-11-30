@@ -385,14 +385,22 @@ export async function readPanel(c: ClusterInfo, deps: PanelDeps): Promise<Cluste
   const vms = (vmsR.status === 'fulfilled' ? vmsR.value ?? [] : []).filter((v: any) => (v.type === 'lxc' || v.type === 'qemu') && Number(v.template ?? 0) !== 1)
   base.guests = { running: vms.filter((v: any) => v.status === 'running').length, total: vms.length }
 
-  // Storage: each shared storage once, each local one per node; only active ones with a size.
+  // Storage: each shared storage once, each local one per node; only active ones with a size. A NAS seen through
+  // several storages counts once, the same rule as the dashboard's (components/dashboard/summaries.ts countedStorages).
   const seen = new Set<string>()
+  const netSeen: Array<{ total: number; used: number }> = []
   let sUsed = 0, sTotal = 0
   for (const s of (storR.status === 'fulfilled' ? storR.value ?? [] : [])) {
     if (s.status !== 'available' || !(s.maxdisk > 0)) continue
     const key = Number(s.shared) === 1 ? `shared:${s.storage}` : `${s.node}:${s.storage}`
     if (seen.has(key)) continue
     seen.add(key)
+    // One NAS shown through several storages (NFS share, backup datastore) reports the same figures: count it once.
+    if (Number(s.shared) === 1 && ['nfs', 'cifs', 'pbs'].includes(String(s.plugintype ?? ''))) {
+      const me = { total: Number(s.maxdisk), used: Number(s.disk ?? 0) }
+      if (netSeen.some(o => sameVolume(o, me))) continue
+      netSeen.push(me)
+    }
     sUsed += s.disk ?? 0; sTotal += s.maxdisk
     const p = pct(s.disk ?? 0, s.maxdisk)
     if ((p ?? 0) >= 90) att('warn', `Storage ${s.storage} is ${p}% full`, Number(s.shared) === 1 ? 'Shared storage.' : `On ${s.node}.`)

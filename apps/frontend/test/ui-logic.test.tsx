@@ -41,9 +41,9 @@ test('a stopped HA guest is not attention, and the headline count equals the lis
   assert.equal(isDeliberatelyStopped(ha[1] as any), true)
   const s = summarizeHA(ha) as any
   assert.equal(s.wanted, 2); assert.equal(s.stopped, 1)
-  const items = buildAttention({ nodes: [{ node: 'node-a', status: 'online' }], quorate: true, ceph: { status: 'HEALTH_WARN', checks: { POOL_NO_REDUNDANCY: {}, X: {} } }, storagePct: 40, ha, unreachable: [], alerts: [] })
+  const items = buildAttention({ nodes: [{ node: 'node-a', status: 'online' }], quorate: true, ceph: { status: 'HEALTH_WARN', checks: { POOL_NO_REDUNDANCY: {}, X: {} } }, storagePct: 40, ha, unreachable: [], alerts: [], accepted: { POOL_NO_REDUNDANCY: { by: 'owner' } } })
   assert.equal(items.some(i => i.key === 'ha-s1'), false)
-  assert.equal(attentionItems(items).length, 2) // ct:2 and Ceph X; the intentional pool note is not counted
+  assert.equal(attentionItems(items).length, 2) // ct:2 and Ceph X; the accepted pool note is not counted
   assert.equal(attentionTitle(items), '2 things need attention')
 })
 
@@ -106,8 +106,8 @@ test('deleting a guest needs its exact name', () => {
 test('the dashboard and Monitoring count Ceph the same: its checks, not the summary alert as well', () => {
   const checks = { POOL_NO_REDUNDANCY: {}, A: {}, B: {}, C: {}, D: {} }
   const alert = { name: 'CephHealthWarning', severity: 'warning', state: 'firing', summary: 'CEPH cluster is in WARNING state' }
-  const items = buildAttention({ nodes: [], quorate: true, ceph: { status: 'HEALTH_WARN', checks }, storagePct: 10, ha: [], unreachable: [], alerts: [alert] })
-  assert.equal(attentionItems(items).length, 4, 'the four checks; the intentional one and the summary alert do not count')
+  const items = buildAttention({ nodes: [], quorate: true, ceph: { status: 'HEALTH_WARN', checks }, storagePct: 10, ha: [], unreachable: [], alerts: [alert], accepted: { POOL_NO_REDUNDANCY: { by: 'owner' } } })
+  assert.equal(attentionItems(items).length, 4, 'the four checks; the accepted one and the summary alert do not count')
   const noChecks = buildAttention({ nodes: [], quorate: true, ceph: null, storagePct: 10, ha: [], unreachable: [], alerts: [alert] })
   assert.equal(attentionItems(noChecks).length, 1, 'without the checks, the alert still counts')
 })

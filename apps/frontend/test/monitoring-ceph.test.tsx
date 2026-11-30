@@ -8,8 +8,9 @@ const WARN = { health: { status: 'HEALTH_WARN', checks: {
   BLUESTORE_SLOW_OP_ALERT: { severity: 'HEALTH_WARN', summary: { message: '2 OSD(s) experiencing slow operations' } },
 } } }
 
-test('Ceph warnings are Monitoring warnings, with no node, the intentional one left out', () => {
-  const c = cephAlerts(WARN)
+test('Ceph warnings are Monitoring warnings, with no node, an accepted one left out', () => {
+  assert.equal(cephAlerts(WARN).length, 2, 'nothing is intentional until the owner accepts it')
+  const c = cephAlerts(WARN, { POOL_NO_REDUNDANCY: { by: 'owner' } })
   assert.deepEqual(c.map(a => [a.name, a.severity, a.node]), [['Ceph: BLUESTORE_SLOW_OP_ALERT', 'warning', '']])
   assert.equal(cephAlerts({ health: { status: 'HEALTH_OK', checks: {} } }).length, 0)
   assert.equal(cephAlerts(null).length, 0)
