@@ -70,6 +70,7 @@ export default function CataloguePage() {
   const [nodes,   setNodes]   = useState<NodeLogin[]>([])
   const [canInstall, setCanInstall] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [job,     setJob]     = useState<Job | null>(null)
   const [notice,  setNotice]  = useState<string | null>(null)
   const [wizard,  setWizard]  = useState<Recipe | null>(null)
@@ -103,7 +104,8 @@ export default function CataloguePage() {
       setRecipes(res.data.recipes)
       setNodes(res.data.nodes)
       setCanInstall(res.data.canInstall)
-    }
+      setLoadError(false)
+    } else setLoadError(true)
     setLoading(false)
   }, [])
 
@@ -193,13 +195,20 @@ export default function CataloguePage() {
         ]}
         actions={<div className={styles.row} style={{ gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className={styles.btn} onClick={() => void detect(true)} disabled={detectState === 'loading'}>{detectState === 'loading' ? 'Looking for running apps…' : 'Look again'}</button>
-          <Link href="/catalogue/settings" className={styles.btn} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Container ID rule →</Link>
+          <Link href="/settings/naming" className={styles.btn} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Naming &amp; addresses →</Link>
         </div>}>
         <p style={{ margin: 0, maxWidth: 680, fontSize: 15, lineHeight: 1.6, color: 'var(--text-soft)' }}>
           HyperProx talks to things you already run. This is for the ones you do not. Each install walks you through
           its size, the node it goes on, its ID and its network, and shows the exact plan before anything is created.
         </p>
       </HudHeader>
+
+      {loadError && (
+        <div className={styles.callout} role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, color: 'var(--crit)' }}>
+          <span style={{ flex: 1 }}>The list of apps could not be loaded, so what you see may be empty or out of date.</span>
+          <button type="button" onClick={() => void load()} className={styles.btn}>Try again</button>
+        </div>
+      )}
 
       {notice && (
         <div className={styles.callout} role="status" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -211,12 +220,17 @@ export default function CataloguePage() {
       {/* ── Node logins. Nothing installs without one, so it leads. ────────── */}
       <Panel title="Node logins" sub={canInstall ? 'ready to install' : 'needed before any install'}
         actions={<Pill tone={canInstall ? 'good' : 'warn'}>{canInstall ? 'logged in' : 'needs a node login'}</Pill>}>
-        <p style={{ margin: '0 0 14px', fontSize: 14, lineHeight: 1.6, color: 'var(--text-muted)', maxWidth: 680 }}>
-          Installs run with <span className="font-mono" style={{ fontSize: 13, color: ACCENT }}>pct exec</span> from the node, not by SSH into the
-          container — a container a minute old has no login, may have no sshd, and may not have an address yet.
-          So HyperProx needs a login for the nodes: add it once on the Setup checklist, where it is tested on every
-          node before it is stored. It is not shared with the Terminal&rsquo;s guest login.
-        </p>
+        {canInstall ? (
+          <p style={{ margin: '0 0 14px', fontSize: 14, color: 'var(--text-muted)' }}>
+            Node logins {loginCount}/{nodes.length} ready. Installs use them to set up each new container from its node.
+          </p>
+        ) : (
+          <p style={{ margin: '0 0 14px', fontSize: 14, lineHeight: 1.6, color: 'var(--text-muted)', maxWidth: 680 }}>
+            Installs set up each new container from its node, because a container a minute old has no login of its own and may
+            not have an address yet. So HyperProx needs a login for the nodes: add it once on the Setup checklist, where it is
+            tested on every node before it is stored. It is not shared with the Terminal&rsquo;s guest login.
+          </p>
+        )}
 
         <ul className={styles.dots} style={{ marginBottom: 16 }} aria-label="Node logins">
           {nodes.map(n => (
@@ -350,7 +364,7 @@ export default function CataloguePage() {
         <Panel title="Seerr is waiting" sub={`${seerrJobs.length} Arr Stack${seerrJobs.length > 1 ? 's' : ''}`}>
           <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-muted)' }}>
             Seerr was installed but not started, because a Seerr nobody has signed in to belongs to whoever opens it first.
-            Connect Plex in HyperProx (the Plex plug-in&rsquo;s server and token), then press Finish Seerr: it starts Seerr,
+            Connect Plex in HyperProx (the <a href="/plugins/plex" style={{ color: 'var(--accent)' }}>Plex plug-in</a>&rsquo;s server and token), then press Finish Seerr: it starts Seerr,
             signs it in with that Plex account and connects it to Sonarr and Radarr.
           </p>
           <ul className={styles.guests} aria-label="Seerr waiting">

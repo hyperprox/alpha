@@ -24,14 +24,16 @@ const STATE: Record<RemoteCell['state'], { tone: 'good' | 'warn' | 'crit' | 'mut
   'missing':       { tone: 'crit',   label: 'Missing',         hint: 'HyperProx installed it, but the provider no longer lists the device (deleted in its console?).' },
   'not-installed': { tone: 'muted',  label: 'Not installed',   hint: 'Not on this machine.' },
   'manual':        { tone: 'accent', label: 'Manual install',  hint: 'Windows or macOS: install the app yourself with a one-time key.' },
-  'unconfigured':  { tone: 'muted',  label: '—',               hint: 'Set the provider up under Settings → Credentials → Remote access.' },
+  'unconfigured':  { tone: 'muted',  label: '—',               hint: 'Set the provider up under Settings → Remote access.' },
   'unknown':       { tone: 'muted',  label: 'Unknown',         hint: 'The provider could not be asked.' },
   'signed-out':    { tone: 'warn',   label: 'Signed out',      hint: 'The client is installed and running, but not signed in.' },
-  'unchecked':     { tone: 'muted',  label: 'Not checked',     hint: 'Not looked at yet. An admin can press Refresh to check every machine.' },
+  'unchecked':     { tone: 'muted',  label: 'Not checked',     hint: 'Not looked at yet. An admin can press Check every machine now in the Providers panel.' },
   'excluded':      { tone: 'muted',  label: 'Excluded',        hint: 'HyperProx never looks inside this guest or changes it (VPN exclusions, or the Proxmox tag hyperprox-ignore).' },
 }
 
-export function StateBadge({ cell }: { cell: RemoteCell }) {
+/** `checking`: the first look at every machine has not finished, so "Not installed" would be a guess. */
+export function StateBadge({ cell, checking }: { cell: RemoteCell; checking?: boolean }) {
+  if (checking && cell.state === 'not-installed') return <Badge tone="muted" title="HyperProx is still looking at this machine.">Checking…</Badge>
   const s = STATE[cell.state]
   return <Badge tone={s.tone} title={s.hint}>{s.label}</Badge>
 }
@@ -43,8 +45,8 @@ export function foundUnmanaged(cell: RemoteCell): boolean {
   return !cell.managed && !!cell.detectedText && cell.detectedText !== 'not installed'
 }
 
-function Cell({ row, provider, cell, admin, busy, configured, onAction }: {
-  row: RemoteMachineRow; provider: RemoteProviderId; cell: RemoteCell; admin: boolean; busy: boolean; configured: boolean
+function Cell({ row, provider, cell, admin, busy, configured, checking, onAction }: {
+  row: RemoteMachineRow; provider: RemoteProviderId; cell: RemoteCell; admin: boolean; busy: boolean; configured: boolean; checking?: boolean
   onAction: (a: CellAction, row: RemoteMachineRow, p: RemoteProviderId) => void
 }) {
   const installed = cell.managed && cell.state !== 'not-installed'
@@ -53,7 +55,7 @@ function Cell({ row, provider, cell, admin, busy, configured, onAction }: {
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-1.5">
-        <StateBadge cell={cell} />
+        <StateBadge cell={cell} checking={checking} />
         {cell.pending && <Badge tone="warn" title="The provider is waiting for this device to be approved">approval</Badge>}
         {cell.loginPending && <Badge tone="warn" title="Waiting for a sign-in; admins can open the link in the panel">sign-in</Badge>}
         {cell.expiryWarning && <Badge tone="warn" title={cell.expiresAt ? `Key expires ${fmtTime(cell.expiresAt)}` : ''}>key expires soon</Badge>}
@@ -106,7 +108,7 @@ function Cell({ row, provider, cell, admin, busy, configured, onAction }: {
           ) : cell.state === 'not-installed' ? (
             <>
               <Btn small kind="primary" disabled={busy || !row.running || !configured} onClick={act('one-click')}
-                   title={!configured ? 'Installing needs an API key (for the one-time install key): add it under Settings → Credentials → Remote access' : row.running ? 'Install with the defaults from VPN settings' : 'Not running'}>Install</Btn>
+                   title={!configured ? 'Installing needs an API key (for the one-time install key): add it under Settings → Remote access' : row.running ? 'Install with the defaults from VPN settings' : 'Not running'}>Install</Btn>
               <Btn small disabled={busy || !row.running || !configured} onClick={act('install')}>Advanced…</Btn>
               {(row.kind === 'host' || row.kind === 'qemu') && <Btn small disabled={busy} onClick={act('manual-key')}>One-time key…</Btn>}
             </>
@@ -117,8 +119,8 @@ function Cell({ row, provider, cell, admin, busy, configured, onAction }: {
   )
 }
 
-export function MachinesTable({ rows, admin, busy, selected, onSelect, onAction, configured = {} }: {
-  rows: RemoteMachineRow[]; admin: boolean; busy: boolean; configured?: Partial<Record<RemoteProviderId, boolean>>
+export function MachinesTable({ rows, admin, busy, selected, onSelect, onAction, configured = {}, checking }: {
+  rows: RemoteMachineRow[]; admin: boolean; busy: boolean; checking?: boolean; configured?: Partial<Record<RemoteProviderId, boolean>>
   selected: Set<string>; onSelect: (ids: string[], on: boolean) => void
   onAction: (a: CellAction, row: RemoteMachineRow, p: RemoteProviderId) => void
 }) {
@@ -160,7 +162,7 @@ export function MachinesTable({ rows, admin, busy, selected, onSelect, onAction,
               {PROVIDERS.map(p => (
                 <td key={p} className="px-4 py-2.5 max-sm:block max-sm:px-2 max-sm:py-1.5">
                   <div className="sm:hidden font-mono text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-dimmer)' }} aria-hidden>{PROVIDER_LABEL[p]}</div>
-                  <Cell row={r} provider={p} cell={r.cells[p]} admin={admin} busy={busy} configured={!!configured[p]} onAction={onAction} />
+                  <Cell row={r} provider={p} cell={r.cells[p]} admin={admin} busy={busy} configured={!!configured[p]} checking={checking} onAction={onAction} />
                 </td>
               ))}
             </tr>

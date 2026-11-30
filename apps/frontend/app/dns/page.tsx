@@ -4,6 +4,7 @@ import { failureText } from '@/lib/api'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useFocusTrap } from '@/lib/focus-trap'
 import { alpha } from '@/lib/theme'
+import { ConfirmDialog } from '@/components/vault/ConfirmDialog'
 import { dnsLoadState, CONNECT_DNS_HREF } from '@/lib/dns-state'
 import { Details, GlowBars, HudHeader, Page, Panel, Pill, styles, type StatChip } from '@/components/visual/kit'
 import { GlobeIcon, SplitIcon, MailIcon, CheckCircleIcon, WrenchIcon, LockIcon } from '@/components/dns/icons'
@@ -50,6 +51,14 @@ const enc = encodeURIComponent
 /** The record's own path, plus its id when Cloudflare has several values on the name. */
 const recordPath = (domain: string, r: DNSRecord) =>
   `/api/dns/domains/${enc(domain)}/records/${enc(r.type)}/${enc(r.name)}${r.id ? `?id=${enc(r.id)}` : ''}`
+
+/** 10.x, 172.16-31.x, 192.168.x and 127.x: addresses that only work inside a network. */
+function isPrivateIp(ip: string): boolean {
+  const m = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(ip.trim())
+  if (!m) return false
+  const a = Number(m[1]), b = Number(m[2])
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
 
 function ttlLabel(ttl: number): string {
   if (ttl === 1) return 'Auto'
@@ -146,7 +155,7 @@ const INTENTS = [
   },
 ]
 
-const EMAIL_PROVIDERS: Record<string, { name: string; custom?: boolean; records: { priority: number; data: string }[] }> = {
+const EMAIL_PROVIDERS: Record<string, { name: string; custom?: boolean; needsHost?: 'tenant'; records: { priority: number; data: string }[] }> = {
   google: {
     name: 'Google Workspace',
     records: [
@@ -160,6 +169,7 @@ const EMAIL_PROVIDERS: Record<string, { name: string; custom?: boolean; records:
   microsoft: {
     name: 'Microsoft 365',
     records: [{ priority: 0, data: '<tenant>.mail.protection.outlook.com.' }],
+    needsHost: 'tenant',
   },
   proton: {
     name: 'Proton Mail',
@@ -197,6 +207,27 @@ const EMAIL_PROVIDERS: Record<string, { name: string; custom?: boolean; records:
   },
 }
 
+/**
+ * The mail records to create for a provider. Microsoft 365 and Custom need a name typed in, so
+ * a placeholder or an empty value is refused instead of being written to the DNS provider.
+ */
+function resolveMx(key: string, host: string, priority: number):
+  | { ok: true; records: { priority: number; data: string }[] }
+  | { ok: false; error: string } {
+  const prov = EMAIL_PROVIDERS[key]
+  if (!prov) return { ok: false, error: 'Pick an email provider.' }
+  if (!prov.custom && !prov.needsHost) return { ok: true, records: prov.records }
+  let h = host.trim()
+  if (!h) return { ok: false, error: prov.needsHost ? 'Enter your Microsoft 365 tenant name.' : 'Enter your mail server.' }
+  if (/[<>\s]/.test(h)) return { ok: false, error: 'That name has characters a mail server name cannot have.' }
+  if (prov.needsHost) {
+    // Accept either "contoso" or the full address.
+    if (!h.includes('.')) h = `${h}.mail.protection.outlook.com`
+  }
+  if (!h.endsWith('.')) h += '.'
+  return { ok: true, records: [{ priority: prov.needsHost ? prov.records[0].priority : priority, data: h }] }
+}
+
 function RecordModal({ record, domain, provider, onClose, onSave, wanIp }: {
   record:  DNSRecord | null
   domain:  string
@@ -213,6 +244,9 @@ function RecordModal({ record, domain, provider, onClose, onSave, wanIp }: {
   // Wizard state (create only)
   const [intent,        setIntent]        = useState<string | null>(null)
   const [emailProvider, setEmailProvider] = useState<string>('google')
+  // Microsoft 365 needs the tenant name; Custom needs the whole mail server. Neither can be guessed.
+  const [mailHost, setMailHost] = useState('')
+  const [mailPriority, setMailPriority] = useState(10)
 
   // Form state
   const [form,    setForm]    = useState<DNSRecord>(record ?? EMPTY)
@@ -266,8 +300,9 @@ function RecordModal({ record, domain, provider, onClose, onSave, wanIp }: {
         if (!json.success) throw new Error(json.error || 'Failed to save record')
       } else if (intent === 'email') {
         // Create all MX records for the selected provider
-        const provider = EMAIL_PROVIDERS[emailProvider]
-        for (const mx of provider.records) {
+        const mxList = resolveMx(emailProvider, mailHost, mailPriority)
+        if (!mxList.ok) { setError(mxList.error); setSaving(false); return }
+        for (const mx of mxList.records) {
           await saveRecord({ type: 'MX', name: '@', data: mx.data, ttl: 3600, priority: mx.priority })
         }
       } else {
@@ -373,10 +408,19 @@ function RecordModal({ record, domain, provider, onClose, onSave, wanIp }: {
             {EMAIL_PROVIDERS[emailProvider].custom ? (
               <div className="space-y-2">
                 <div className="text-sm" style={{ color: 'var(--text-soft)' }}>Enter your mail server:</div>
-                <input style={INPUT} placeholder="mail.yourdomain.com."
-                  value={form.data} onChange={e => set('data', e.target.value)} />
-                <input style={INPUT} type="number" placeholder="Priority (e.g. 10)"
-                  value={form.priority ?? 10} onChange={e => set('priority', Number(e.target.value))} />
+                <input style={INPUT} placeholder="mail.yourdomain.com." aria-label="Mail server"
+                  value={mailHost} onChange={e => setMailHost(e.target.value)} />
+                <input style={INPUT} type="number" placeholder="Priority (e.g. 10)" aria-label="Priority"
+                  value={mailPriority} onChange={e => setMailPriority(Number(e.target.value))} />
+              </div>
+            ) : EMAIL_PROVIDERS[emailProvider].needsHost ? (
+              <div className="space-y-2">
+                <div className="text-sm" style={{ color: 'var(--text-soft)' }}>Your Microsoft 365 tenant name (the part before .onmicrosoft.com):</div>
+                <input style={INPUT} placeholder="contoso" aria-label="Microsoft 365 tenant name"
+                  value={mailHost} onChange={e => setMailHost(e.target.value)} />
+                <div className="text-xs font-mono" style={{ color: 'var(--text-dimmer)' }}>
+                  MX @ {(mailHost.trim() || 'tenant').replace(/\.$/, '')}{mailHost.includes('.') ? '' : '.mail.protection.outlook.com'}. priority: 0
+                </div>
               </div>
             ) : (
               <div className="rounded-lg p-3" style={{ background: 'var(--ground-deep)', border: '1px solid var(--border-soft)' }}>
@@ -527,8 +571,9 @@ function RecordModal({ record, domain, provider, onClose, onSave, wanIp }: {
               style={BTN_SECONDARY}>
               Cancel
             </button>
-            <button onClick={handleSave} disabled={saving}
-              style={{ ...BTN_PRIMARY, opacity: saving ? 0.5 : 1 }}>
+            <button onClick={handleSave}
+              disabled={saving || (!isEdit && intent === 'email' && !resolveMx(emailProvider, mailHost, mailPriority).ok)}
+              style={{ ...BTN_PRIMARY, opacity: saving || (!isEdit && intent === 'email' && !resolveMx(emailProvider, mailHost, mailPriority).ok) ? 0.5 : 1 }}>
               {saving ? 'Saving...' :
                isEdit ? 'Save Changes' :
                intent === 'email' ? `Create ${EMAIL_PROVIDERS[emailProvider]?.records.length} MX Records` :
@@ -552,15 +597,19 @@ function DeleteModal({ record, domain, onClose, onDelete }: {
   onDelete: () => void
 }) {
   const [deleting, setDeleting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
   useFocusTrap(box, onClose)
 
   const handleDelete = async () => {
     setDeleting(true)
     try {
-      await fetch(recordPath(domain, record), { method: 'DELETE' })
+      const res = await fetch(recordPath(domain, record), { method: 'DELETE' })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok || json.success === false) throw new Error(json.error || 'The DNS provider refused to delete this record.')
       onDelete(); onClose()
-    } finally { setDeleting(false) }
+    } catch (e: any) { setError(failureText(e)) }
+    finally { setDeleting(false) }
   }
 
   return (
@@ -575,6 +624,7 @@ function DeleteModal({ record, domain, onClose, onDelete }: {
           <span style={{ color: TYPE_COLORS[record.type] }}>{record.type}</span> {record.name}.{domain}
         </p>
         <p className="text-xs font-mono mb-5" style={{ color: 'var(--text-dimmer)' }}>→ {record.data}</p>
+        {error && <p role="alert" className="text-sm mb-4" style={{ color: 'var(--crit-soft)' }}>{error}</p>}
         <div className="flex gap-2 justify-end">
           <button onClick={onClose}
             style={BTN_SECONDARY}>Cancel</button>
@@ -592,10 +642,11 @@ function DeleteModal({ record, domain, onClose, onDelete }: {
 //  Domain selector card
 // ---------------------------------------------------------------------------
 
-function DomainCard({ domain, selected, recordCount, onSelect }: {
+function DomainCard({ domain, selected, recordCount, countFailed, onSelect }: {
   domain:      Domain
   selected:    boolean
-  recordCount: number
+  recordCount: number | undefined
+  countFailed: boolean
   onSelect:    () => void
 }) {
   const days = daysUntilExpiry(domain.expires)
@@ -627,7 +678,7 @@ function DomainCard({ domain, selected, recordCount, onSelect }: {
       </div>
       <div className="flex items-center gap-3 text-xs flex-wrap">
         <span style={{ color: 'var(--text-muted)' }}>{active ? 'active' : domain.status.toLowerCase()}</span>
-        <span style={{ color: 'var(--text-muted)' }}>{recordCount} records</span>
+        <span style={{ color: 'var(--text-muted)' }}>{recordCount !== undefined ? `${recordCount} records` : countFailed ? 'records unreadable' : '… records'}</span>
         {days !== null && (
           <span style={{ color: expiryColor }}>
             {days > 0 ? `expires in ${days}d` : 'EXPIRED'}
@@ -648,6 +699,7 @@ export default function DNSPage() {
   const [activeDomain,setActiveDomain]= useState<string | null>(null)
   const [records,     setRecords]     = useState<DNSRecord[]>([])
   const [recordCounts,setRecordCounts]= useState<Record<string, number>>({})
+  const [countFailed, setCountFailed] = useState<Record<string, boolean>>({})
   const [wanIP,       setWanIP]       = useState<string | null>(null)
   const [loading,     setLoading]     = useState(true)
   const [recLoading,  setRecLoading]  = useState(false)
@@ -658,6 +710,10 @@ export default function DNSPage() {
   const [search,      setSearch]      = useState('')
   const [ddnsRunning, setDdnsRunning] = useState(false)
   const [ddnsResult,  setDdnsResult]  = useState<string | null>(null)
+  const [ddnsError,   setDdnsError]   = useState<string | null>(null)
+  const [ddnsAsk,     setDdnsAsk]     = useState(false)
+  const [recError,    setRecError]    = useState<string | null>(null)
+  const [wanBusy,     setWanBusy]     = useState<string | null>(null)
   const [lastSync,    setLastSync]    = useState<Date | null>(null)
   const [providers,   setProviders]   = useState<ProviderStatus[]>([])
   const [notConfigured, setNotConfigured] = useState<string | null>(null)
@@ -682,20 +738,29 @@ export default function DNSPage() {
 
   // Load records for active domain
   const loadRecords = useCallback(async (domain: string) => {
-    setRecLoading(true)
+    setRecLoading(true); setRecError(null)
     try {
       const res  = await fetch(`/api/dns/domains/${enc(domain)}/records`)
-      const json = await res.json()
-      if (json.success) {
+      const json = await res.json().catch(() => null)
+      if (json?.success) {
         setRecords(json.data)
         setRecordCounts(prev => ({ ...prev, [domain]: json.data.length }))
         setLastSync(new Date())
+      } else {
+        setRecords([])
+        setRecError(failureText(json?.error ?? 'The DNS provider did not return the records.'))
       }
+    } catch (e: any) {
+      setRecords([])
+      setRecError(failureText(e))
     } finally { setRecLoading(false) }
   }, [])
 
   useEffect(() => {
-    if (activeDomain) loadRecords(activeDomain)
+    if (!activeDomain) return
+    // Drop the previous domain's rows at once so they never sit under the new name.
+    setRecords([]); setLastSync(null)
+    loadRecords(activeDomain)
   }, [activeDomain, loadRecords])
 
   // Pre-fetch record counts for all domains
@@ -706,13 +771,14 @@ export default function DNSPage() {
         const res  = await fetch(`/api/dns/domains/${enc(d.domain)}/records`)
         const json = await res.json()
         if (json.success) setRecordCounts(prev => ({ ...prev, [d.domain]: json.data.length }))
-      } catch { /* ignore */ }
+        else setCountFailed(prev => ({ ...prev, [d.domain]: true }))
+      } catch { setCountFailed(prev => ({ ...prev, [d.domain]: true })) }
     })
   }, [domains, activeDomain])
 
   const runDDNS = async () => {
     if (!activeDomain) return
-    setDdnsRunning(true); setDdnsResult(null)
+    setDdnsRunning(true); setDdnsResult(null); setDdnsError(null)
     try {
       const res  = await fetch(`/api/dns/domains/${enc(activeDomain)}/ddns`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
       const json = await res.json()
@@ -721,8 +787,31 @@ export default function DNSPage() {
         setWanIP(newIP)
         setDdnsResult(updated.length > 0 ? `Updated ${updated.length} records to ${newIP}` : `All records already point to ${newIP}`)
         if (updated.length > 0) loadRecords(activeDomain)
+      } else {
+        setDdnsError(failureText(json.error ?? 'The update did not go through. No records were changed.'))
       }
+    } catch (e: any) {
+      setDdnsError(failureText(e))
     } finally { setDdnsRunning(false) }
+  }
+
+  // Point one A record at the WAN address (the same change the edit form makes).
+  const pointAtWan = async (rec: DNSRecord) => {
+    if (!activeDomain || !wanIP) return
+    const key = `${rec.type}-${rec.name}-${rec.id ?? ''}`
+    setWanBusy(key); setDdnsError(null)
+    try {
+      const res = await fetch(recordPath(activeDomain, rec), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: wanIP, ttl: rec.ttl, priority: rec.priority }),
+      })
+      const json = await res.json().catch(() => ({}))
+      if (!json.success) throw new Error(json.error || 'The DNS provider refused the change.')
+      loadRecords(activeDomain)
+    } catch (e: any) {
+      setDdnsError(failureText(e))
+    } finally { setWanBusy(null) }
   }
 
   const filtered = records
@@ -761,7 +850,7 @@ export default function DNSPage() {
         <div role="alert">
           <div className="font-display" style={{ color: 'var(--crit)', fontSize: 22, fontWeight: 600 }}>Failed to reach the DNS provider</div>
           <div className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{error}</div>
-          <div className="text-sm mt-2" style={{ color: 'var(--text-dim)' }}>Check Settings → DNS (GoDaddy or Cloudflare)</div>
+          <div className="text-sm mt-2" style={{ color: 'var(--text-dim)' }}>Check the key in <a href={CONNECT_DNS_HREF} style={{ color: 'var(--accent)' }}>Settings → DNS</a> (GoDaddy or Cloudflare).</div>
         </div>
       </Panel>
     </Page>
@@ -780,7 +869,8 @@ export default function DNSPage() {
   if (soonest) chips.push({ label: 'next expiry', value: soonest.days > 0 ? `${soonest.days}d` : 'expired', tone: soonest.days < 30 ? 'crit' : soonest.days < 90 ? 'warn' : 'good' })
 
   const aRecords = records.filter(r => r.type === 'A')
-  const offWan = wanIP ? aRecords.filter(r => r.data !== wanIP).length : 0
+  const offWanList = wanIP ? aRecords.filter(r => r.data !== wanIP) : []
+  const offWan = offWanList.length
 
   // How many records of each type this domain has: the shape of the zone at a glance.
   const typeBars = types.map(tp => ({
@@ -802,8 +892,10 @@ export default function DNSPage() {
         label="DNS overview"
         actions={activeDomain ? (
           <>
-            <button onClick={runDDNS} disabled={ddnsRunning} className={`${styles.btn} ${styles.btnWarn}`}>
-              {ddnsRunning ? '↻ Updating...' : '↻ DDNS Update'}
+            <button onClick={() => (offWanList.length > 0 ? setDdnsAsk(true) : setDdnsResult(wanIP ? `All A records already point to ${wanIP}` : 'The WAN address is not known yet'))}
+              disabled={ddnsRunning} className={`${styles.btn} ${styles.btnWarn}`}
+              title="Change every A record in this domain to this network's current WAN address">
+              {ddnsRunning ? '↻ Updating...' : '↻ Point A records at my WAN address'}
             </button>
             <button onClick={() => setEditRecord(null)} className={`${styles.btn} ${styles.btnPri}`}>+ New Record</button>
           </>
@@ -812,6 +904,17 @@ export default function DNSPage() {
         {lastSync && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>synced {lastSync.toLocaleTimeString()}</span>}
       </HudHeader>
 
+      {ddnsError && <div className={styles.callout} role="alert" style={{ color: 'var(--crit)' }}>{ddnsError}</div>}
+      {ddnsAsk && (
+        <ConfirmDialog
+          title="Point A records at the WAN address?"
+          message={`This will change ${offWanList.length} A record${offWanList.length === 1 ? '' : 's'} in ${activeDomain} to ${wanIP}: ${offWanList.slice(0, 8).map(r => r.name).join(', ')}${offWanList.length > 8 ? ` and ${offWanList.length - 8} more` : ''}. Any that point at a private address on purpose will no longer reach it.`}
+          confirmLabel="Change them"
+          danger
+          onCancel={() => setDdnsAsk(false)}
+          onConfirm={() => { setDdnsAsk(false); runDDNS() }}
+        />
+      )}
       {ddnsResult && (
         <div className={styles.callout} role="status" style={{ color: 'var(--good)' }}>✓ {ddnsResult}</div>
       )}
@@ -837,11 +940,12 @@ export default function DNSPage() {
       )}
 
       <Panel title="Domains" sub={`${domains.length} across ${configured.length || 'the'} provider${configured.length === 1 ? '' : 's'}`}>
-        {domains.length === 0 && <p className={styles.empty}>No domains yet. Add a DNS provider under Settings → DNS, or a domain at your provider.</p>}
+        {domains.length === 0 && <p className={styles.empty}>No domains yet. Add a DNS provider under <a href={CONNECT_DNS_HREF} style={{ color: 'var(--accent)' }}>Settings → DNS</a>, or a domain at your provider.</p>}
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 15rem), 1fr))' }}>
           {domains.map(d => (
             <DomainCard key={d.domain} domain={d} selected={activeDomain === d.domain}
-              recordCount={recordCounts[d.domain] ?? 0}
+              recordCount={recordCounts[d.domain]}
+              countFailed={!!countFailed[d.domain]}
               onSelect={() => setActiveDomain(d.domain)}/>
           ))}
         </div>
@@ -850,6 +954,7 @@ export default function DNSPage() {
       {activeDomain && (
         <Panel title="Shape of this zone" sub={activeDomain}>
           {recLoading ? <p className={`${styles.empty} animate-pulse`}>Loading records...</p>
+            : recError ? <p className={styles.empty} role="alert">{recError} <button className={styles.btn} onClick={() => loadRecords(activeDomain)}>Retry</button></p>
             : records.length === 0 ? <p className={styles.empty}>No records in this domain.</p>
             : (
               <div className="flex flex-col gap-4">
@@ -925,7 +1030,17 @@ export default function DNSPage() {
                         <span style={{ color: 'var(--good)', fontSize: 10 }}>✓ WAN</span>
                       )}
                       {rec.type === 'A' && wanIP && rec.data !== wanIP && (
-                        <span style={{ color: 'var(--warn)', fontSize: 10 }}>≠ WAN ({wanIP})</span>
+                        <>
+                          <span style={{ color: isPrivateIp(rec.data) ? 'var(--text-dim)' : 'var(--warn)', fontSize: 10 }}
+                            title={isPrivateIp(rec.data) ? 'A private address: normal for a name that only works inside the network' : undefined}>
+                            {isPrivateIp(rec.data) ? 'private address' : `≠ WAN (${wanIP})`}
+                          </span>
+                          <button onClick={() => pointAtWan(rec)} disabled={wanBusy !== null} className="ml-2 underline"
+                            style={{ color: 'var(--accent)', fontSize: 10 }}
+                            aria-label={`Point ${rec.name} at the WAN address ${wanIP}`}>
+                            {wanBusy === `${rec.type}-${rec.name}-${rec.id ?? ''}` ? 'changing…' : 'Use WAN address'}
+                          </button>
+                        </>
                       )}
                       {typeof rec.proxied === 'boolean' && rec.proxiable !== false && (
                         <span className="ml-1" style={{ color: rec.proxied ? 'var(--warn)' : 'var(--text-dim)', fontSize: 10 }}
@@ -947,7 +1062,12 @@ export default function DNSPage() {
                     </td>
                   </tr>
                 ))}
-                {!recLoading && filtered.length === 0 && (
+                {!recLoading && recError && (
+                  <tr><td colSpan={5} className="text-center" role="alert" style={{ color: 'var(--crit)' }}>
+                    Could not load the records: {recError} <button className={styles.btn} onClick={() => loadRecords(activeDomain)}>Retry</button>
+                  </td></tr>
+                )}
+                {!recLoading && !recError && filtered.length === 0 && (
                   <tr><td colSpan={5} className="text-center" style={{ color: 'var(--text-muted)' }}>No records match filter</td></tr>
                 )}
               </tbody>

@@ -403,7 +403,7 @@ function InstancesPanel({ instances, kinds, admin, onChanged }: { instances: Ins
   return (
     <Panel title="Proxies" sub={`${instances.length} connected`}
       actions={admin ? <button onClick={() => setAdding(true)} className={styles.btn} style={{ minHeight: 32, padding: '4px 12px', color: 'var(--accent)' }}>+ Add proxy</button> : undefined}>
-      {instances.length === 0 && <div className={styles.empty}>No proxy is connected yet. Add one, or set the NPM login in Settings → Proxy.</div>}
+      {instances.length === 0 && <div className={styles.empty}>No proxy is connected yet. Add one, or set the NPM login in <a href="/settings?tab=proxy" style={{ color: 'var(--accent)' }}>Settings → Proxy</a>.</div>}
       <div className="grid gap-2">
         {instances.map(i => {
           const h = health[i.id]
@@ -504,12 +504,13 @@ export default function ProxyPage() {
   )
 
   const offline = hosts.filter(h => h.enabled && h.online === false).length
-  const expiring = hosts.filter(h => { const d = daysLeft(h.tls.expiresAt); return d !== null && d < 30 }).length
+  // Hosts, not certificates (one certificate can serve several hosts); already-expired ones show on their own card.
+  const expiring = hosts.filter(h => { const d = daysLeft(h.tls.expiresAt); return d !== null && d >= 0 && d < 30 }).length
   const chips: StatChip[] = [
     { label: 'hosts', value: counts.total },
     { label: 'enabled', value: counts.enabled, tone: 'good' },
     { label: 'with TLS', value: counts.tls },
-    { label: 'certs expiring in 30 days', value: expiring, tone: expiring ? 'warn' : undefined },
+    { label: 'hosts with a cert expiring in 30 days', value: expiring, tone: expiring ? 'warn' : undefined },
   ]
   const title = failing.length ? `${failing.length} prox${failing.length === 1 ? 'y is' : 'ies are'} not answering`
     : offline ? `${offline} host${offline === 1 ? ' is' : 's are'} not answering`
@@ -535,7 +536,9 @@ export default function ProxyPage() {
       {error && <div className={styles.callout} role="alert" style={{ color: 'var(--crit)' }}>{error}</div>}
       {failing.map((f, i) => (
         <div key={i} className={styles.callout} role="alert" style={{ color: 'var(--warn)' }}>
-          {f.instanceName} is not answering: {f.error}. Its hosts are not shown.
+          {f.instanceName} is not answering: {f.error}. Its hosts are not shown.{' '}
+          <button type="button" onClick={() => load()} className="underline" style={{ color: 'var(--accent)' }}>Try again</button>
+          {' '}or press Check on it under Proxies.
         </div>
       ))}
 
@@ -562,7 +565,7 @@ export default function ProxyPage() {
 
         {shown.length === 0 ? <p className={styles.empty}>No hosts match the current filter</p> : (
           <ul className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 17rem), 1fr))', listStyle: 'none', padding: 0, margin: 0 }} aria-label="Proxy hosts">
-            {shown.map(h => <HostCard key={`${h.instanceId}/${h.id}`} h={h} admin={admin} onEdit={setEditing} onAction={act} />)}
+            {shown.map(h => <HostCard key={`${h.instanceId}/${h.id}`} h={h} admin={admin} onEdit={setEditing} onAction={act} instanceUrl={instances.find(i => i.id === h.instanceId)?.url} />)}
           </ul>
         )}
       </Panel>
