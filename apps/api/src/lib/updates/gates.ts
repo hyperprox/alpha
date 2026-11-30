@@ -124,14 +124,36 @@ export function judgeCephRestored(before: CephHealth, now: CephHealth): GateResu
 
 const SETTLED_HA =new Set(['started', 'stopped', 'disabled', 'ignored'])
 
+export function judgeHa(s: { services: Array<{ sid: string; state: string }>; maintenanceNodes: string[] }): GateResult {
+  const moving = s.services.filter(x => !SETTLED_HA.has(x.state))
+  if (moving.length) return fail(`HA not settled: ${moving.map(x => `${x.sid} ${x.state}`).join(', ')}`)
+  if (s.maintenanceNodes.length) return fail(`HA maintenance is on for ${s.maintenanceNodes.join(', ')} — clear it first`)
+  return pass('HA settled')
+}
+
 export async function haGate(exec: UpdatesExecutor): Promise<GateResult> {
-  try {
-    const s = await exec.haStatus()
-    const moving = s.services.filter(x => !SETTLED_HA.has(x.state))
-    if (moving.length) return fail(`HA not settled: ${moving.map(x => `${x.sid} ${x.state}`).join(', ')}`)
-    if (s.maintenanceNodes.length) return fail(`HA maintenance is on for ${s.maintenanceNodes.join(', ')} — clear it first`)
-    return pass('HA settled')
-  } catch (e: any) { return fail(`could not read HA status: ${e.message}`) }
+  try { return judgeHa(await exec.haStatus()) }
+  catch (e: any) { return fail(`could not read HA status: ${e.message}`) }
+}
+
+/**
+ * haGate, but maintenance that this run itself set on a node (`own`) is given time to end: a node's HA manager leaves
+ * maintenance a little after the flag is cleared. Re-checked every `everyMs` for up to `maxMs`; maintenance this run did
+ * not set, and every other HA problem, fails at once as before.
+ */
+export async function haGateRetrying(exec: UpdatesExecutor, own: () => string[], retry: CephRetry): Promise<GateResult> {
+  const deadline = retry.now() + retry.maxMs
+  const told = new Set<string>()
+  for (;;) {
+    let s: Awaited<ReturnType<UpdatesExecutor['haStatus']>>
+    try { s = await exec.haStatus() } catch (e: any) { return fail(`could not read HA status: ${e.message}`) }
+    const res = judgeHa(s)
+    const mine = own()
+    const waitOn = s.maintenanceNodes.length > 0 && s.maintenanceNodes.every(n => mine.includes(n)) && !s.services.some(x => !SETTLED_HA.has(x.state))
+    if (res.ok || !waitOn || retry.now() >= deadline) return res
+    for (const n of s.maintenanceNodes) if (!told.has(n)) { told.add(n); retry.log(`waiting for ${n} to leave maintenance`) }
+    await retry.sleep(retry.everyMs)
+  }
 }
 
 export function freeSpaceGate(node: string, facts: NodeFacts | null | undefined, policy: Policy): GateResult {
