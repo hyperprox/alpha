@@ -113,7 +113,7 @@ test('the web page can get a public name and a certificate; DNS itself is never 
 test('a recipe that is neither a website nor a DNS blocker still cannot be published', async () => {
   const f = new FakePve()
   const p = publishDeps(async () => ({ status: 200, body: '' }))
-  const k = await previewInstall(INPUT({ publish: { zone: 'example.com', name: 'kuma', instanceId: 'npm-1' } } as any), 'a@example.com', wizardDeps(f, { publish: p.d }))
+  const k = await previewInstall(INPUT({ recipeId: 'ollama', publish: { zone: 'example.com', name: 'kuma', instanceId: 'npm-1' } } as any), 'a@example.com', wizardDeps(f, { publish: p.d }))
   assert.match(k.errors.join(), /only websites are/)
 })
 
