@@ -13,6 +13,7 @@
 import { useState } from 'react'
 import { Icon, duration, niceMax, type StatChip } from '@/components/visual/kit'
 import a from './asus.module.css'
+import { reasonAdvice } from './logic'
 
 export interface Band { unit: number; label: string; ssid: string | null; channel: string | null; widthMhz: number | null; enabled: boolean; clients: number }
 export interface Device {
@@ -157,7 +158,7 @@ export function HealthList({ r }: { r: Reading }) {
   }
   return (
     <ul className={a.health} aria-label="Needs attention">
-      {r.health.reasons.map(x => <li key={x}><Icon name="warn" size={16} />{x}</li>)}
+      {r.health.reasons.map(x => { const next = reasonAdvice(x); return <li key={x}><Icon name="warn" size={16} />{next ? <span>{x}<small style={{ display: 'block', color: 'var(--text-muted)' }}>{next}</small></span> : x}</li> })}
     </ul>
   )
 }
