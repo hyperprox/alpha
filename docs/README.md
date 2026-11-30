@@ -31,5 +31,5 @@ Start with the [README](../README.md) for the pitch and the one-line install.
 - [Architecture](architecture.md)
 
 ## Project
-- [How it compares](how-it-compares.md) (full table: [comparison](comparison.md))
+- [How it compares](comparison.md)
 - [Roadmap summary](roadmap.md) · [ROADMAP.md](../ROADMAP.md) · [CHANGELOG.md](../CHANGELOG.md)

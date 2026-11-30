@@ -8,7 +8,7 @@
 
 This file says what HyperProx does today, what is partly built, and what comes next. Everything under
 **Where it is today** is in the code on `main`. The version in the repository is `0.2.0-alpha`, and there
-are no published releases yet.
+are no published releases yet (the first beta, v0.9.0, is listed under Next).
 
 For how HyperProx compares with other tools, with a source for every cell, see
 [docs/comparison.md](docs/comparison.md).
@@ -144,10 +144,11 @@ if something changed since the preview, and is read back afterwards.
   plans a new website through the New website wizard's own code (reviewed and installed in the wizard),
   and prepares a static site's pull now and a NAS disk's quick SMART test. Visitor figures wait for the
   site-metrics module: until it is added the assistant says they are not collected. Providers: Anthropic,
-  OpenAI-compatible, Ollama.
-- **Plug-ins** (`apps/api/src/plugins`): twenty: Arr Stack, Home Assistant, Plex, Unmanic, MikroTik, ASUS routers,
+  OpenAI-compatible, Ollama. The **AI operator** adds a ladder (a local model first, then Haiku, Sonnet and Opus) with a
+  monthly spend cap, a side panel on every page, a handbook of playbooks and read-only live readings of the cluster, Arr Stack, Unmanic, Plex and Live TV.
+- **Plug-ins** (`apps/api/src/plugins`): twenty-three: Arr Stack, Home Assistant, Plex, Unmanic, MikroTik, ASUS routers,
   MeshCentral, QNAP, Proxmox Backup Server, Nextcloud, Homepage, HAProxy, NGINX, Caddy, Envoy, Pi-hole,
-  AdGuard Home, 3proxy, K3s and a package cache. Each has a visual page that follows the theme, with the old tables
+  AdGuard Home, 3proxy, K3s, a package cache, Immich, Open WebUI and Ollama. Each has a visual page that follows the theme, with the old tables
   under **Details**. Plug-ins never read a credential: HyperProx makes their HTTP calls. **Scan for
   services** finds known apps on running guests.
 - **Arr Stack recipe** (`lib/arr`, 2026-11-12): a component picker in the wizard (Sonarr, Radarr, Prowlarr and
@@ -173,6 +174,14 @@ if something changed since the preview, and is read back afterwards.
   SMART test; restart and shut down behind the confirm step; alerts; and a NAS on a remote cluster's LAN read
   through one of that cluster's nodes.
 
+- **MikroTik changes with a safety net** (`lib/mikrotik-change`): fixed DHCP addresses, port forwards and a
+  per-device internet block, each shown as a plan in words first. The router's settings are saved, and a scheduler
+  entry on the router undoes the change by itself after 90 seconds unless HyperProx confirms it. A change that would
+  cut HyperProx off is refused, and a history keeps an Undo for each change. ASUS routers (Asuswrt and Merlin)
+  and their AiMesh nodes are managed from the ASUS plug-in.
+- **Load balancing** (`lib/placement`): how evenly the nodes are loaded, a plan of the fewest moves, and a move on request,
+  with HA left to Proxmox's own scheduler when its auto-rebalance is on.
+
 ### Monitoring & Alerts
 
 - Bundled Prometheus and Grafana with HyperProx dashboards, a plug-ins dashboard, and the node list kept up
@@ -180,7 +189,7 @@ if something changed since the preview, and is read back afterwards.
 - The installer and **Settings → Setup checklist** ask plain questions and do the node work: node_exporter,
   CPU power counters, GPU exporters, and built-in graphics for containers. They only add packages.
 - Alert rules for nodes, CPU, memory, disk, Ceph, GPUs and hardware (`config/prometheus/rules/cluster.yml`):
-  GPUNotResponding, GPUHot, CPUHot, FanStuckAtMax, MonitoringTargetDown.
+  GPUNotResponding, GPUHot, CPUHot, FanStuckAtMax, MonitoringTargetDown (a stopped graphics card, a hot CPU or GPU, a fan stuck at full speed).
 - **Alerts are forwarded** (`lib/alerts/forwarder.ts`): one message when an alert starts, one when it clears,
   and one warning if Prometheus stops answering.
 - **Websites** (`lib/site-metrics`): every site in the Websites section is checked every 5 minutes, with its traffic,
@@ -200,7 +209,14 @@ if something changed since the preview, and is read back afterwards.
   and no automatic reboot.
 - A daily read-only check of every cluster, with one notification when something new needs updating.
 - **App updates** for software outside apt and Docker, contributed by plug-ins. MeshCentral (npm installs)
-  is bundled.
+  is bundled, and Tunarr is listed when it runs in Docker. Every node, package, guest, compose project and app
+  is a row you can tick or update on its own, and a node that holds or pins its kernel never gets a kernel or
+  `dist-upgrade` that way.
+- **Install updates automatically** (every morning at 08:00) and **Automatic reboots** in a window you choose
+  (both off until you turn them on), with Ceph and HA gates before any reboot.
+- **HyperProx updates itself** from Updates → HyperProx, with a rollback if the install fails.
+- A run is one table, a row per machine and a column per stage, with the live output beneath it; a package
+  cache (from the Catalogue) makes each download happen once for all guests.
 
 ### Security & Vault
 
@@ -335,15 +351,26 @@ session.** Today consoles, templates, Ceph maintenance and backups still send yo
    (its Metrics tab). The Arr Stack recipe also wires its apps together and keeps their logins in the vault, and the
    Proxmox Backup Server recipe pins its certificate and hands the plug-in a read-only token. Backups, the update policy and a plug-in panel are not automatic for any recipe yet, and
    monitoring with alerts is not automatic for the other recipes. Ghost is built as a website kind.
-2. **MeshCentral remote desktop**: a catalogue recipe that installs MeshCentral, an adopt flow for an
+2. **Beta release v0.9.0 and the repository rename**: the first numbered release, with checksum-verified builds
+   (see Versioned releases below), and the project moving to its permanent name.
+3. **The installer does the chores**: key and certificate confirmation, logins, folders and monitoring set up
+   automatically during setup, so there is no checklist afterwards.
+4. **MeshCentral remote desktop**: a catalogue recipe that installs MeshCentral, an adopt flow for an
    existing install, and its devices and remote desktop on the plug-in page.
-3. **Automatic restore tests for the Proxmox Backup Server plug-in.** The plug-in itself is built (datastore
+5. **Arr Stack Remove options**: **Remove…** on every queue item (a new copy, stop looking, or just the download),
+   built and reviewed on a branch, not yet on `main`.
+6. **App updates for more apps**: today MeshCentral and Tunarr are listed in Updates; more plug-in apps should be
+   updatable one at a time.
+7. **More plug-ins, requested by users**: UniFi, TrueNAS, Frigate, Zigbee2MQTT, OPNsense and pfSense, a Docker
+   host, a UPS plug-in (NUT and apcupsd), and Jellyfin and Uptime Kuma pages (both install from the Catalogue today but have no plug-in;
+   Immich has one).
+8. **Automatic restore tests for the Proxmox Backup Server plug-in.** The plug-in itself is built (datastore
    use, job history, stale guests, verify and opt-in cleanup). What is missing is the proof: restore a recent
    backup to a throwaway guest on a schedule, check it starts and holds data, then remove it. A backup nobody
    has restored is not known to work.
-4. **Catalogue packs**: one install for a set of apps that belong together, each meeting the six-point
+9. **Catalogue packs**: one install for a set of apps that belong together, each meeting the six-point
    standard. Planned packs: family server, network, media automation (the Arr Stack recipe is the first piece of it), and home security with Frigate.
-5. **Consoles: when SSH cannot reach.** The Deck reaches every guest over SSH, which is the path that is
+10. **Consoles: when SSH cannot reach.** The Deck reaches every guest over SSH, which is the path that is
    missing when you need a console most: a Windows VM, an appliance with no shell, a guest whose network is
    broken, a VM stuck at boot.
    - noVNC as a Deck pane type, beside SSH panes, with the same tabs, splits and layouts. Proxmox provides
@@ -354,14 +381,12 @@ session.** Today consoles, templates, Ceph maintenance and backups still send yo
      still gets a shell.
    - Offered automatically when an SSH pane cannot connect.
    - Send Ctrl-Alt-Del, paste as typed keystrokes, scale to pane, fullscreen.
-6. **Ceph operations**: the unbuilt part of "Ceph: measurement, not just status" above.
-7. **Versioned releases**: checksum-verified builds instead of installing whatever `main` is. ~~Self-update~~
+11. **Ceph operations**: the unbuilt part of "Ceph: measurement, not just status" above.
+12. **Versioned releases**: checksum-verified builds instead of installing whatever `main` is. ~~Self-update~~
    is done: Updates → HyperProx checks for a newer version and installs it from the app (see "Updating
    HyperProx" in the README). The design is in [docs/superpowers/specs/2026-10-06-installer-design.md](docs/superpowers/specs/2026-10-06-installer-design.md).
-8. **Demo mode and screenshots**: the demo and the README screenshots are built; the dashboard pictures
-   still show the layout from before the 2026-11-12 condense and need retaking.
-9. ~~**The hyperprox.dev website.**~~ Built; it is kept in step with this file.
-10. **More integrations**:
+13. **Retake the screenshots**: the live demo at demo.hyperprox.dev is built; the dashboard pictures in the README still show the layout from before the 2026-11-12 condense.
+14. **More integrations**:
     - DNS providers beyond GoDaddy and Cloudflare: Namecheap, Route 53, Porkbun, with a provider chosen per
       domain.
     - Email notifications.
@@ -393,7 +418,6 @@ Ideas, not plans. None of these has code today.
 - **Bare metal**: a Proxmox installer with HyperProx included, post-install bootstrap, adding nodes from the
   dashboard, and a major-version upgrade wizard.
 - **Security scanning**: known CVEs across nodes and guests, and guided Proxmox host hardening.
-- **A commercial tier** for MSPs and larger deployments. The community edition stays AGPL v3.
 
 ---
 
@@ -406,7 +430,7 @@ Bug reports, feature requests, and pull requests welcome via [GitHub Issues](htt
 ## License
 
 [AGPL v3](LICENSE) — free for personal and open-source use.  
-Commercial licensing for MSPs and enterprise deployments is an idea for later (see above).
+
 
 ---
 

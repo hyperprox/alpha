@@ -3,6 +3,7 @@
 [ROADMAP.md](../ROADMAP.md) lists what is built, what is partly built and what comes next. Designs for
 upcoming work are in [docs/superpowers/specs/](superpowers/specs).
 
+- **Done in late November 2026**: Updates made calmer and easier to read, with automatic installs and reboots in a window you choose, per-item updates and HyperProx updating itself; load balancing; MikroTik changes that undo themselves, and ASUS AiMesh nodes; the AI operator (local model, then Haiku, Sonnet, Opus); hardware alerts; and new plug-ins for Immich, Open WebUI, K3s, Nextcloud, Homepage and Ollama.
 - **Done on 11-12 November 2026**: the condensed dashboard (status header, plug-in chips, a Websites row,
   detail folded away); people counted apart from bots and scanners, with a Security card, and LiteSpeed and
   CyberPanel sites read-only; the Plex plug-in working from Plex alone, with Sign in with Plex, live updates,
@@ -14,10 +15,6 @@ upcoming work are in [docs/superpowers/specs/](superpowers/specs).
   there yet), Home Assistant (no locks that need a code), Proxmox Backup Server (reading, verify and
   opt-in cleanup are built; restore tests and creating backup jobs are not), and the audit log (recorded,
   with no page to read it).
-- **Next**: the six-point standard for every catalogue install (address, proxy and certificate; login in
-  the vault; backed up; monitored; under update policy; plug-in panel), MeshCentral remote desktop,
-  automatic restore tests for the Proxmox Backup Server plug-in, catalogue packs, noVNC and container text
-  consoles, Ceph operations, versioned releases with `hyperprox update`, demo mode and screenshots, and
-  more DNS providers (beyond GoDaddy and Cloudflare), email notifications and LDAP/OIDC sign-in.
-- **Later, as ideas**: live migration between clusters, ESXi import, XCP-ng, bare-metal install, CVE
-  scanning and hardening, and a commercial tier.
+- **Next**: the v0.9.0 beta release and the repository rename, an installer that does the setup chores itself, Remove options on Arr Stack downloads, MeshCentral remote desktop, more apps updatable one at a time, requested plug-ins (UniFi, TrueNAS, Frigate, Zigbee2MQTT, OPNsense and pfSense, a Docker host, a UPS plug-in), the six-point standard for every catalogue install, automatic restore tests for the Proxmox Backup Server plug-in, catalogue packs, noVNC and container text consoles, Ceph operations, and more DNS providers, email notifications and LDAP/OIDC sign-in.
+- **Later, as ideas**: live migration between clusters, ESXi import, XCP-ng, bare-metal install, and CVE
+  scanning and hardening.
