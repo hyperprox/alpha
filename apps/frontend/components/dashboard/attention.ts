@@ -8,9 +8,11 @@ export interface AttnItem { key: string; title: string; detail?: string; meta?: 
 export interface AttnInput {
   nodes: Array<{ node: string; status: string }>
   quorate: boolean | null
-  ceph: { status?: string; checks?: Record<string, unknown> } | null
+  ceph: { status?: string; checks?: Record<string, any> } | null
   /** Used share of Proxmox-managed storage, 0-100; null when none is reported. */
   storagePct: number | null
+  /** The single fullest storage; when given, the 85% rule tests it instead of the sum. */
+  fullestStorage?: { name: string; pct: number } | null
   ha: unknown
   /** Services that answered "unreachable" (not "not configured"). */
   unreachable: Array<{ key: string; name: string; message?: string }>
@@ -23,7 +25,8 @@ export function buildAttention(i: AttnInput): AttnItem[] {
   const out: AttnItem[] = []
   for (const n of i.nodes) if (n.status !== 'online') out.push({ key: `node-${n.node}`, title: `${n.node} is offline`, tone: 'bad', meta: 'node' })
   if (i.quorate === false) out.push({ key: 'quorum', title: 'The cluster has no quorum', tone: 'bad', meta: 'cluster' })
-  if (i.storagePct !== null && i.storagePct >= 85) out.push({ key: 'storage', title: `Storage is ${i.storagePct}% full`, tone: 'warn', meta: 'storage' })
+  if (i.fullestStorage && i.fullestStorage.pct >= 85) out.push({ key: 'storage', title: `${i.fullestStorage.name} is ${i.fullestStorage.pct}% full`, tone: 'warn', meta: 'storage' })
+  else if (!i.fullestStorage && i.storagePct !== null && i.storagePct >= 85) out.push({ key: 'storage', title: `Storage is ${i.storagePct}% full`, tone: 'warn', meta: 'storage' })
   // With Ceph's own checks listed below, its whole-cluster alert would count the same warning again (Monitoring
   // drops it the same way: lib/monitoring-title.ts withCephAlerts), so both pages give the same number.
   const cephChecks = Object.keys(i.ceph?.checks ?? {}).length > 0
@@ -38,7 +41,11 @@ export function buildAttention(i: AttnInput): AttnItem[] {
   }
   if (i.ceph) {
     for (const key of Object.keys(i.ceph.checks ?? {})) {
-      out.push({ key: `ceph-${key}`, title: `Ceph: ${key}`, detail: INTENTIONAL.has(key) ? '(intentional)' : undefined,
+      const c = i.ceph.checks?.[key]
+      const message = typeof c?.summary?.message === 'string' && c.summary.message ? c.summary.message : ''
+      const more = Array.isArray(c?.detail) ? c.detail.map((d: any) => d?.message).filter(Boolean).slice(0, 2).join(' ') : ''
+      out.push({ key: `ceph-${key}`, title: message ? `Ceph: ${message}` : `Ceph: ${key}`,
+        detail: INTENTIONAL.has(key) ? '(intentional)' : [message ? key : '', more].filter(Boolean).join(' · ') || undefined,
         tone: INTENTIONAL.has(key) ? 'off' : i.ceph.status === 'HEALTH_ERR' ? 'bad' : 'warn', meta: 'storage' })
     }
   }

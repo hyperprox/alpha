@@ -94,7 +94,7 @@ function ClusterPanel({ cluster, nodes, vms, ceph, storage, ha, power, stamp }: 
     // so counting those always gave 0.
     haSum.state === 'ok'
       ? {label:'HA', value:String(haSum.services), color:'var(--violet)', title:`${haSum.started} of ${haSum.services} HA resources started${haSum.stopped ? `, ${haSum.stopped} stopped on purpose` : ''}`}
-      : {label:'HA', value:'n/a', color:'var(--text-dimmer)', title:'No HA data came back. The API token needs Sys.Audit on / to read HA status.'},
+      : {label:'HA', value:'n/a', color:'var(--text-dimmer)', title:'No HA data came back. HyperProx\u2019s Proxmox login cannot read HA status; see Settings, Proxmox.'},
   ]
   if (powerUi.show && power) {
     tiles.push({
@@ -144,7 +144,7 @@ function ClusterPanel({ cluster, nodes, vms, ceph, storage, ha, power, stamp }: 
         ))}
       </div>
 
-      <div className={`grid gap-2 mb-4 ${tiles.length > 3 ? 'grid-cols-4' : 'grid-cols-3'}`}>
+      <div className="grid gap-2 mb-4" style={{ gridTemplateColumns:'repeat(auto-fit, minmax(72px, 1fr))' }}>
         {tiles.map(({label,value,color,title})=>(
           <div key={label} title={title} className="text-center py-2 rounded-lg" style={{background:'var(--ground-inset)',border:`1px solid ${alpha(color, 15)}`}}>
             <div className="font-display text-lg font-bold" style={{color, fontVariantNumeric:'tabular-nums'}}>{value}</div>
@@ -217,7 +217,7 @@ function NetworkPanel({ network, stamp }: { network: NetworkData | null; stamp: 
   const sortedNodes = [...network.nodes].sort((a, b) => a.node.localeCompare(b.node))
 
   return (
-    <Panel title="Network"
+    <Panel title="Cluster network (bytes per second)"
       right={
         <div className="flex gap-3 text-xs font-mono" style={{ fontVariantNumeric:'tabular-nums' }}>
           <span style={{ color:GOOD }}>↓ {fmtSpeed(network.total_in)}</span>
@@ -354,11 +354,11 @@ function BandwidthPanel({ data, stamp }: { data: BandwidthData | null; stamp: nu
 
   if (!ordered.length) {
     return (
-      <Panel title="Bandwidth" accent="var(--text-dim)"
+      <Panel title="Internet bandwidth (bits per second)" accent="var(--text-dim)"
         right={<span className="font-mono text-gray-600" style={{ fontSize:10 }}>no link source</span>}>
         <div className="text-gray-600 text-center py-4" style={{ fontSize:14 }}>
           {data.unavailable.length
-            ? <>Configure the <span style={{ color:ACCENT }}>{data.unavailable.map(u => u.plugin).join(', ')}</span> plug-in to read WAN and LAN throughput.</>
+            ? <>Configure the <span style={{ color:ACCENT }}>{data.unavailable.map(u => u.plugin).join(', ')}</span> plug-in to read WAN and LAN throughput. <a href="/plugins" style={{ color:ACCENT }}>Open plug-ins</a></>
             : 'No plug-in on this install can report link throughput.'}
         </div>
       </Panel>
@@ -366,7 +366,7 @@ function BandwidthPanel({ data, stamp }: { data: BandwidthData | null; stamp: nu
   }
 
   return (
-    <Panel title="Bandwidth"
+    <Panel title="Internet bandwidth (bits per second)"
       right={
         <div className="flex gap-3 font-mono" style={{ fontSize:11, fontVariantNumeric:'tabular-nums' }}>
           {ordered.map(l => (
@@ -386,7 +386,14 @@ function BandwidthPanel({ data, stamp }: { data: BandwidthData | null; stamp: nu
 }
 
 // CEPH compact
-function CephPanel({ ceph, osds }: { ceph:CephStatus|null; osds:CephOSD[] }) {
+/** When the slow figures (Ceph, HA) were last read; greyed once they are older than two minutes. */
+function ReadAt({ at }: { at: Date | null | undefined }) {
+  if (!at) return null
+  const old = Date.now() - at.getTime() > 120_000
+  return <div className="font-mono" role="status" style={{ fontSize:11, marginBottom:8, color: old ? 'var(--warn)' : 'var(--text-muted)', opacity: old ? 0.8 : 1 }}>read {at.toLocaleTimeString()}{old ? ' - older than two minutes' : ''}</div>
+}
+
+function CephPanel({ ceph, osds, readAt }: { ceph:CephStatus|null; osds:CephOSD[]; readAt?: Date|null }) {
   if (!ceph) return null
   const hOk=ceph.health.status==='HEALTH_OK', hWarn=ceph.health.status==='HEALTH_WARN'
   const hc=hOk?'var(--good)':hWarn?'var(--warn-2)':'var(--crit-2)'
@@ -400,6 +407,7 @@ function CephPanel({ ceph, osds }: { ceph:CephStatus|null; osds:CephOSD[] }) {
           badge={<span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{background:`${alpha(hc, 8)}`,color:hc,border:`1px solid ${alpha(hc, 19)}`}} title={ceph.health.status}>{cephHealthWord(ceph.health.status)}</span>}/>
         <span className="text-xs font-mono" style={{color:'var(--good)'}}>{ceph.osdmap.num_up_osds}/{ceph.osdmap.num_osds} OSDs</span>
       </div>
+      <ReadAt at={readAt}/>
       {ceph.pgmap&&(
         <div className="flex flex-wrap items-center gap-4 mb-4">
           <Speedometer value={up} label="Raw used" size={110} color="var(--warn)"/>
@@ -416,19 +424,26 @@ function CephPanel({ ceph, osds }: { ceph:CephStatus|null; osds:CephOSD[] }) {
           </div>
         </div>
       )}
-      {checks.map(([key])=>(
-        <div key={key} className="flex items-center gap-2 text-xs font-mono p-2 rounded mb-1" style={{background:'color-mix(in srgb, var(--warn-2) 6%, transparent)',border:'1px solid color-mix(in srgb, var(--warn-2) 15%, transparent)'}}>
-          <span style={{color:'var(--warn-2)'}}><WarnIcon size={12}/></span>
-          <span style={{color:'var(--warn-2)'}}>{key}</span>
-          {key==='POOL_NO_REDUNDANCY'&&<span className="text-gray-600">(intentional)</span>}
+      {checks.map(([key, c]: [string, any])=>(
+        <div key={key} className="text-xs p-2 rounded mb-1" style={{background:'color-mix(in srgb, var(--warn-2) 6%, transparent)',border:'1px solid color-mix(in srgb, var(--warn-2) 15%, transparent)'}}>
+          <div className="flex items-center gap-2">
+            <span style={{color:'var(--warn-2)'}}><WarnIcon size={12}/></span>
+            <span style={{color:'var(--warn-2)'}}>{c?.summary?.message || key}</span>
+            {key==='POOL_NO_REDUNDANCY'&&<span className="text-gray-600">(intentional)</span>}
+          </div>
+          {c?.summary?.message && <div className="font-mono" style={{color:'var(--text-muted)',fontSize:11,marginTop:2}}>{key}{Array.isArray(c?.detail) && c.detail[0]?.message ? ` · ${c.detail[0].message}` : ''}</div>}
+          <a href="/storage" style={{color:'var(--accent)',fontSize:11}}>Open Storage</a>
         </div>
       ))}
       <div className="space-y-2 mt-2">
         {Object.entries(byHost).sort(([a],[b])=>a.localeCompare(b)).map(([host,hostOsds])=>(
           <div key={host}>
             <div className="text-xs font-mono text-gray-600 mb-1">{host}</div>
+            {hostOsds.every(o=>o.status==='up'&&Math.round(o.percent_used)<=70) ? (
+              <div className="text-xs font-mono" style={{color:'var(--good)'}}>all {hostOsds.length} OSDs healthy</div>
+            ) : (
             <div className="flex flex-wrap gap-1">
-              {hostOsds.map(osd=>{
+              {hostOsds.filter(o=>o.status!=='up'||Math.round(o.percent_used)>70).map(osd=>{
                 const p2=Math.round(osd.percent_used), c2=osd.status!=='up'?'var(--crit-2)':p2>85?'var(--crit-2)':p2>70?'var(--warn-2)':'var(--good)'
                 return (
                   <div key={osd.id} title={`${osd.name}|${osd.device_class}|${p2}%|${osd.apply_latency_ms}ms`}
@@ -441,6 +456,7 @@ function CephPanel({ ceph, osds }: { ceph:CephStatus|null; osds:CephOSD[] }) {
                 )
               })}
             </div>
+            )}
           </div>
         ))}
       </div>
@@ -449,7 +465,7 @@ function CephPanel({ ceph, osds }: { ceph:CephStatus|null; osds:CephOSD[] }) {
 }
 
 // HA compact
-function HAPanel({ ha: haIn }: { ha:HAEntry[]|null }) {
+function HAPanel({ ha: haIn, readAt }: { ha:HAEntry[]|null; readAt?: Date|null }) {
   // The slow feed sends null when Proxmox refuses the read (a token without Sys.Audit on /).
   const ha = Array.isArray(haIn) ? haIn : []
   const quorum=ha.find(h=>h.type==='quorum'), master=ha.find(h=>h.type==='master')
@@ -464,7 +480,7 @@ function HAPanel({ ha: haIn }: { ha:HAEntry[]|null }) {
       <div className="mb-3"><CardTitle title="High Availability" accent="var(--text-dimmer)"/></div>
       <div className="text-sm" style={{color:'var(--text-soft)'}}>No HA data came back from Proxmox.</div>
       <div className="font-mono mt-1" style={{fontSize:12,color:'var(--text-dim)',lineHeight:1.4}}>
-        Reading HA status needs the Sys.Audit privilege on / for the API token. Grant it (for example the PVEAuditor role on /) and this panel fills in.
+        HyperProx&apos;s Proxmox login is not allowed to read HA status. Give it read access to the whole cluster and this panel fills in. <a href="/settings?tab=proxmox" style={{color:'var(--accent)'}}>Open Settings → Proxmox</a>
       </div>
     </section>
   )
@@ -476,7 +492,8 @@ function HAPanel({ ha: haIn }: { ha:HAEntry[]|null }) {
           {services.filter(s=>s.crm_state==='started').length}/{services.length} services
         </span>
       </div>
-      <div className="grid grid-cols-3 gap-2 mb-3">
+      <ReadAt at={readAt}/>
+      <div className="grid gap-2 mb-3" style={{ gridTemplateColumns:'repeat(auto-fit, minmax(84px, 1fr))' }}>
         {[{label:'QUORUM',value:quorum?.quorate?'OK':'FAIL',ok:!!quorum?.quorate},{label:'MASTER',value:masterNode,ok:true},{label:'FENCING',value:fencingArmed?'ARMED':'OFF',ok:fencingArmed}].map(({label,value,ok:isOk})=>(
           <div key={label} className="flex flex-col items-center gap-1 p-2 rounded" style={{background:'var(--ground-deep)',border:'1px solid var(--border-dim)'}}>
             <span className="font-mono text-gray-500" style={{fontSize:11}}>{label}</span>
@@ -484,7 +501,7 @@ function HAPanel({ ha: haIn }: { ha:HAEntry[]|null }) {
           </div>
         ))}
       </div>
-      <div className="grid grid-cols-3 gap-1 mb-2">
+      <div className="grid gap-1 mb-2" style={{ gridTemplateColumns:'repeat(auto-fit, minmax(84px, 1fr))' }}>
         {lrms.map(lrm=>{
           const active=lrm.status.includes('active')
           return (
@@ -516,7 +533,8 @@ export default function DashboardView() {
   const [paused, setPaused] = useState(false)
   // Why there are no (fresh) numbers: a refused token, Proxmox not answering, or HyperProx's server not answering.
   const [problem, setProblem] = useState<DashboardProblem | null>(null)
-  const alerts = useFiringAlerts()
+  const { alerts, down: alertsDown } = useFiringAlerts()
+  const [slowAt, setSlowAt] = useState<Date | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
 
   // Initial HTTP fetch for instant load
@@ -557,6 +575,7 @@ export default function DashboardView() {
           }
         })
         setLastSync(new Date())
+        setSlowAt(new Date())
       }
     } catch(e) {
       console.error(e)
@@ -636,12 +655,17 @@ export default function DashboardView() {
   useEffect(() => {
     fetchInitial()
 
+    let closed = false
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let attempt = 0
+    const connect = () => {
     const ws = new WebSocket(wsBase())
     wsRef.current = ws
 
     ws.onmessage = (e) => {
       try {
         const msg = JSON.parse(e.data)
+        attempt = 0
         if (msg.type === 'feed-problem') {
           // No numbers yet and the feed says why.
           setProblem(feedProblem(msg.payload))
@@ -656,6 +680,7 @@ export default function DashboardView() {
           setLastSync(new Date())
         }
         if (msg.type === 'slow') {
+          setSlowAt(new Date())
           setSlow(prev => ({
             ...msg.payload,
             services: {
@@ -671,11 +696,17 @@ export default function DashboardView() {
 
     ws.onerror = () => { /* fallback to HTTP */ }
     ws.onclose = () => {
-      // Reconnect after 3s
+      if (closed) return
+      // Live updates stopped (for example the server restarted): say so, read once over HTTP, then open a new socket
+      // after a growing pause (3 s, 6 s ... up to 30 s).
+      setPaused(true)
       setTimeout(fetchInitial, 3000)
+      retry = setTimeout(connect, Math.min(30_000, 3000 * 2 ** Math.min(attempt++, 4)))
     }
+    }
+    connect()
 
-    return () => { ws.close() }
+    return () => { closed = true; if (retry) clearTimeout(retry); wsRef.current?.close() }
   }, [fetchInitial])
 
   if (!fast) return (
@@ -716,7 +747,7 @@ export default function DashboardView() {
 
       <Cols>
         <StoragePanel storage={fast.storage}/>
-        <HappeningPanel fast={fast} slow={slow} alerts={alerts}/>
+        <HappeningPanel fast={fast} slow={slow} alerts={alerts} alertsDown={alertsDown}/>
       </Cols>
 
       <PluginCards variant="chips"/>
@@ -740,8 +771,8 @@ export default function DashboardView() {
 
       {slow && (
         <div className="grid gap-4 lg:grid-cols-2">
-          <CephPanel ceph={slow.ceph} osds={slow.osds}/>
-          <HAPanel   ha={slow.ha}/>
+          <CephPanel ceph={slow.ceph} osds={slow.osds} readAt={slowAt}/>
+          <HAPanel   ha={slow.ha} readAt={slowAt}/>
         </div>
       )}
         </div>
@@ -843,29 +874,31 @@ function attentionInputOf(fast: FastData, slow: SlowData | null, alerts: FiringA
   }
   return {
     nodes: fast.nodes, quorate: quorum ? !!quorum.quorate : null, ceph: slow?.ceph?.health ?? null,
-    storagePct: stor.total > 0 ? stor.pct : null, ha: slow?.ha ?? null, unreachable, alerts,
+    storagePct: stor.total > 0 ? stor.pct : null, fullestStorage: stor.fullest, ha: slow?.ha ?? null, unreachable, alerts,
   }
 }
 
 /** Firing alerts from Prometheus, read every minute, for the headline and the list alike. */
-function useFiringAlerts(): FiringAlert[] | null {
+function useFiringAlerts(): { alerts: FiringAlert[] | null; down: boolean } {
   const [alerts, setAlerts] = useState<FiringAlert[] | null>(null)
+  const [down, setDown] = useState(false)
   useEffect(() => {
     let alive = true
     const load = async () => {
-      try { const j = await (await fetch('/api/prometheus/alerts')).json(); if (alive) setAlerts(j?.success ? j.data : []) }
-      catch { if (alive) setAlerts([]) }
+      try { const j = await (await fetch('/api/prometheus/alerts')).json(); if (alive) { setAlerts(j?.success ? j.data : []); setDown(!j?.success) } }
+      catch { if (alive) { setAlerts([]); setDown(true) } }
     }
     load()
     const id = setInterval(load, 60_000)
     return () => { alive = false; clearInterval(id) }
   }, [])
-  return alerts
+  return { alerts, down }
 }
 
-function HappeningPanel({ fast, slow, alerts }: { fast: FastData; slow: SlowData | null; alerts: FiringAlert[] | null }) {
+function HappeningPanel({ fast, slow, alerts, alertsDown }: { fast: FastData; slow: SlowData | null; alerts: FiringAlert[] | null; alertsDown?: boolean }) {
   const items: Array<{ key: string; title: React.ReactNode; detail?: React.ReactNode; meta?: React.ReactNode; tone: FeedTone }> = buildAttention(attentionInputOf(fast, slow, alerts)) as AttnItem[]
-  if (!items.length) items.push({ key: 'calm', title: alerts === null ? 'Checking…' : 'Nothing needs attention', detail: alerts === null ? undefined : 'No alert is firing and every node is online.', tone: alerts === null ? 'off' : 'ok' })
+  if (alertsDown) items.push({ key: 'alerts-down', title: 'Alerts could not be read', detail: 'Prometheus is not answering, so firing alerts cannot be shown. Open Monitoring to check it.', tone: 'off' })
+  else if (!items.length) items.push({ key: 'calm', title: alerts === null ? 'Checking…' : 'Nothing needs attention', detail: alerts === null ? undefined : 'No alert is firing and every node is online.', tone: alerts === null ? 'off' : 'ok' })
 
   return (
     <KitPanel title="What's happening" sub="now" href="/monitoring" linkLabel="Monitoring">
@@ -923,6 +956,7 @@ function ServicesPanel({ services }: { services: SlowData['services'] }) {
                 ))}
               </div>
             )}
+            {st === 'not-configured' && key !== 'npm' && <a href="/settings/setup-checklist" className="text-xs" style={{color:'var(--accent)'}}>Set up</a>}
             <span className="text-xs font-mono px-2 py-0.5 rounded flex-shrink-0" style={{background:alpha(pill.color, 8),color:pill.color,border:`1px solid ${alpha(pill.color, 25)}`}}>{pill.text}</span>
           </div>
         )})}

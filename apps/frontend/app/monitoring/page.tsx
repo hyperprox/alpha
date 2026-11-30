@@ -46,6 +46,14 @@ const feedTone = (s: string): FeedTone => (s === 'critical' ? 'bad' : s === 'war
 const pillTone = (s: string) => (s === 'critical' ? 'bad' as const : s === 'warning' ? 'warn' as const : 'accent' as const)
 const speed = (kbs: number) => (kbs >= 1024 ? `${(kbs / 1024).toFixed(1)} MB/s` : `${kbs.toFixed(1)} KB/s`)
 
+/** The page's colour scheme, so the embedded Grafana matches it (the chosen theme, else the device's). */
+function currentTheme(): 'light' | 'dark' {
+  if (typeof document === 'undefined') return 'dark'
+  const t = document.documentElement.getAttribute('data-theme')
+  if (t === 'light' || t === 'dark') return t
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+}
+
 function AlertFeed({ list, label }: { list: Alert[]; label: string }) {
   return (
     <Feed label={label} items={list.map((a, i) => ({
@@ -116,6 +124,13 @@ function PveExporterPanel() {
 export default function MonitoringPage() {
   const [tab, setTab]           = useState<'overview' | 'grafana' | 'alerts'>('overview')
   const [grafanaDash, setGrafanaDash] = useState(DASHBOARDS[0].uid)
+  const [theme, setTheme] = useState<'light' | 'dark'>('dark')
+  useEffect(() => {
+    setTheme(currentTheme())
+    const obs = new MutationObserver(() => setTheme(currentTheme()))
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => obs.disconnect()
+  }, [])
   const [promAlerts, setAlerts] = useState<Alert[]>([])
   const [ceph, setCeph] = useState<CephReading | null>(null)
   // Prometheus's alerts and Ceph's health checks, as one list: Monitoring and the dashboard agree.
@@ -258,7 +273,7 @@ export default function MonitoringPage() {
                       <Spark data={history[n.node] || []} max={100} />
                       <span className="font-mono" style={{ fontSize: 10, color: 'var(--text-muted)' }}>CPU, last hour</span>
                       <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        <span style={{ color: 'var(--good)' }}>↓ {speed(n.rxKBs || 0)}</span> · <span style={{ color: 'var(--warn)' }}>↑ {speed(n.txKBs || 0)}</span>
+                        <span title="Network traffic, bytes per second" style={{ color: 'var(--good)' }}>↓ {speed(n.rxKBs || 0)}</span> · <span style={{ color: 'var(--warn)' }}>↑ {speed(n.txKBs || 0)}</span>
                       </span>
                     </div>
                   </NodeTile>
@@ -309,9 +324,9 @@ export default function MonitoringPage() {
             </div>
             <div style={{ borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)', height: 'calc(100vh - 260px)', minHeight: 360 }}>
               <iframe
-                key={grafanaDash}
+                key={`${grafanaDash}-${theme}`}
                 title={DASHBOARDS.find(d => d.uid === grafanaDash)?.title ?? 'Grafana dashboard'}
-                src={`${GRAFANA}/d/${grafanaDash}?orgId=1&refresh=30s&kiosk&theme=dark&${DASHBOARDS.find(d=>d.uid===grafanaDash)?.vars||''}`}
+                src={`${GRAFANA}/d/${grafanaDash}?orgId=1&refresh=30s&kiosk&theme=${theme}&${DASHBOARDS.find(d=>d.uid===grafanaDash)?.vars||''}`}
                 width="100%"
                 height="100%"
                 frameBorder="0"
