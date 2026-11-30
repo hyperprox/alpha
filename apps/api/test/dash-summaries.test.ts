@@ -34,7 +34,7 @@ test("storage: disabled, inactive and zero-size entries are ignored; junk input 
     { storage: "c", node: "n", total: 100, used: 50, enabled: 0 },
     { storage: "d", node: "n", total: 0, used: 0 },
   ])
-  assert.deepEqual(s, { used: 50, total: 100, pct: 50, count: 1 })
+  assert.deepEqual(s, { used: 50, total: 100, pct: 50, count: 1, fullest: { name: 'a', pct: 50 } })
   assert.deepEqual(summarizeStorage(null), { used: 0, total: 0, pct: 0, count: 0 })
 })
 
