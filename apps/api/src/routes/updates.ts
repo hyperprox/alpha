@@ -42,7 +42,8 @@ import { listClusters } from '../lib/clusters/registry'
 import { selfVmidOf } from '../lib/updates/inventory'
 import { planHash, PLAN_HASH } from '../lib/updates/plan-hash'
 import { AUTO_INSTALL_TIME, withAutoInstall, type AutoInstallStore } from '../lib/updates/auto-install'
-import { buildSelectedPlan, parseTargetId, MAX_SELECTION, type GuardContext } from '../lib/updates/targets'
+import { buildSelectedPlan, parseTargetId, targetId, MAX_SELECTION, type GuardContext } from '../lib/updates/targets'
+import { buildAppPlanView, listAppEntries, pickEntry } from '../lib/updates/app-update'
 import { jobLog } from '../lib/log-once'
 import { UpdatesRuntime, updatesRuntime } from '../lib/updates/runtime'
 import { addSubscriber, broadcast, closeAllSubscribers, removeSubscriber, subscriberCount } from '../lib/updates/broadcast'
@@ -141,6 +142,7 @@ function selectionFrom(raw: unknown): string[] | null {
   return raw.every(x => typeof x === 'string' && parseTargetId(x)) ? [...new Set(raw as string[])] : null
 }
 
+const APP_PROVIDER = /^[a-z0-9][a-z0-9-]{0,40}$/
 const EMPTY_SELECTION = 'Pick at least one machine, or run Check now first.'
 const CHECK_BUSY = 'The daily updates check is reading machines right now. Try again when it has finished (its card on this page shows it); it never takes longer than a few minutes per cluster.'
 
@@ -283,6 +285,49 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
       } catch (e) { return sendError(reply, e) }
     })
 
+    // --- One app: "Update <app> to <version>" ----------------------------------------------------------------
+    // The apps the inventory found (optionally one guest's, or one provider's), each with the target id that selects it.
+    // Read-only. `refresh=1` reads the guests again first.
+    fastify.get<{ Querystring: { vmid?: string; provider?: string; refresh?: string } }>('/apps', async (req, reply) => {
+      const q = req.query
+      if (q.vmid !== undefined && !/^\d{1,9}$/.test(q.vmid)) return sendRefusal(reply, 400, 'invalid_request', 'vmid is a guest id')
+      if (q.provider !== undefined && !APP_PROVIDER.test(q.provider)) return sendRefusal(reply, 400, 'invalid_request', 'provider is an app id such as ollama')
+      try {
+        const s = svc()
+        if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
+        const inv = await s.inventory(q.refresh === '1' || q.refresh === 'true')
+        return { refreshedAt: inv.refreshedAt, cluster: { ...s.ref }, apps: listAppEntries(inv, { vmid: q.vmid === undefined ? undefined : Number(q.vmid), provider: q.provider }) }
+      } catch (e) { return sendError(reply, e) }
+    })
+
+    // What "Update this app" would do, read-only: the planner's plan for that one app (and any config changes named in
+    // `fix`), in words, with the selection and approvals to send to POST /jobs. Nothing is started here.
+    fastify.get<{ Querystring: { vmid?: string; provider?: string; key?: string; fix?: string; refresh?: string } }>('/apps/plan', async (req, reply) => {
+      const q = req.query
+      if (!/^\d{1,9}$/.test(q.vmid ?? '') || !APP_PROVIDER.test(q.provider ?? '')) return sendRefusal(reply, 400, 'invalid_request', 'vmid and provider are needed')
+      if (q.key !== undefined && !/^[a-f0-9]{6,64}$/.test(q.key)) return sendRefusal(reply, 400, 'invalid_request', 'key is an app key from /apps')
+      const fixes = approvalsFrom(q.fix)
+      if (!fixes || !fixes.every(f => f.startsWith('fix:'))) return sendRefusal(reply, 400, 'invalid_request', 'fix is a comma-separated list of config-change ids from /apps')
+      try {
+        const s = svc()
+        if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
+        const inv = await s.inventory(q.refresh === '1' || q.refresh === 'true')
+        const { entry, why } = pickEntry(listAppEntries(inv, { vmid: Number(q.vmid), provider: q.provider, key: q.key }))
+        if (!entry) return sendRefusal(reply, 404, 'not_found', why ?? 'No such app')
+        // Only config changes this app really offers.
+        const offered = new Set(entry.app.issues.flatMap(i => (i.fix ? [i.fix.id] : [])))
+        const fixIds = fixes.filter(f => offered.has(f))
+        const select = [entry.targetId, ...fixIds.map(f => targetId.fix(entry.vmid, f))]
+        const approve = [...(entry.app.approvalId ? [entry.app.approvalId] : []), ...fixIds]
+        const { load, selfVmid, guards } = treeFor(s, inv, await guardsFor(s))
+        const plan = buildSelectedPlan(inv, load.policy, {
+          ...guards, selection: select, approvals: approve, selfVmid,
+          policyNote: load.loaded ? undefined : `${load.error ?? 'No policy file'} — runs are refused until the policy file loads.`,
+        })
+        return { ...buildAppPlanView(entry, { ...plan, planHash: planHash(plan) }, approve, select), cluster: { ...s.ref } }
+      } catch (e) { return sendError(reply, e) }
+    })
+
     fastify.post<{ Body: { mode?: string; scope?: string; approve?: unknown; select?: unknown; autoReboot?: unknown; planHash?: unknown } }>('/jobs', async (req, reply) => {
       const mode = req.body?.mode
       if (mode !== 'run' && mode !== 'dry-run') return sendRefusal(reply, 400, 'invalid_request', "mode must be 'run' or 'dry-run'")
@@ -364,7 +409,9 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
       const target = req.body?.target
       if (typeof target !== 'string' || !/^\d{1,9}$/.test(target)) return sendRefusal(reply, 400, 'invalid_request', 'target must be a guest id')
       const s = svc()
-      if (s.remote && !(await confirmed(req, reply))) return reply
+      if (!(await s.store.getJob(req.params.id).catch(() => null))) return sendRefusal(reply, 404, 'not_found', `No job ${req.params.id}`)
+      // Always confirmed on the page (never an API token): it restores a guest from a snapshot and drops what changed since.
+      if (!(await confirmed(req, reply))) return reply
       if (checker.running) return sendRefusal(reply, 409, 'check_busy', CHECK_BUSY)
       try {
         const job = await s.runner.rollbackGuest(req.params.id, target, req.session?.email)

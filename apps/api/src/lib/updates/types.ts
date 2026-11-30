@@ -159,6 +159,37 @@ export type UpdatesApp = {
   error?:         string
 }
 
+// --- "Update this app": one app's plan, for the button wherever it appears --------------
+
+/** An app the inventory found, with the guest it is in and the Updates target id that selects it. */
+export type UpdatesAppEntry = {
+  vmid:            number
+  guestName:       string
+  node:            string
+  guestType:       'lxc' | 'qemu'
+  snapshotCapable: boolean
+  targetId:        string
+  updateAvailable: boolean
+  app:             UpdatesApp
+}
+
+/** What "Update <app> to <version>" will do, in words, and what to send to start it (POST /api/updates/jobs). */
+export type UpdatesAppPlan = {
+  app:      { provider: string; name: string; key: string; installed: string; latest: string | null; isSecurity: boolean; mode: UpdatesAppMode }
+  guest:    { vmid: number; name: string; node: string; type: 'lxc' | 'qemu' }
+  select:   string[]
+  approve:  string[]
+  planHash?: string
+  steps:    { action: string; words: string }[]
+  snapshot: { taken: boolean; words: string }
+  issues:   { message: string; blocking: boolean; fix?: UpdatesAppFix }[]
+  notes:    UpdatesAppNote[]
+  rollback: string
+  confirm:  string
+  canStart: boolean
+  blocked:  string | null
+}
+
 export type UpdatesInventory = { refreshedAt: string; nodes: UpdatesNode[]; guests: UpdatesGuest[]; cluster?: UpdatesClusterRef
   /** Something that makes this whole read incomplete (the "never look inside" list could not be read), in plain words. Shown at the top of the page. */
   notice?: string }

@@ -17,12 +17,13 @@ import { useSession } from '@/lib/session'
 import { BusyNote, Notice } from '@/components/vault/ui'
 import { HudHeader, Icon, Panel, Pill, ProgressBar, SemiGauge, styles as vs } from '@/components/visual/kit'
 import { PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
+import { AppUpdateButton } from '@/components/updates/AppUpdateDialog'
 import { MODEL_NAME, anyPulling, expiry, fitTone, gaugeMax, modelFacts, placement, plural, shelfOrder, shownRecommendations, size, type Consumer, type Model, type Overview, type PullView, type Problem, type Recommendation } from './logic'
 
 const API = '/api/plugins/ollama'
 const dim = { color: 'var(--text-dim)' } as const
 
-export function ProblemList({ problems, busy, onFix }: { problems: Problem[]; busy: string | null; onFix: (p: Problem) => void }) {
+export function ProblemList({ problems, busy, onFix, onChanged }: { problems: Problem[]; busy: string | null; onFix: (p: Problem) => void; onChanged?: () => void }) {
   if (!problems.length) return <p className="text-sm" style={{ color: 'var(--good)' }}><Icon name="check" size={14} /> No problems: Ollama answers and nothing needs attention.</p>
   return (
     <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -31,6 +32,7 @@ export function ProblemList({ problems, busy, onFix }: { problems: Problem[]; bu
           <Icon name={p.severity === 'bad' ? 'error' : 'warn'} size={18} label={p.severity === 'bad' ? 'Problem' : 'Warning'} />
           <div style={{ flex: 1, minWidth: 200 }}><b>{p.title}</b><p style={{ margin: '2px 0 0', fontSize: 13, ...dim }}>{p.detail}</p></div>
           {p.fix && <button type="button" className={`${vs.btn} ${p.severity === 'bad' ? vs.btnPri : ''}`} disabled={busy === p.id} onClick={() => onFix(p)}>{busy === p.id ? 'Working…' : p.fix.label}</button>}
+          {!p.fix && p.app && <AppUpdateButton app={{ vmid: p.app.vmid, provider: p.app.provider }} label={p.app.label} kind="primary" onChanged={onChanged} />}
           {!p.fix && p.help && <Link href={p.help.href} className={vs.btn} style={{ textDecoration: 'none' }}>{p.help.label}</Link>}
         </li>
       ))}
@@ -197,7 +199,7 @@ export function OllamaPage() {
             </p>
             {o.host && <p className="text-sm" style={{ margin: '6px 0 0', ...dim }}>Runs in {o.host.name ?? 'a container'}: {o.host.ramBytes ? `${size(o.host.ramBytes)} memory` : 'memory unknown'}, {o.host.gpu ? `${o.host.gpu.vendor} GPU shared` : 'no GPU shared'}.</p>}
           </Panel>
-          <Panel title="What needs you"><ProblemList problems={o.problems} busy={busy} onFix={p => void fix(p)} /></Panel>
+          <Panel title="What needs you"><ProblemList problems={o.problems} busy={busy} onFix={p => void fix(p)} onChanged={() => void load()} /></Panel>
           <Panel title="Model shelf" sub={`${plural(o.models.length, 'model')} · ${o.loadedCount} loaded`}><Shelf models={o.models} now={now} busy={busy} onAct={(a, m) => void tile(a, m)} /></Panel>
           {o.pulls.length > 0 && <Panel title="Pulls"><Pulls pulls={o.pulls} onCancel={p => void act(`cancel:${p.model}`, { action: 'cancel-pull', model: p.model })} /></Panel>}
           <Panel title="Pull a model" sub="Names like llama3.2:3b">

@@ -29,4 +29,5 @@ Ollama takes that only from its environment, not through its API.
 - *Running on CPU only*: explained, with a link to the Guests page where a container takes a GPU. HyperProx never changes
   a guest's GPU settings from this page.
 - *A model is too big for the memory*: suggests a smaller quantisation, and a **Pull** of a smaller model of the same family that fits.
-- A failed pull offers **Try again**; a newer Ollama is announced (upgrading is Ollama's own install script).
+- A failed pull offers **Try again**.
+- *A newer Ollama is out*: **Update to <version>** updates it from here, as one app on the Updates page's own machinery: a snapshot of its container first (and a plain statement when none is possible), a confirmation, a live job, a check afterwards that the program, the service and its API are on the new version and every model still lists, and a one-click **roll back** to the snapshot if the check fails. Models are not touched. See [Updating one app](../updates.md#updating-one-app).

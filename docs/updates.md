@@ -540,7 +540,7 @@ both while it sits a year behind, security releases included. Plug-ins can contr
 **app-update provider** that finds such an app in a guest and updates it; the Updates
 feature treats it as a third kind of update, with the same run order, snapshot, gates,
 policy excludes, dry run and one-job-at-a-time lock as apt and docker. Bundled today:
-**MeshCentral**.
+**MeshCentral**, **Ollama** and (read-only) **Tunarr**.
 
 **What the Updates page shows.** An **Apps** panel lists every install a provider found:
 guest, app, installed → latest version, a red **security update** badge when the update is
@@ -624,6 +624,51 @@ afterwards; and `mesherrors.txt` gained nothing since the update started. The pu
 the plug-in's `public_url` setting, or else the proxy hosts HyperProx manages that forward to
 the guest's MeshCentral port (matched against the addresses the guest reports for itself, so
 set `public_url` where that matters). The page check follows redirects on the same host only.
+
+## Updating one app
+
+Every app HyperProx can update has a button that updates just that app, to the version shown, and nothing else in
+its guest. The same button and the same steps appear in three places:
+
+- on a plug-in's problem card: the Ollama card's *Ollama 0.40.19 is available* now has **Update to 0.40.19**;
+- on the Updates page, in a guest's row, beside each app that is behind: **Update just this app**;
+- in the Catalogue, in the detail drawer of an app that is installed and behind: **Update to <version>**.
+
+**What the button shows first.** The plan for that one app, read again from the guest just then: from and to
+versions, a **security update** badge when it is one, the steps in order, whether a snapshot of the guest is taken
+first, and how to undo it. A guest that cannot be snapshotted (bind-mounted storage) is said so in the dialog and in
+the confirmation, and the job then says how to undo the update by hand. A blocking pre-flight finding keeps the
+**Update** button off, with the exact config change offered where there is one. An app the policy sets to `off`, one
+already at the newest version, and HyperProx's own guest are refused with the reason.
+
+**Starting it.** The button is the confirmation: it shows what will happen and the one button starts the Updates job for
+that one app (`POST /api/updates/jobs` with the app's target id, bound to the plan's hash, so a plan that changed
+asks again). Admin only; confirmed in the page and never by an API token; written to the audit log; one job at a time,
+so it is refused while another update job is running, and says so. If a plug-in is in the middle of a long job in that guest (a Nextcloud update, say), the guest is left alone and the step says why.
+
+**While it runs.** The dialog follows the job live: the steps (snapshot, update, check) and the output of each.
+
+**When it succeeds.** The version and the app's own health check are verified, and the dialog says so.
+
+**When it fails.** The job pauses (it does not finish looking as if nothing happened), the dialog shows the reason,
+and **nothing is rolled back on its own**. If a snapshot was taken, **Roll back to the snapshot** is offered and asks
+again before it puts the whole guest back, which drops anything changed in it since. Otherwise it says how to undo it
+by hand. **Leave it as it is** ends the job.
+
+**Which apps update with one click**
+
+| App | How it is updated | Verified by |
+|---|---|---|
+| MeshCentral | `npm install` the exact version as the install's owner, unit stopped first | files on disk, steady service, no crash log, a sign-in probe through its public address |
+| Ollama | the vendor's install script, downloaded and checked first, pinned to the exact version, service stopped around it; models and settings are kept | the program, the service and its API all report the new version, and every model that was installed still lists |
+
+Not one click yet: **Tunarr** (listed on the Updates page, but it runs in Docker, so its image is updated by the
+guest's Docker update, below) and every other Catalogue app. Docker apps are already covered by the compose project's
+own step; apps installed from a package are covered by the guest's apt update. What is missing for the rest is a
+definition of how to read their version and verify them. A definition says three things: how to read the installed
+version, how to find the newest, and how to upgrade it (the install method: apt package, vendor script, a GitHub
+release binary with its checksum verified, or compose pull and up; `lib/app-updates/upgrade-spec.ts`), plus how to
+check afterwards. Adding an app means adding that definition to its plug-in.
 
 ## When something fails
 
