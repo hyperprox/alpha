@@ -22,6 +22,8 @@ import { Poster } from '@/components/plugins/visual/views'
 import { BusyNote, CopyButton, Notice } from '@/components/vault/ui'
 import { RemovalModal, VIA_WORD, type ItemResult, type Plan, type Via } from './Removal'
 import c from './clearout.module.css'
+import { PluginSettingsLink } from '@/components/plugins/PluginSettingsLink'
+import { ReadingNote, readAgo, readCache, useNow, writeCache } from './reading'
 import { MARKED_TIP, watchStateText, watchedText, type WatchState } from './watched'
 
 type Kind = 'movie' | 'show'
@@ -81,8 +83,15 @@ export function PlexClearOut({ live = true }: { live?: boolean }) {
     }
     setError(null)
     setReport(r.body.data)
+    writeCache('hpx-plex-clearout', r.body.data.generatedAt, r.body.data)
   }, [])
-  useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    // The last reading from this tab shows at once; the fresh one replaces it when it arrives.
+    const c = readCache<Report>('hpx-plex-clearout')
+    if (c) setReport(c.data)
+    void load()
+  }, [load])
+  const now = useNow()
   useEffect(() => {
     if (!live) return
     const t = setInterval(() => { if (!document.hidden) void load(false, true) }, 60_000)
@@ -145,19 +154,20 @@ export function PlexClearOut({ live = true }: { live?: boolean }) {
     void load(true)
   }
 
-  if (error) {
+  if (error && !report) {
     return (
       <Panel title="Clear-out" sub="WHAT NOBODY WATCHES">
         <p className={s.empty}>
           {error.code === 'plex_not_set'
-            ? 'Clear-out reads your Plex server directly, because its play history covers every account and goes back further than Tautulli’s. Add the Plex server address and token in this plug-in’s settings on the Plug-ins page.'
+            ? <>Clear-out reads your Plex server directly, because its play history covers every account and goes back further than Tautulli’s. Add the Plex server address and token in <PluginSettingsLink id="plex">this plug-in’s settings</PluginSettingsLink>.</>
             : error.text}
         </p>
+        {error.code !== 'plex_not_set' && <button className={c.btn} onClick={() => void load()} disabled={loading}>{loading ? 'Reading…' : 'Try again'}</button>}
       </Panel>
     )
   }
   if (!report) {
-    return <Panel title="Clear-out" sub="WHAT NOBODY WATCHES"><BusyNote>Reading Plex’s whole play history and library. A big library takes a minute.</BusyNote></Panel>
+    return <Panel title="Clear-out" sub="WHAT NOBODY WATCHES"><ReadingNote what="Plex’s whole play history and library" active /></Panel>
   }
 
   const t = tab === 'show' ? report.totals.tv : report.totals.movies
@@ -166,9 +176,12 @@ export function PlexClearOut({ live = true }: { live?: boolean }) {
 
   return (
     <>
-      <Panel title="Clear-out" sub="WHAT NOBODY WATCHES" actions={canRemove ? (
+      <Panel title="Clear-out" sub={`WHAT NOBODY WATCHES · ${readAgo(report.generatedAt, now).toUpperCase()}`} actions={canRemove ? (
         <button className={c.btn} onClick={() => void load(true)} disabled={loading} title="Reads Plex again (at most once a minute)">{loading ? 'Reading…' : 'Read again'}</button>
-      ) : undefined}>
+      ) : (
+        <button className={c.btn} onClick={() => void load()} disabled={loading} title="Asks again for the latest saved reading (reading Plex afresh needs the operator role)">{loading ? 'Reading…' : 'Check again'}</button>
+      )}>
+        {error && <p className={c.caveat} role="alert" style={{ marginBottom: 8 }}>The last read failed: {error.text} Showing the earlier reading.</p>}
         <div className={c.bar} style={{ marginBottom: 12 }}>
           <div className={c.seg} role="group" aria-label="Library type">
             <button aria-pressed={tab === 'movie'} onClick={() => setTab('movie')}>Movies</button>
@@ -200,7 +213,7 @@ export function PlexClearOut({ live = true }: { live?: boolean }) {
       {kept.length > 0 && (
         <Panel title="Kept off this list" sub="BY YOUR KEEP RULES">
           <GlowBars label="Items each keep rule held back" items={kept.map(k => ({ label: k.label, value: k.value, text: String(k.value) }))} />
-          <p className={c.note} style={{ marginTop: 8 }}>Change the rules in this plug-in’s settings on the Plug-ins page.</p>
+          <p className={c.note} style={{ marginTop: 8 }}>Change the rules in <PluginSettingsLink id="plex">this plug-in’s settings</PluginSettingsLink>.</p>
         </Panel>
       )}
 

@@ -11,6 +11,7 @@
 //  "Needs attention" card (admin, confirmed).
 // =============================================================================
 
+import { PluginSettingsLink } from '@/components/plugins/PluginSettingsLink'
 import type { ArrVisual, MeshVisual, PlexVisual, RouterVisual, UnmanicVisual } from '@hyperprox/types'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import {
@@ -69,7 +70,7 @@ export function PlexView({ v }: { v: PlexVisual }) {
         <AlertCard warn title="Needs attention: add your Plex server for live data"
           actions={<PlexSignIn compact onDone={() => window.location.reload()} />}>
           This page is reading Tautulli only. Sign in with Plex to add your server, or enter its address and token in
-          this plug-in’s settings on the Plug-ins page: Plex itself then gives now streaming, history and libraries,
+          <PluginSettingsLink id="plex">this plug-in’s settings</PluginSettingsLink>: Plex itself then gives now streaming, history and libraries,
           and Tautulli stays as an optional extra.
         </AlertCard>
       )}

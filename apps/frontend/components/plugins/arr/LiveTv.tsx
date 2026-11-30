@@ -14,6 +14,7 @@
 //  tab is visible. No address of Tunarr or of its media sources is ever on this page.
 // =============================================================================
 
+import { PluginSettingsLink } from '@/components/plugins/PluginSettingsLink'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiJson, atLeast } from '@/lib/api'
 import { IN_PAGE } from '@/lib/confirm-bus'
@@ -217,7 +218,7 @@ export function ArrLiveTv() {
         </div>
       )}
       {ask && <ConfirmBox text={confirmText(ask.act, ask.name)} yes={ACT_LABEL[ask.act.action]} busy={busy} onYes={() => void run()} onNo={() => setAsk(null)} />}
-      {tv && !tv.configured && <p className={c.note} role="status">Tunarr is not set up here. Add its address in the Arr Stack settings (Tunarr address) to see your channels, the guide and who is streaming.</p>}
+      {tv && !tv.configured && <p className={c.note} role="status">Tunarr is not set up here. Add its address in <PluginSettingsLink id="arrstack">the Arr Stack settings</PluginSettingsLink> (Tunarr address) to see your channels, the guide and who is streaming.</p>}
       {tv?.configured && <LiveTvView tv={tv} canAct={canAct && !ask} onAct={(act, name) => setAsk({ act, name })} />}
     </Panel>
     </div>
