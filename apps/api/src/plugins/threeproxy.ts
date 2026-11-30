@@ -76,6 +76,7 @@ export const threeProxyPlugin: Plugin = {
   manifest: {
     id: '3proxy',
     name: '3proxy',
+    about: "Shows your 3proxy forward proxy's connections, traffic and refusals, and lets you add or remove users (their passwords go in the vault) and change who may connect.",
     description: '3proxy forward proxy (HTTP and SOCKS5): open connections per protocol, traffic, refusals and users. Reload, add or remove users (passwords in the vault), and change who may use it.',
     kind: 'device', icon: '🧭', baseUrlSetting: 'url', coreTransport: true, auth: { kind: 'none' }, settings: [],
   },

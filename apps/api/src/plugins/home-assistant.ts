@@ -212,6 +212,7 @@ export const homeAssistantPlugin: Plugin = {
   manifest: {
     id:   'home-assistant',
     name: 'Home Assistant',
+    about: 'Shows what in your smart home has stopped responding, what is low on battery and what is waiting for an update, so you can find a dead sensor without opening Home Assistant.',
     description: 'What has stopped responding, what is out of battery, and what is waiting to update.',
     kind: 'device',
     icon: '🏠',

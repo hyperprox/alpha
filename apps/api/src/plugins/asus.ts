@@ -38,6 +38,7 @@ export const asusPlugin: Plugin = {
   manifest: {
     id: 'asus',
     name: 'ASUS',
+    about: "Shows each ASUS router's internet status, Wi-Fi bands and connected devices, and manages its AiMesh nodes. Rebooting or changing anything asks you to confirm first.",
     description: 'ASUS routers on stock firmware or Merlin: internet status and live rates, Wi-Fi bands, connected devices and health, with reboot behind the confirm step.',
     kind: 'device',
     icon: '📶',

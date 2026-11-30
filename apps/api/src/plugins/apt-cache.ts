@@ -79,6 +79,7 @@ export function detailOf(rows: CardRow[]): PluginDetail {
 export const aptCachePlugin: Plugin = {
   manifest: {
     id: PLUGIN_ID, name: 'Package cache', kind: 'device', icon: '📦', baseUrlSetting: 'url', coreTransport: true, auth: { kind: 'none' }, settings: [],
+    about: 'Shows how much download traffic your package cache is saving, which guests use it, and how full its disk is, and lets you repair it when it stops answering.',
     description: 'apt-cacher-ng for your guests\' Debian and Ubuntu packages: what it saves, hit ratio over time, the busiest packages and repositories, which guests use it, the disk, and the last clean-up. Run the clean-up, restart it, grow its disk, and repair or remove the cache setting on your guests.',
   },
   needsWhat: 'the package cache installed from the Catalogue (connected by itself)',

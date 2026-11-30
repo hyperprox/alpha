@@ -12,6 +12,7 @@
 import { failureText } from '@/lib/api'
 import { useCallback, useEffect, useMemo, useRef, useState, use } from 'react'
 import type { PluginVisual } from '@hyperprox/types'
+import { PluginIntro } from '@/components/plugins/PluginIntro'
 import { HomeAssistantPage } from '@/components/plugins/home-assistant/HomeAssistant'
 import { QnapPage } from '@/components/plugins/qnap/QnapPage'
 import { DnsBlockerPage } from '@/components/plugins/dns-blocker/DnsBlockerPage'
@@ -554,7 +555,7 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
 }
 
 /** Home Assistant has its own page: several houses, each with Devices (controls), health and settings. */
-export default function PluginPage(props: { params: Promise<{ id: string }> }) {
+function PluginBody(props: { params: Promise<{ id: string }> }) {
   const params = use(props.params)
   if (params.id === 'qnap') return <QnapPage />
   if (params.id === 'pihole' || params.id === 'adguard') return <DnsBlockerPage kind={params.id} />
@@ -570,4 +571,9 @@ export default function PluginPage(props: { params: Promise<{ id: string }> }) {
   if (params.id === 'immich') return <ImmichPage />
   if (params.id === 'openwebui') return <OpenWebuiPage />
   return params.id === 'home-assistant' ? <HomeAssistantPage /> : <PluginDetailPage params={params} />
+}
+
+export default function PluginPage(props: { params: Promise<{ id: string }> }) {
+  const { id } = use(props.params)
+  return <><PluginIntro id={id} /><PluginBody {...props} /></>
 }
