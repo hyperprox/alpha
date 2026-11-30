@@ -108,3 +108,7 @@ sent together, so HyperProx checks that every read was answered and, on such a f
 at a time. Settings that rarely change (firmware, mode, radio names) are read every 5 minutes, not on
 every refresh. Merlin and other builds are covered by the test suite's pretend router. When a router leaves
 a call out, the page names the missing part, and the rest of the page still works.
+
+## Updates
+
+The **Updates** card shows each router's firmware, and whether an update is waiting, with a link to the changelog (Asuswrt-Merlin's own, or ASUS's download page). Router firmware is not updated from HyperProx: the update restarts the router the network depends on.

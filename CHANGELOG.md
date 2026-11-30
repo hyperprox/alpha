@@ -21,6 +21,32 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — Pick your VPN server, and your VPN provider
+
+### New
+- The Arr Stack's VPN panel now lists the servers your VPN offers with port forwarding, nearest first, each with how long it takes to reach, and shows how the tunnel is doing right now. Press **Switch** on one and downloads pause for about a minute while the VPN moves there.
+- If the new server does not come up and give you a forwarded port within about two minutes, HyperProx puts the old one back and tells you.
+- A tip appears when the server you use is far slower to reach than the best one.
+- A **Providers** tab lists the VPN providers Gluetun supports and which of them can forward a port (a provider without one is marked "Slower torrents: no open port"). An admin can save a provider's login in the vault and switch to it; the same automatic put-back applies.
+    - Technical: `GET /vpn/servers`, `POST /vpn/servers/measure`, `GET /vpn/providers`, `POST /vpn/provider/login`, `POST /vpn/switch`, `POST /vpn/provider/switch` (both confirmed), `GET /vpn/switch` (progress) in `routes/arr-vpn.ts`; `lib/arr-vpn/servers.ts` reads Gluetun's `servers.json` in the container, pings from the guest and builds one base64 plan of the settings keys to write (only the keys the compose file takes from the settings file; a dated `.env.bak-vpnswitch-*` copy first, restored on a failed verify). Logins are stored under the `arr-vpn` vault category and never audited or logged.
+
+## 2026-11-30 — Every Catalogue app says what it is
+
+### New
+- Every app in the Catalogue now has a one-line summary and small **Website** and **Docs** links on its card. Open the details drawer for the full picture: what the app is, what HyperProx sets up when it installs it, what size it needs, how it is kept up to date, its licence, and a link to its plug-in when it has one.
+- hyperprox.dev has a page for each app (Catalogue, then **Details**), with the same information, and the Catalogue there is shorter to scan: a short card per app, with search and category filters.
+    - Technical: the words and links live in one file, `apps/api/src/lib/catalogue-info.ts`. Sizes and the setup list are worked out from each recipe, `GET /api/catalogue` sends them as `info`, and `docs/catalogue.md` lists every app from the same data. A test fails if a recipe has no entry or a link is malformed.
+
+## 2026-11-30 — Storage explains where the space went
+
+### New
+- Storage has a Space tab that explains the numbers. After you delete something big, the used figure drops slowly because Ceph releases the space in the background; HyperProx now says how much is still being released and about how long is left, with a progress bar.
+- Recycle bins: HyperProx finds the recycle bin that Sonarr, Radarr and Lidarr keep, shows how big it is, how old its oldest item is and when the apps clean it themselves, and lets an admin empty it with Empty now after seeing what is inside.
+- Each pool is shown against Ceph's own limits, in plain words ("the fullest disk, osd.12, is at 83%; Ceph warns at 88%"), with how fast it is filling and when it would run out.
+- See what is using the space: the biggest folders on CephFS, the biggest disk images, who is reading and writing the most right now, and any rebalancing in progress.
+- A card at the top of Storage lists anything that needs a look (a disk close to the warning level, a pool that fills within 30 days, a recycle bin over 50 GB, a release that has stopped) with a button for the fix. Every figure shows when it was read.
+    - Technical: `GET /api/storage/space`, `POST /api/storage/space/bins/empty` (admin, confirmed on the page, refused to API tokens, audited before and after; deletes only the entries shown, inside the bin the app names, and never follows a link).
+
 ## 2026-11-30 — Load balancing keeps headroom
 
 ### New
@@ -43,6 +69,16 @@ know or do before they install. Newest entry at the top.
 - **Create from template** works for containers and VMs: it suggests the best node, an ID and an address from your naming rule, makes the root password or SSH key and keeps it in the vault, can add the guest to HA and a backup job, and shows you the plan before it runs. It then runs as a tracked job with live output.
 - Every change is confirmed, kept to admins, refused to API tokens and written to the audit log.
     - Technical: `/api/templates/*` (`routes/templates.ts`, `lib/templates`). Uses Proxmox's `aplinfo`, storage `download-url`, qemu `clone`/`template` and the normal create calls; a running job holds a busy marker so deploys wait.
+## 2026-11-30 — Update programs from inside their plug-ins
+
+### New
+- Every plug-in whose software HyperProx can update now has an **Updates** card: each program with its installed version, the newest version, "Up to date" or "Update available", and when it was checked. Arr Stack (Sonarr, Radarr, Prowlarr, Lidarr, qBittorrent, gluetun, Seerr), Plex, Immich, Nextcloud, Open WebUI, Ollama and MeshCentral update from there with the same snapshot, confirmation, live output and roll back as before.
+- Every update shows **what changed**: the release notes of each version between yours and the newest, newest first, with breaking changes, migrations and deprecations highlighted, and a link to the full notes. When the notes cannot be read it says "No changelog available" and still links to them.
+- **Update all** in a plug-in runs its waiting updates one at a time and stops at the first failure.
+- Plex warns when people are watching ("2 people are watching") and offers **Update anyway** or **Update when idle**. A Plex update never touches the NVIDIA driver.
+- A plug-in's "What needs you" section now says "N updates available", with the button beside it.
+- Home Assistant, QNAP firmware, MikroTik RouterOS and ASUS firmware show their version and changelog with a link to where you update them. They are not updated from HyperProx, and the card says why.
+    - Technical: new providers in lib/app-updates (compose-app, plex-app, nextcloud-app), changelog.ts, show-only.ts; route GET /api/updates/plugin-apps; the version parser accepts a fourth build number.
 
 ## 2026-11-30 — Edit the updates policy on the page
 
@@ -54,6 +90,7 @@ know or do before they install. Newest entry at the top.
 ### Improved
 - The Skipped list now says why each guest is skipped and offers the fix next to it: Edit policy, Update while stopped?, or "Not updated by HyperProx (Windows)".
     - Technical: `GET`/`PUT /api/updates/policy/editor` (admin, in-page confirmation, never an API token, etag-checked, audited as `updates.policy.edit`); writes through the `yaml` Document API so comments survive, with `.bak-` copies and `.edited.json` beside the file. New policy keys `update_while_stopped`, `never_start`, `note` (guests) and `protected` (nodes).
+
 
 ## 2026-11-30 — Change your mind about a download
 

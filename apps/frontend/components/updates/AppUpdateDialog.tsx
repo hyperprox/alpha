@@ -16,7 +16,9 @@ import type { UpdatesAppPlan, UpdatesJob } from '@hyperprox/types'
 import { apiJson, type ApiResult } from '@/lib/api'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { wsBase } from '@/lib/ws'
-import { planQuery, startBody, startRefusal, updateLabel, viewOfJob, type AppUpdateStage } from '@/lib/app-update'
+import { PLAN_TIMEOUT_MS, TIMED_OUT, withTimeout, IDLE_GIVE_UP_MS, IDLE_POLL_MS, idleWords, isBusy, planQuery, startBody, startRefusal, updateLabel, viewOfJob, type AppUpdateStage } from '@/lib/app-update'
+import { ChangelogList } from './ChangelogList'
+import { PlanLoading } from './PlanLoading'
 import { Badge, Btn, ConfirmDialog, Notice } from './ui'
 import { StepList } from './JobPanel'
 
@@ -36,12 +38,16 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
   const [busy, setBusy] = useState(false)
   // A roll back in progress: the failed step still reads "failed" until the restore finishes.
   const [rolling, setRolling] = useState(false)
+  // "Update when idle": the window polls the plan once a minute and starts the update when nobody is using the app.
+  const [waitingSince, setWaitingSince] = useState<number | null>(null)
+  const [waitedMs, setWaitedMs] = useState(0)
   const ended = useRef(false)
   const jobId = useRef<string | null>(null)
 
   const readPlan = useCallback(async (fix: string[]) => {
     setStage('loading'); setError(null)
-    const r = await apiJson<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey, fix }))
+    const r = await withTimeout(apiJson<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey, fix })), PLAN_TIMEOUT_MS)
+    if (!r) { setError(TIMED_OUT); setStage('error'); return }
     if (!r.ok || !r.body) { setError(r.status === 404 ? 'HyperProx cannot find that app in its guest any more. Check the Updates page, then try again.' : startRefusal(r)); setStage('error'); return }
     setPlan(r.body); setStage('review')
   }, [app.vmid, app.provider, app.appKey])
@@ -96,15 +102,32 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage, view, job])
 
-  const start = async () => {
-    if (!plan) return
+  const start = async (p: UpdatesAppPlan | null = plan) => {
+    if (!p) return
+    setWaitingSince(null)
     setBusy(true); setError(null)
-    const r: ApiResult<{ job: UpdatesJob }> = await apiJson('/api/updates/jobs', 'POST', startBody(plan), IN_PAGE)
+    const r: ApiResult<{ job: UpdatesJob }> = await apiJson('/api/updates/jobs', 'POST', startBody(p), IN_PAGE)
     setBusy(false)
     if (!r.ok || !r.body?.job) { setError(startRefusal(r)); return }
     jobId.current = r.body.job.id
     setJob(r.body.job); setLogs([]); setStage('running')
   }
+
+  // While waiting: read the plan again every minute; start the moment nothing says someone is using the app.
+  useEffect(() => {
+    if (waitingSince === null) return
+    const t = setInterval(async () => {
+      const waited = Date.now() - waitingSince
+      setWaitedMs(waited)
+      if (waited > IDLE_GIVE_UP_MS) { setWaitingSince(null); setError('Gave up waiting after 6 hours. Nothing was changed.'); return }
+      const r = await apiJson<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey }))
+      if (!r.ok || !r.body) return
+      setPlan(r.body)
+      if (!isBusy(r.body) && r.body.canStart) void start(r.body)
+    }, IDLE_POLL_MS)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waitingSince])
 
   const jobAction = async (verb: 'confirm' | 'cancel') => {
     if (!jobId.current) return
@@ -147,7 +170,7 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
   const closing = stage === 'running' ? 'Close (it keeps running)' : stage === 'review' || stage === 'loading' ? 'Cancel' : 'Close'
   return (
     <ConfirmDialog title={title} onClose={onClose}>
-      {stage === 'loading' && <p className="text-sm" style={{ color: 'var(--text-muted)' }} role="status">Reading what the update would do…</p>}
+      {stage === 'loading' && <PlanLoading />}
       {stage === 'error' && <Notice tone="crit">{error}</Notice>}
 
       {plan && stage === 'review' && (
@@ -172,12 +195,9 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
               )}
             </div>
           ))}
-          {plan.notes.length > 0 && (
-            <details><summary className="cursor-pointer font-mono text-xs" style={{ color: 'var(--text-muted)' }}>Release notes ({plan.notes.length})</summary>
-              {plan.notes.map(n => <div key={n.version} className="mt-2"><b className="font-mono text-xs">{n.version}</b><pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-xs">{n.text || '(no notes)'}</pre></div>)}
-            </details>
-          )}
+          <ChangelogList notes={plan.notes} notesUrl={plan.notesUrl} name={plan.app.name} />
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}><span style={{ color: 'var(--text-soft)' }}>If it goes wrong:</span> {plan.rollback}</p>
+          {waitingSince !== null && <Notice tone="info">{idleWords(waitedMs)}</Notice>}
           <p style={{ color: 'var(--text)' }}>{plan.confirm}</p>
           {error && <Notice tone="crit">{error}</Notice>}
         </div>
@@ -207,7 +227,10 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
       )}
 
       <div className="flex flex-wrap gap-2">
-        {stage === 'review' && plan && <Btn kind="primary" disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => void start()}>{updateLabel(plan.app.name, plan.app.latest)}</Btn>}
+        {stage === 'review' && plan && waitingSince === null && <Btn kind="primary" disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => void start()}>{isBusy(plan) ? `${updateLabel(plan.app.name, plan.app.latest)} anyway` : updateLabel(plan.app.name, plan.app.latest)}</Btn>}
+        {stage === 'review' && plan && waitingSince === null && isBusy(plan) && <Btn disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => { setWaitedMs(0); setWaitingSince(Date.now()) }}>Update when idle</Btn>}
+        {stage === 'error' && <Btn kind="primary" onClick={() => void readPlan(fixes)}>Try again</Btn>}
+        {stage === 'review' && waitingSince !== null && <Btn onClick={() => setWaitingSince(null)}>Stop waiting</Btn>}
         <Btn onClick={onClose}>{closing}</Btn>
       </div>
     </ConfirmDialog>

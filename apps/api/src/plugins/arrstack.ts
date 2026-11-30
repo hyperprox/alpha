@@ -27,6 +27,8 @@ import { plainLines } from '../lib/arr-queue/lines'
 import { requestsStuckCount } from '../lib/arr-queue/stuck-hook'
 import { bytes as fmtBytes } from '../lib/arr-queue/format'
 import { tunarrProvider } from '../lib/arr-tunarr/provider'
+import { composeProvider } from '../lib/app-updates/compose-app'
+import { ARRSTACK_APP } from '../lib/app-updates/app-sources'
 
 type Tone = 'good' | 'warn' | 'bad'
 const EPISODE = /[Ss]\d{1,2}[Ee]\d{1,2}|\b\d{1,2}x\d{2}\b/
@@ -382,7 +384,7 @@ export const arrstackPlugin: Plugin = {
   manifest: {
     id:   'arrstack',
     name: 'Arr Stack',
-    about: 'Shows your Sonarr, Radarr, Prowlarr, qBittorrent and Lidarr download queue live, explains why items are stuck, and lets you retry, replace or clear them in one click. It also searches every indexer, lists what people have requested in Seerr and keeps an eye on your Gluetun VPN.',
+    about: 'Shows your Sonarr, Radarr, Prowlarr, qBittorrent and Lidarr download queue live, explains why items are stuck, and lets you retry, replace or clear them in one click. It also searches every indexer, lists what people have requested in Seerr and keeps an eye on your Gluetun VPN and lets you pick its server or provider.',
     description: 'The whole pipeline — Sonarr, Radarr, Prowlarr, qBittorrent and (optionally) Lidarr — as one view, with search across every indexer and the requests people make in Seerr.',
     kind: 'device',
     icon: '📺',
@@ -738,5 +740,5 @@ export const arrstackPlugin: Plugin = {
   },
 
   // Tunarr, when it runs in a guest's Docker: the Updates page shows when it is behind (lib/arr-tunarr/provider.ts).
-  appUpdates: [tunarrProvider],
+  appUpdates: [composeProvider(ARRSTACK_APP), tunarrProvider],
 }

@@ -41,6 +41,8 @@ export interface ClearoutDeps {
   now(): number
   /** One audit row. Written per item, before and after each delete, so a failed write cannot hide a removal. */
   audit?(action: string, details: Record<string, unknown>): Promise<void>
+  /** Delete one duplicate file on the media server; see lib/plex-remove/host-delete.ts. */
+  hostDelete?(step: { kind: 'host-file'; node: string; root: string; hostPath: string; keepHostPath: string }): Promise<{ removed: boolean; message: string }>
 }
 
 
@@ -126,6 +128,8 @@ export interface ItemMeta {
   files:   Array<{ path: string; sizeBytes: number | null }>
   keptBy:  KeepRuleId | null
   tvdbId:  number | null
+  /** Every tmdb, tvdb and imdb id Plex has for it ("tmdb:123"): what says two Plex items are the same title. */
+  ids?:    string[]
   /**
    * Why this may not be removed at all, or null. Plex removes an item only when no Arr is set up for its kind, or
    * the Arr answered and positively does not have it (none of its ids is there). An Arr that did not answer, a
@@ -255,7 +259,7 @@ export async function readPlex(d: ClearoutDeps): Promise<RawReading> {
       partial.set(`${s.kind}:${ratingKey}`, {
         refuse,
         managed: managedArr ? { service: s.kind === 'show' ? 'sonarr' : 'radarr', arrId: managedArr.id, path: typeof managedArr.path === 'string' ? managedArr.path : null } : null,
-        folder, files: plexFiles, tvdbId: tvdb ? n0(tvdb.slice(5)) || null : null,
+        folder, files: plexFiles, tvdbId: tvdb ? n0(tvdb.slice(5)) || null : null, ids: guids,
       })
     }
   }

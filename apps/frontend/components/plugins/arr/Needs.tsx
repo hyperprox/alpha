@@ -24,6 +24,7 @@ import { ConfirmBox, HealthView } from './Requests'
 import type { Stuck } from '../visual/views'
 import { KIND_WORD, type NeedItem } from './arr-plain'
 import { ACT_LABEL, confirmText, kindWord, type Act, type ActResult, type FixChoice, type Health, type Listing, type RequestRow } from './requests-view'
+import { PluginUpdatesLine } from '@/components/updates/PluginUpdates'
 
 /** A finished download the library cannot file (what the page's "stuck imports" reading gives). */
 export type UnfiledImport = Stuck
@@ -173,6 +174,7 @@ export function ArrNeeds({ data, error, stuck, unfiled, rescueNote, onMap, summa
           onAct={(a, t) => { setResult(null); setPending({ act: a, title: t }) }} choices={choices}
           onChoice={ch => setChoices(cs => [...cs.filter(x => !(x.app === ch.app && x.serverId === ch.serverId && x.field === ch.field)), ch])}
           ready={!!data} summary={summary} stalledAll={stalledAll} />
+        <PluginUpdatesLine plugin="arrstack" />
       </Panel>
     </div>
   )

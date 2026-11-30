@@ -670,6 +670,35 @@ version, how to find the newest, and how to upgrade it (the install method: apt 
 release binary with its checksum verified, or compose pull and up; `lib/app-updates/upgrade-spec.ts`), plus how to
 check afterwards. Adding an app means adding that definition to its plug-in.
 
+## Updates inside every plug-in
+
+Each plug-in whose software HyperProx can update, or at least read the version of, has an **Updates** card at the top of its page (admins only). It lists every program with the installed version, the newest version, **Up to date** or **Update available**, and when the guests were last read. **Check now** reads them again.
+
+| Plug-in | Programs | How they update |
+|---|---|---|
+| Arr Stack | Sonarr, Radarr, Prowlarr, Lidarr, qBittorrent, gluetun, Seerr, FlareSolverr | One compose service at a time: pull the image, recreate that service, check it. The old image and its digest are kept. |
+| Plex | Plex Media Server | The one package, pinned, from the Plex repository or the vendor .deb with its checksum. Warns if anyone is streaming. |
+| Immich | Immich (server and machine learning together) | The version written in the compose file or `.env`, then both services recreated. |
+| Nextcloud | Nextcloud | Database dump first, then rebuild or pull and recreate. One major version at a time. |
+| Open WebUI | Open WebUI | The compose service, as for Arr Stack. |
+| Unmanic | Unmanic | Shows the version and notes. Workers started with `docker run` cannot be recreated safely, so the card says to update them in the guest. |
+| Ollama, MeshCentral | as before | The vendor installer, or npm. |
+| Home Assistant, QNAP, MikroTik RouterOS, ASUS | the version and the changelog | **Show only.** There is no one-click update from HyperProx: router and NAS firmware are too risky to update over the network they run, and Home Assistant has an updater of its own that backs up first. The row says so and links to where you update it. |
+
+### What changed
+
+Every update shows its changelog before you confirm: the notes of each version between the installed one and the newest, newest first, grouped by version. Lines that mention a **breaking** change, a **migration** or a **deprecation** are picked out at the top and their version is opened and marked. A new major version is flagged too. If the notes cannot be read, the dialog says **No changelog available** and still links to the full notes. Notes come from the project's GitHub releases (for container images, the project the image is built from), plex.tv for Plex, upgrade.mikrotik.com for RouterOS and Home Assistant's own release notes. They are kept for an hour, and the last good copy is shown if the source is down.
+
+### Update all in this plug-in
+
+When two or more programs of one plug-in have an update waiting, **Update all** runs them one at a time, in the order shown, with one confirmation. It stops at the first failure; the ones after it are not touched. A snapshot is taken first of each guest that can have one, and a failed step offers the roll back as it does for a single app.
+
+### Update when idle (Plex)
+
+If people are streaming, the dialog says how many and offers **Update anyway** or **Update when idle**. Waiting for idle needs the window to stay open: HyperProx looks again every minute and starts the update when nobody is watching, and gives up after six hours. The update never touches the NVIDIA driver: it refuses to run if the package manager would change anything but Plex, and the check afterwards compares the guest's NVIDIA packages before and after.
+
+The same gates apply as to every update: admin only, never an API token, a confirmation in the page, audited, one job at a time, and refused while a check is running. The plug-in's **What needs you** section shows "N updates available" with the button beside it.
+
 ## When something fails
 
 | What | What HyperProx does |

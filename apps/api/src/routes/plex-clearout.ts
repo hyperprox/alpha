@@ -45,6 +45,10 @@ import type { NotifyEventInput } from '../lib/notify/types'
 import { publish } from '../lib/notify'
 import { isUnlocked, onLock } from '../lib/vault/state'
 import { auditBy } from '../lib/http/request-actor'
+import { runHostDelete } from '../lib/plex-remove/host-delete'
+import { nodeExec as runOnNode } from '../lib/node-exec'
+import { nodeAddress } from '../lib/ha'
+import { livePve } from '../lib/pve-env'
 
 /** Names of who watched what, or whose next episode it is, are for operators and up: a viewer gets the counts only. */
 export function forRole<T extends { watchedBy?: unknown; nextUpFor?: unknown }>(rows: T[], role: string | undefined): T[] {
@@ -72,6 +76,12 @@ export function clearoutService(): ClearoutService {
     },
     now: () => Date.now(),
     audit: (action, details) => auditCredentialUse(action, 'plugin:plex', details),
+    // One duplicate file, on the node that holds the media (the script re-checks every rule itself).
+    hostDelete: step => runHostDelete(async (node, command) => {
+      const pve = livePve()
+      const r = await runOnNode(node, command, { host: n => nodeAddress(pve as any, n), timeoutMs: 60_000, maxOutputBytes: 100_000 })
+      return r ? { code: r.timedOut ? 124 : r.code, output: r.output } : null
+    }, step),
   }
   shared = new ClearoutService(deps)
   // Locked: every Plex account token the watched marks were read with is forgotten.
@@ -227,7 +237,7 @@ export function buildPlexClearoutRoutes(deps: {
     })
 
     fastify.get('/library', async (req, reply) => {
-      try { const d = await lib().list(); return { success: true, data: { ...d, rows: forRole(d.rows, req.session?.role) } } } catch (e) { return fail(reply, e) }
+      try { const d = await lib().list(hasRole(req.session?.role ?? 'viewer', 'operator')); return { success: true, data: { ...d, rows: forRole(d.rows, req.session?.role) } } } catch (e) { return fail(reply, e) }
     })
     fastify.get<{ Params: { key: string } }>('/library/show/:key', async (req, reply) => {
       if (!showLimiter.allow(req.session?.sid ?? 'anonymous')) return reply.status(429).send({ success: false, code: 'slow_down', error: 'Too many shows opened at once. Try again in a minute.' })
@@ -238,13 +248,15 @@ export function buildPlexClearoutRoutes(deps: {
     })
     fastify.post<{ Body: Record<string, unknown> }>('/library/preview', async (req, reply) => {
       if (!hasRole(req.session?.role ?? 'viewer', 'operator')) return reply.status(403).send({ success: false, code: 'forbidden', error: 'This needs the operator role.' })
+      // Removing one copy of a duplicated film deletes a file of the person's choosing: administrators only.
+      if ((req.body?.kind === 'copy' || req.body?.kind === 'copies') && !hasRole(req.session?.role ?? 'viewer', 'admin')) return reply.status(403).send({ success: false, code: 'forbidden', error: 'Removing a copy needs the administrator role.' })
       try { return { success: true, data: await lib().preview(req.body ?? {}, req.session!.sid) } } catch (e) { return fail(reply, e) }
     })
     fastify.post<{ Body: { previewId?: unknown } }>('/library/remove', async (req, reply) => {
       if (req.apiToken) return reply.status(403).send({ success: false, code: 'token_forbidden', error: 'An API token cannot remove media.' })
       if (!hasRole(req.session?.role ?? 'viewer', 'operator')) return reply.status(403).send({ success: false, code: 'forbidden', error: 'This needs the operator role.' })
       try {
-        const out = await lib().remove(req.body?.previewId, req.session!.sid, req.session!.email)
+        const out = await lib().remove(req.body?.previewId, req.session!.sid, req.session!.email, hasRole(req.session?.role ?? 'viewer', 'admin'))
         return { success: true, data: { ...out, ...(await summary('plex.library.remove', req.session!.email, out)) } }
       } catch (e) { return fail(reply, e) }
     })

@@ -87,3 +87,7 @@ vault item's name and id (never its value). **Scan for services** runs a scan no
 and lists only what still needs something; **Use this** fills in an address by hand. A plug-in declares the settings it needs and HyperProx makes its HTTP calls for it, so
 the plug-in never reads a credential. The page also lists plug-ins that do not exist yet, each with a
 button that opens a pre-filled GitHub issue in your browser.
+
+## Updates
+
+Plug-ins whose software HyperProx can update, or read the version of, show an **Updates** card: Arr Stack, Plex, Immich, Nextcloud, Open WebUI, Unmanic, Ollama and MeshCentral can be updated from there; Home Assistant, QNAP, MikroTik RouterOS and ASUS firmware are shown with their changelog and a link, and never updated from HyperProx. See [Updates inside every plug-in](../updates.md#updates-inside-every-plug-in).

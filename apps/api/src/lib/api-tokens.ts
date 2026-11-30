@@ -169,6 +169,8 @@ export function tokenForbidden(method: string, path: string): boolean {
   if (m !== 'GET' && m !== 'HEAD' && /^\/api\/plugins\/arrstack\/tunarr(\/|$)/.test(p)) return true
   // Arr Stack folder sorter: the library test, the rules, moves and graduating finished shows, never a token's.
   if (m !== 'GET' && m !== 'HEAD' && /^\/api\/plugins\/arrstack\/router(\/|$)/.test(p)) return true
+  // Storage space: emptying a recycle bin is a signed-in admin's act, never a token's.
+  if (m !== 'GET' && m !== 'HEAD' && /^\/api\/storage\/space(\/|$)/.test(p)) return true
   // MikroTik LAN guard (adds and removes a firewall rule on the router): a signed-in admin's act, never a token's.
   if (/^\/api\/plugins\/mikrotik\/lan-guard(\/|$)/.test(p)) return true
   // MikroTik router manager (fixed addresses, port forwards, device blocks, change history): reads too, never a token's.
