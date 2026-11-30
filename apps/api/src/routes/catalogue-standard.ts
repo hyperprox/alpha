@@ -18,6 +18,8 @@ import { checkChoices, planStandard } from '../lib/catalogue-standard/plan'
 import { ipFromConfig } from '../lib/catalogue-standard/guest'
 import { realStandardDeps } from '../lib/catalogue-standard/deps'
 import type { DetectResult } from '../lib/catalogue-detect'
+import { listAccelerators, type GpuUse } from '../lib/accelerators'
+import { realMediaDeps } from '../lib/media-folders/production'
 
 export interface StandardRouteDeps {
   detected(refresh: boolean): Promise<DetectResult>
@@ -54,6 +56,24 @@ export const standardRoutes = (detected: StandardRouteDeps['detected'], over: Pa
   fastify.get('/recipes', async (_req, reply) => reply.send({ success: true, data: { recipes: CATALOGUE.map(r => ({
     id: r.id, name: r.name, plugin: pluginOf(r), points: applicability(r, pluginOf(r)),
   })) } }))
+
+  // GET /accelerators?use= — every node's graphics, with what already uses each card. Reads over the node logins: a person only.
+  fastify.get<{ Querystring: { use?: string } }>('/accelerators', async (req, reply) => {
+    if ((req as any).apiToken) return refuse(reply, 403, 'API tokens cannot look at the nodes\' graphics.', 'token_forbidden')
+    const use = (['transcoding', 'inference', 'detection'] as const).find(u => u === req.query.use) as GpuUse | undefined
+    const media = realMediaDeps()
+    const rows = await homePve().getClusterResources('vm').catch(() => [] as any[])
+    const data = await listAccelerators({
+      nodeRun: media.nodeRun, nodes: media.nodes,
+      guests: async node => {
+        const mine = (rows as any[]).filter(x => x.node === node && x.type === 'lxc').slice(0, 80)
+        const out: Array<{ vmid: number; name: string; config: Record<string, any> }> = []
+        for (const g of mine) out.push({ vmid: Number(g.vmid), name: String(g.name ?? g.vmid), config: await homePve().fetchStrict<Record<string, any>>(`/nodes/${encodeURIComponent(node)}/lxc/${g.vmid}/config`).catch(() => ({})) })
+        return out
+      },
+    }, use)
+    return reply.send({ success: true, data: { nodes: data } })
+  })
 
   // POST /plan — the seven points for an install being planned, with what the install will do about each.
   fastify.post<{ Body: { recipeId?: string; publish?: boolean; mediaFolders?: boolean; bindMounts?: boolean; choices?: unknown } }>('/plan', async (req, reply) => {

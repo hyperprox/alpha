@@ -42,7 +42,7 @@ test('finishes first-run, makes one library per folder by type, starts the scan,
   assert.ok(f.calls.some(c => c.url.endsWith('/Library/Refresh')))
   assert.deepEqual(f.vault[0][2], { api_key: 'the-key' })
   assert.deepEqual(f.settings[0], ['jellyfin', { jellyfin_url: 'http://10.0.0.5:8096', jellyfin_key: 'the-key', jellyfin_user: 'admin', jellyfin_password: 'pw' }])
-  assert.ok(Object.values(s.m).every((x: any) => x.status === 'done'))
+  assert.ok(Object.entries(s.m).every(([id, x]: [string, any]) => x.status === "done" || (id === "jellyfin-accel" && x.status === "skipped")))
   // the admin's sign-in token is used for requests only, never saved
   assert.ok(!JSON.stringify(f.vault).includes('tok"'))
   assert.match(tokenHeader('t').authorization, /Token="t"/)

@@ -11,6 +11,7 @@
 
 import type { Http, StepRef } from '../arr/setup'
 import type { AppLibrary } from '../media-folders/logic'
+import { vaapiEncoding } from '../accelerators/jf-accel'
 
 export const JELLYFIN_PORT = 8096
 export const jellyfinUrl = (ip: string) => `http://${ip}:${JELLYFIN_PORT}`
@@ -19,6 +20,7 @@ export const JELLYFIN_SETUP_STEPS = [
   { id: 'jellyfin-ready', label: 'Wait for Jellyfin to answer' },
   { id: 'jellyfin-admin', label: 'Finish its first-run setup with a generated administrator' },
   { id: 'jellyfin-libraries', label: 'Create the libraries for your media folders' },
+  { id: 'jellyfin-accel', label: 'Turn on hardware transcoding' },
   { id: 'jellyfin-key', label: 'Make HyperProx\'s API key and connect the Jellyfin plug-in' },
 ] as const
 
@@ -27,6 +29,8 @@ export interface JellyfinSetupInput {
   admin: { user: string; password: string }
   /** From the checked plan, never from a request. Paths are inside the container. */
   libraries: AppLibrary[]
+  /** Passed through to the container by the install: Jellyfin is told to use it (VAAPI), and the setting is read back. */
+  accel?: { device: string }
   vault: { category: string; provider: string }
   /** `node:container-id`, kept as the plug-in's "Where it runs" so a fix can restart it. */
   guest?: string
@@ -102,6 +106,19 @@ export async function runJellyfinSetup(i: JellyfinSetupInput, step: (id: string)
     // The first scan, started once all are in place.
     await d.http({ method: 'POST', url: `${base}/Library/Refresh`, headers: auth, timeoutMs: 20_000 }).catch(() => null)
     s3.status = 'done'; s3.detail = `${i.libraries.map(l => `${l.name} (${l.path})`).join(', ')}. Scanning has started.`
+  }
+
+  const s3b = step('jellyfin-accel')
+  if (!i.accel) { s3b.status = 'skipped'; s3b.detail = 'None chosen: Jellyfin transcodes on the CPU.' }
+  else {
+    const cur = await d.http({ method: 'GET', url: `${base}/System/Configuration/encoding`, headers: auth, timeoutMs: 20_000 })
+    const cfg = cur.status === 200 ? j(cur.body) : null
+    if (!cfg || typeof cfg !== 'object') throw new Error(`Jellyfin's encoding settings could not be read (it answered ${cur.status}).`)
+    const put = await d.http({ method: 'POST', url: `${base}/System/Configuration/encoding`, headers: auth, json: vaapiEncoding(cfg, i.accel.device), timeoutMs: 30_000 })
+    if (put.status !== 200 && put.status !== 204) throw new Error(`Jellyfin refused the hardware transcoding settings (it answered ${put.status}).`)
+    const back = j((await d.http({ method: 'GET', url: `${base}/System/Configuration/encoding`, headers: auth, timeoutMs: 20_000 })).body)
+    if (back?.HardwareAccelerationType !== 'vaapi' || back?.VaapiDevice !== i.accel.device) throw new Error('Jellyfin did not keep the hardware transcoding settings: they read back as something else.')
+    s3b.status = 'done'; s3b.detail = `Hardware transcoding uses ${i.accel.device} (VAAPI).`
   }
 
   const s4 = step('jellyfin-key')

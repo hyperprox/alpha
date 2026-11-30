@@ -791,6 +791,14 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
       'Pick your media folders in the Media folders step: each is mounted into the container (read-only if you choose) and becomes one library of its type.',
       'Without a media folder there are no libraries yet: add them in Jellyfin under Dashboard, Libraries.',
     ],
+    options: [
+      { key: 'JF_ACCEL', label: 'Hardware transcoding', kind: 'text', default: 'none',
+        choices: [{ value: 'none', label: 'None: transcode on the CPU' }, { value: 'vaapi', label: 'Intel or AMD graphics (VAAPI), shared with the node\'s other guests' }],
+        hint: 'Off by default. Choosing it puts Jellyfin on a node that has the graphics, and the card is shared with every guest already using it.' },
+      { key: 'JF_DRI', label: 'Graphics device folder', kind: 'text', default: '/dev/null', hidden: true },
+      { key: 'JF_RENDER_DEV', label: 'Render device', kind: 'text', default: '', hidden: true },
+      { key: 'JF_RENDER_GID', label: 'Render group', kind: 'number', default: '2004', min: 1, max: 65535, hidden: true },
+    ],
     wizard: false,
     setup: 'jellyfin',
     // /media holds every chosen folder (/media/movies, /media/tv ...). group_add 2000 is the container group HyperProx
@@ -800,7 +808,8 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
     image: jellyfin/jellyfin:12.4
     restart: unless-stopped
     ports: ["8096:8096"]
-    group_add: ["2000", "2001", "2002", "2003"]
+    group_add: ["2000", "2001", "2002", "2003", "\${JF_RENDER_GID:-2004}"]
+    devices: ["\${JF_DRI:-/dev/null}:\${JF_DRI:-/dev/null}"]
     volumes: ["./config:/config", "./cache:/cache", "/media:/media"]` },
   },
   {

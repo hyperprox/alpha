@@ -64,6 +64,7 @@ import { IMMICH_SETUP_STEPS, immichScriptEnv, accelOf } from './immich/recipe'
 import { immichPreview, immichPrepare } from './immich/preview'
 import { runImmichSetup } from './immich/setup'
 import { JELLYFIN_SETUP_STEPS, runJellyfinSetup } from './jellyfin/setup'
+import { jellyfinAccelPrepare, jellyfinAccelPreview } from './accelerators/jf-accel'
 import { appLibraries, takesMediaFolders, type AppLibrary, type MediaFolder } from './media-folders/logic'
 import { planFor as planMedia, type MediaPlan } from './media-folders/service'
 import { applyScript as mediaApplyScript, groupScript as mediaGroupScript } from './media-folders/scripts'
@@ -878,7 +879,7 @@ async function runJob(
         const out = await runSsoAppSetup({ app: recipe.id, ip, admin: { user: admin.user, password: admin.password }, token: extra.find(x => x.vaultKey === 'bootstrap_token')?.value }, id => step(job, id), sd)
         void out
       } else if (recipe.setup === 'jellyfin') {
-        const out = await runJellyfinSetup({ ip, admin: { user: admin.user, password: admin.password }, libraries: job.mediaLibraries ?? [], vault, guest: `${job.node}:${job.vmid}` }, id => step(job, id), sd)
+        const out = await runJellyfinSetup({ ip, admin: { user: admin.user, password: admin.password }, libraries: job.mediaLibraries ?? [], ...(options.JF_ACCEL === 'vaapi' ? { accel: { device: options.JF_RENDER_DEV || '/dev/dri/renderD128' } } : {}), vault, guest: `${job.node}:${job.vmid}` }, id => step(job, id), sd)
         void out
       } else if (recipe.setup === 'immich') {
         const out = await runImmichSetup({ ip, admin: { email: admin.user, name: options.IMMICH_ADMIN_NAME || 'Administrator', password: admin.password }, ffmpeg: (options.IMMICH_FFMPEG as any) || 'disabled', vault, libraries: job.mediaLibraries }, id => step(job, id), sd)
@@ -1685,6 +1686,15 @@ export async function previewInstall(
     storageFreeGb: view.storages.find(x => x.node === input.node && x.storage === input.storage)?.freeGb,
   }, deps) : null
   if (tcp) { r.errors.push(...tcp.errors); r.warnings.push(...tcp.warnings); r.checks.push(...tcp.checks); input = { ...input, options: tcp.options } }
+  // Jellyfin's optional hardware transcoding: the node's graphics read, the choice resolved, the card's sharing said.
+  if (recipe.id === 'jellyfin' && !r.errors.length) {
+    if (!deps.nodeRun) r.errors.push('HyperProx cannot reach the node to look at its graphics.')
+    else {
+      const jp = await jellyfinAccelPreview(checkOptions(recipe, input.options).values, input.node, { nodeRun: deps.nodeRun })
+      r.errors.push(...jp.errors); r.warnings.push(...jp.warnings); r.checks.push(...jp.checks)
+      input = { ...input, options: jp.options }
+    }
+  }
   // K3s: its logins go to the vault, so it must be writable; an agent names a server HyperProx looks after.
   if (isK3s(recipe)) {
     if (!await deps.vaultOpen()) r.errors.push(`${recipe.name}'s admin login and HyperProx's tokens are kept in the vault, and the vault is locked. Sign in to unlock it.`)
@@ -1927,6 +1937,14 @@ export async function applyPreview(id: string, owner: string, over: Partial<Wiza
       if (plan.mediaFolders?.length) {
         const m = await mediaApply(plan, recipe, deps)
         job.mediaPrepared = m.detail; job.mediaLibraries = m.libraries
+        await persistJob(job).catch(e => persistFailed(job, e))
+        await waitRunning(deps, plan.node, plan.vmid)
+      }
+      if (recipe.id === 'jellyfin' && plan.options?.JF_ACCEL === 'vaapi') {
+        // The graphics device, passed to this new container only, and read back; then it starts again.
+        if (!deps.nodeRun) throw new Error('HyperProx cannot reach the node to pass the graphics device.')
+        const detail = await jellyfinAccelPrepare(plan, { nodeRun: deps.nodeRun, fetchConfig: (n, v) => deps.client.fetchStrict<Record<string, unknown>>(`/nodes/${encodeURIComponent(n)}/lxc/${v}/config`) })
+        job.mediaPrepared = [job.mediaPrepared, detail].filter(Boolean).join('; ')
         await persistJob(job).catch(e => persistFailed(job, e))
         await waitRunning(deps, plan.node, plan.vmid)
       }
