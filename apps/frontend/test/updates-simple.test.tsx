@@ -74,12 +74,12 @@ const deps = (over: Partial<UpdateNowDeps> & { log?: string[] } = {}): UpdateNow
 test('Update now with an old check: checks first, then one confirmation, then runs the whole plan', async () => {
   const log: string[] = []
   assert.equal(await updateNow(deps({ log })), 'started')
-  assert.deepEqual(log, ['phase:Checking first…', 'check', 'preview', 'confirm', 'start:64'])
+  assert.deepEqual(log, ['phase:Checking first…', 'check', 'phase:Reading the machines…', 'phase:Working out the order…', 'preview', 'confirm', 'phase:Starting…', 'start:64'])
 })
 test('Update now with a fresh complete check does not check again', async () => {
   const log: string[] = []
   assert.equal(await updateNow(deps({ log, row: () => row() })), 'started')
-  assert.deepEqual(log, ['preview', 'confirm', 'start:64'])
+  assert.deepEqual(log, ['phase:Reading the machines…', 'phase:Working out the order…', 'preview', 'confirm', 'phase:Starting…', 'start:64'])
 })
 test('a partial check is checked again before anything runs', async () => {
   const log: string[] = []
