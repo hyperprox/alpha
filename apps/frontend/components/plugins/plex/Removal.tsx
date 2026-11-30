@@ -15,7 +15,7 @@ import { Pill, bytes } from '@/components/visual/kit'
 import { BusyNote, Modal, Notice } from '@/components/vault/ui'
 import c from './clearout.module.css'
 
-export type Via = 'sonarr' | 'radarr' | 'plex'
+export type Via = 'sonarr' | 'radarr' | 'plex' | 'host'
 export interface PlanItem {
   id: string; title: string; via: Via; files: Array<{ path: string; sizeBytes: number | null }>; sizeBytes: number
   note: string; warnings: string[]; keptBy: string | null; blocked: string | null
@@ -23,7 +23,7 @@ export interface PlanItem {
 export interface Plan { id: string; items: PlanItem[]; totalBytes: number; skipped: Array<{ id: string; reason: string }>; notice?: string }
 export interface ItemResult { id: string; title: string; via: Via; removed: boolean; message: string; sizeBytes: number }
 
-export const VIA_WORD: Record<Via, string> = { sonarr: 'via Sonarr', radarr: 'via Radarr', plex: 'via Plex' }
+export const VIA_WORD: Record<Via, string> = { sonarr: 'via Sonarr', radarr: 'via Radarr', plex: 'via Plex', host: 'on the server' }
 const size = (b: number | null) => (b ? bytes(b) : 'size unknown')
 
 export function RemovalModal({ plan, results, busy, error, extra, onRemove, onClose }: {

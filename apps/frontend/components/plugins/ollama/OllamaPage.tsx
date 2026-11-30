@@ -19,6 +19,7 @@ import { HudHeader, Icon, Panel, Pill, ProgressBar, SemiGauge, styles as vs } fr
 import { PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import { AppUpdateButton } from '@/components/updates/AppUpdateDialog'
 import { MODEL_NAME, anyPulling, expiry, fitTone, gaugeMax, modelFacts, placement, plural, shelfOrder, shownRecommendations, size, type Consumer, type Model, type Overview, type PullView, type Problem, type Recommendation } from './logic'
+import { PluginUpdatesLine } from '@/components/updates/PluginUpdates'
 
 const API = '/api/plugins/ollama'
 const dim = { color: 'var(--text-dim)' } as const
@@ -199,7 +200,7 @@ export function OllamaPage() {
             </p>
             {o.host && <p className="text-sm" style={{ margin: '6px 0 0', ...dim }}>Runs in {o.host.name ?? 'a container'}: {o.host.ramBytes ? `${size(o.host.ramBytes)} memory` : 'memory unknown'}, {o.host.gpu ? `${o.host.gpu.vendor} GPU shared` : 'no GPU shared'}.</p>}
           </Panel>
-          <Panel title="What needs you"><ProblemList problems={o.problems} busy={busy} onFix={p => void fix(p)} onChanged={() => void load()} /></Panel>
+          <Panel title="What needs you"><ProblemList problems={o.problems} busy={busy} onFix={p => void fix(p)} onChanged={() => void load()} /><PluginUpdatesLine plugin="ollama" /></Panel>
           <Panel title="Model shelf" sub={`${plural(o.models.length, 'model')} · ${o.loadedCount} loaded`}><Shelf models={o.models} now={now} busy={busy} onAct={(a, m) => void tile(a, m)} /></Panel>
           {o.pulls.length > 0 && <Panel title="Pulls"><Pulls pulls={o.pulls} onCancel={p => void act(`cancel:${p.model}`, { action: 'cancel-pull', model: p.model })} /></Panel>}
           <Panel title="Pull a model" sub="Names like llama3.2:3b">

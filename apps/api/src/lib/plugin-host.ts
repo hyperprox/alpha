@@ -220,6 +220,12 @@ export interface Plugin {
    */
   appUpdates?: AppUpdateProvider[]
   /**
+   * Programs this plug-in shows the version and changelog of, and does NOT update (Home Assistant has its own
+   * updater; NAS and router firmware is too risky to update from here). Read-only, through the same brokered context
+   * as load(). Each row says where to update it and why HyperProx does not.
+   */
+  updateInfo?(ctx: PluginContext): Promise<ShownUpdate[]>
+  /**
    * A few lines a person (or the AI page) can read to learn the current state: "Outside light: on".
    * Read-only, through the same brokered context as load(). Never include a secret, token, password,
    * webhook URL or log text; keep it to what answers "what is the state of this right now".
@@ -270,6 +276,26 @@ export interface AppInstall {
 
 export interface AppReleaseNote { version: string; url?: string; text: string }
 
+/** A program a plug-in shows but does not update. */
+export interface ShownUpdate {
+  name:            string
+  installed:       string | null
+  latest:          string | null
+  updateAvailable: boolean
+  /** Release notes after the installed version, newest first; empty when none could be read. */
+  notes:           AppReleaseNote[]
+  notesUrl:        string | null
+  /** Where to update it, when there is a page for it. */
+  updateUrl:       string | null
+  updateLabel:     string
+  /** How to update it, in words. */
+  where:           string
+  /** Why HyperProx does not, in words. */
+  why:             string
+  /** Set when the program did not say whether an update is waiting. */
+  unknown?:        string
+}
+
 export interface AppRelease {
   /** Newest stable version, or null when it could not be read. */
   latest:        string | null
@@ -277,6 +303,8 @@ export interface AppRelease {
   notes:         AppReleaseNote[]
   isSecurity:    boolean
   securityNote?: string
+  /** The page with the full release notes. */
+  notesUrl?:     string
 }
 
 /** A configuration change, shown to a person word for word and applied only when approved by `id`. */
@@ -287,6 +315,8 @@ export interface AppIssue {
   /** Blocking: the update is not planned until this is resolved, by hand or by approving `fix`. */
   blocking: boolean
   fix?:     AppFix
+  /** The warning is "someone is using it right now"; the dialog then offers to wait until it is idle. */
+  busy?:    boolean
 }
 
 export interface AppStepResult { ok: boolean; message: string; output?: string }
@@ -1023,6 +1053,11 @@ export async function runPluginDetail(plugin: Plugin): Promise<PluginDetail> {
 export async function runPluginSummary(plugin: Plugin): Promise<{ title: string; lines: string[] }> {
   if (!plugin.summary) return { title: plugin.manifest.name, lines: [] }
   return plugin.summary(await contextFor(plugin))
+}
+
+export async function runPluginUpdateInfo(plugin: Plugin): Promise<ShownUpdate[]> {
+  if (!plugin.updateInfo) return []
+  return plugin.updateInfo(await contextFor(plugin))
 }
 
 export async function runPluginMetrics(plugin: Plugin): Promise<PluginMetric[]> {

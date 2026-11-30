@@ -19,6 +19,7 @@
 // =============================================================================
 
 import { DETECT, type Fingerprint } from './catalogue-detect'
+import { buildInfo, type CatalogueInfo } from './catalogue-info'
 import { ARR_RECIPE } from './arr/recipe'
 import { TRANSCODE_RECIPES } from './transcode/recipes'
 import { WEB_PROXY_RECIPES } from './webproxy/recipes'
@@ -192,6 +193,8 @@ export interface CatalogueRecipe {
    * to point the network at it (the router's DHCP DNS setting), with the container's address filled in.
    */
   pointNetwork?: boolean
+  /** Words, links, sizes and what the install sets up (lib/catalogue-info.ts), added to every recipe below. */
+  info?: CatalogueInfo
 }
 
 // ── Web hosting scripts ─────────────────────────────────────────────────────
@@ -1044,6 +1047,8 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
   IMMICH_RECIPE,
   OPENWEBUI_RECIPE,
 ]
+
+for (const r of CATALOGUE) r.info = buildInfo(r)
 
 /** The category names the pages show. */
 export const CATEGORY_LABELS: Record<RecipeCategory, string> = {

@@ -139,9 +139,16 @@ export type UpdatesAppIssue = {
   /** A blocking issue keeps the update out of the plan until it is fixed (by hand, or by approving `fix`). */
   blocking: boolean
   fix?:     UpdatesAppFix
+  /** "Someone is using it right now": the dialog offers to wait until it is idle. */
+  busy?:    boolean
 }
 
-export type UpdatesAppNote = { version: string; url?: string; text: string }
+export type UpdatesAppNote = {
+  version: string; url?: string; text: string
+  /** A line of the notes talks about a breaking change, a migration or a deprecation. */
+  breaking?: boolean
+  breakingLines?: string[]
+}
 
 export type UpdatesApp = {
   provider:       string            // provider id, e.g. "meshcentral"
@@ -158,6 +165,8 @@ export type UpdatesApp = {
   isSecurity:     boolean
   securityNote?:  string            // the line or advisory that made it a security update
   notes:          UpdatesAppNote[]  // release notes between installed and latest, newest first, trimmed
+  notesUrl?:      string
+  notesMissing?:  boolean
   issues:         UpdatesAppIssue[]
   rollback:       string            // how to undo an update, in words
   /** Send this id to approve the update to `latest` for one run; null when there is nothing to approve. */
@@ -188,8 +197,10 @@ export type UpdatesAppPlan = {
   planHash?: string
   steps:    { action: string; words: string }[]
   snapshot: { taken: boolean; words: string }
-  issues:   { message: string; blocking: boolean; fix?: UpdatesAppFix }[]
+  issues:   { message: string; blocking: boolean; fix?: UpdatesAppFix; busy?: boolean }[]
   notes:    UpdatesAppNote[]
+  notesUrl?: string
+  notesMissing?: boolean
   rollback: string
   confirm:  string
   canStart: boolean
@@ -545,3 +556,57 @@ export type UpdatesWsPayload =
   | { kind: 'job';  job: Omit<UpdatesJob, 'steps'> }
   | { kind: 'step'; jobId: string; step: UpdatesStep }
   | { kind: 'log';  jobId: string; stepId: string; line: string }
+
+// --- The Updates card inside a plug-in ----------------------------------------------------------------------
+
+/** One program on a plug-in's Updates card: updatable here (an entry the inventory found) or shown only. */
+export type UpdatesCardProgram = {
+  /** `update`: HyperProx can update it. `show`: it only shows the version and notes. */
+  kind:            'update' | 'show'
+  name:            string
+  where?:          string                // the guest, for programs HyperProx updates
+  installed:       string | null
+  latest:          string | null
+  updateAvailable: boolean
+  notes:           UpdatesAppNote[]
+  notesUrl:        string | null
+  /** Shown for `update` programs. */
+  ref?:            { vmid: number; provider: string; key: string }
+  /** Why it cannot be updated from here right now (a blocking issue), or null. */
+  blocked:         string | null
+  /** Its guest is excluded by the update policy: shown, never updated until it is included. */
+  excluded?:       boolean
+  /** The program says an update is waiting, but could not say which version (`show` programs). */
+  unknown?:        string
+  /** Shown for `show` programs: where to update it, why HyperProx does not, and a link when there is a page. */
+  updateWhere?:    string
+  why?:            string
+  updateUrl?:      string | null
+  updateLabel?:    string
+  error?:          string
+}
+
+export type UpdatesCard = {
+  plugin:       string
+  /** When the guests were last read (the inventory's own time). */
+  checkedAt:    string | null
+  programs:     UpdatesCardProgram[]
+  /** How many can be updated from here right now. */
+  updatable:    number
+  /** The ids "Update all in this plug-in" would run, for the plan. */
+  updateAll:    boolean
+}
+
+/** The plan for "Update all in this plug-in": every program with an update waiting, one at a time. */
+export type UpdatesAllPlan = {
+  plugin:   string
+  programs: { name: string; guest: string; installed: string; latest: string; notes: UpdatesAppNote[]; notesUrl?: string }[]
+  skipped:  { name: string; why: string }[]
+  select:   string[]
+  approve:  string[]
+  planHash?: string
+  snapshots: string
+  confirm:  string
+  canStart: boolean
+  blocked:  string | null
+}

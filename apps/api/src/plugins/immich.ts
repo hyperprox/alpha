@@ -14,6 +14,8 @@
 
 import type { Plugin, PluginContext, PluginDetail, PluginTileData } from '../lib/plugin-host'
 import { readOverview, type ImmichOverview } from '../lib/immich/service'
+import { composeProvider } from '../lib/app-updates/compose-app'
+import { IMMICH_APP } from '../lib/app-updates/app-sources'
 
 export function size(bytes: number): string {
   if (bytes >= 1024 ** 4) return `${(bytes / 1024 ** 4).toFixed(1)} TB`
@@ -61,6 +63,7 @@ export function detailOf(o: ImmichOverview): PluginDetail {
 }
 
 export const immichPlugin: Plugin = {
+  appUpdates: [composeProvider(IMMICH_APP)],
   manifest: {
     id: 'immich',
     name: 'Immich',

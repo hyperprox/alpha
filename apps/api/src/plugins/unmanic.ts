@@ -10,6 +10,8 @@
 import { plainReason } from '../lib/failure'
 import type { Plugin, PluginContext, PluginTileData, PluginDetail, PluginMetric } from '../lib/plugin-host'
 import type { UnmanicVisual } from '../lib/plugin-visual-types'
+import { composeProvider } from '../lib/app-updates/compose-app'
+import { UNMANIC_APP } from '../lib/app-updates/app-sources'
 
 const NODES = ['default', 'node2', 'node3'] as const
 
@@ -97,6 +99,7 @@ export function buildUnmanicVisual(nodes: NodeState[]): UnmanicVisual {
 }
 
 export const unmanicPlugin: Plugin = {
+  appUpdates: [composeProvider(UNMANIC_APP)],
   manifest: {
     id:   'unmanic',
     name: 'Unmanic',

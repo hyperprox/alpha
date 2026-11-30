@@ -3,12 +3,14 @@ import { livePve }            from '../lib/pve-env'
 import { withCephMon, cephRefusal } from '../lib/ceph'
 import { sendFailure } from '../lib/failure'
 import { answerData } from '../lib/http/answer'
+import { spaceRoutes } from './space'
 
 
 // See routes/proxmox.ts — a CEPH-less cluster is a configuration, not a fault.
 const wrapCeph = (reply: FastifyReply, fn: () => Promise<unknown>) => answerData(reply, fn, { refusal: cephRefusal })
 
 export const storageRoutes: FastifyPluginAsync = async (fastify) => {
+  await fastify.register(spaceRoutes)   // /space, /space/bins/empty (routes/space.ts)
   const pve = livePve()   // resolves the current token on every call (see lib/pve-env.ts)
 
   fastify.get('/overview', async (_, r) => {

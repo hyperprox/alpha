@@ -18,6 +18,9 @@
 import { PluginNotConfigured } from '../lib/plugin-host'
 import type { Plugin, PluginContext, PluginDetail, PluginTileData } from '../lib/plugin-host'
 import { detailOf, mbps, duration, type ReadingRow } from '../lib/asus'
+import { fetchJson, httpGet } from '../lib/app-updates/net'
+import type { Fetchers } from '../lib/app-updates/show-only'
+import { asusUpdates } from '../lib/app-updates/show-only'
 
 /**
  * A name the router (or a person on the network) chose, made safe to hand to the AI page as data: control
@@ -35,6 +38,9 @@ async function rows(ctx: PluginContext): Promise<ReadingRow[]> {
 }
 
 export const asusPlugin: Plugin = {
+  async updateInfo(ctx: PluginContext) {
+    return asusUpdates(await rows(ctx))
+  },
   manifest: {
     id: 'asus',
     name: 'ASUS',

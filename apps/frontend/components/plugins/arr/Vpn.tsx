@@ -19,6 +19,7 @@ import { Panel, Pill, RingGauge, duration, rate, styles as s } from '@/component
 import c from './giveup.module.css'
 import b from './better.module.css'
 import { ConfirmBox } from './GiveUp'
+import { VpnChoose } from './VpnServers'
 import { FIX_LABEL, fixConfirm, portWord, tunnelWord, type FixName, type VpnActResult, type VpnStatus } from './better-view'
 
 /** The panel's body for one reading (rendered in tests). */
@@ -113,6 +114,7 @@ export function ArrVpn() {
       {fix && v && <ConfirmBox text={fixConfirm(fix, v)} yes={FIX_LABEL[fix]} busy={busy} onYes={() => void run()} onNo={() => setFix(null)} />}
       {busy && fix === 'reconnect' && <p className={s.empty}>Reconnecting… this can take a minute.</p>}
       {v?.present && <VpnView v={v} canAct={canAct && !fix} onFix={setFix} />}
+      {v?.present && !v.unavailable && <VpnChoose canAct={canAct} current={v.chosen} onDone={() => void load()} />}
     </Panel>
   )
 }
