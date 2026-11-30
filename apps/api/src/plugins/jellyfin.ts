@@ -73,7 +73,8 @@ export const jellyfinPlugin: Plugin = {
     kind: 'tile',
     icon: '📺',
     baseUrlSetting: 'jellyfin_url',
-    auth: { kind: 'header', header: 'X-Emby-Token', fromSetting: 'jellyfin_key' },
+    // Jellyfin 12 no longer takes X-Emby-Token or ?api_key=; only this Authorization form (proved against a real 12.4).
+    auth: { kind: 'header', header: 'Authorization', fromSetting: 'jellyfin_key', prefix: 'MediaBrowser Token=' },
     refreshSeconds: 60,
     requiredAny: [['jellyfin_url', 'jellyfin_key']],
     settings: [
