@@ -21,6 +21,19 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — Updates and the Catalogue, easier to read
+
+### New
+- Every plug-in page now opens with a short note on what the plug-in does. Press Got it to fold it; it stays folded for that plug-in.
+- While a run is going, the live output sits right under the progress steps, about half the screen tall. Press a machine's name to see only its output, or wrap long lines.
+
+### Improved
+- A run is one table: a row per machine and a column per stage (snapshot, upgrade, reboot and so on), with a tick, a spinner, a cross or a dash in each cell. Failures come first with their reason showing, and finished machines fold into one line.
+- Guests are one slim line each, grouped under their node, with a summary on top ("20 behind · 20 security · 112 packages"). Open a row for its packages and Update just this.
+- The Catalogue is a list of compact rows grouped by category, with filter chips (including Installed) beside the search. Press a row for the full description, notes and first login; Install works as before.
+- Update now says what it is doing while it reads the machines and works out the order, instead of looking dead for a minute, and shows a message if anything goes wrong before it starts.
+- A Ceph warning that clears by itself after a reboot, such as a monitor clock catching up, no longer pauses a run. The gate re-checks every 30 seconds for up to five minutes first, and pauses only if the warning stays.
+
 ## 2026-11-28 — A calmer Updates page
 
 ### Improved
