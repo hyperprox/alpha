@@ -17,8 +17,8 @@ import { setClusterStore, loadClusters } from '../src/lib/clusters/registry'
 import { MemoryClusterStore } from '../src/lib/clusters/store'
 import { fingerprintOf } from '../src/lib/ssh-broker'
 import { assertSafeScript } from '../src/lib/clusters/monitoring'
-import {
 import { confirmAfterReconfirm } from './fakes/confirm'
+import {
   rootFor, containmentScript, parseContainment, authorizedLine, hostKeyLines, parseStats, parsePoll, launchScript, runScript,
   browse, previewCopy, startCopy, CopyRunner, setJobStore, MemoryJobStore, jobStore, POLL_SCRIPT, type NodeRunner, type JobRow,
 } from '../src/lib/clusters/files'
@@ -34,8 +34,9 @@ after(async () => { await resetLock(); await (await appP).close(); rmSync(tmp, {
 const asOwner = <T>(fn: () => Promise<T>) => requestContext.run({ sid, email: 'owner@example.com', role: 'owner' }, fn)
 
 // Not under /tmp: that is a system folder no copy root may be in. node_modules is ignored by git.
-mkdirSync(join(process.cwd(), 'node_modules', '.cache'), { recursive: true })
-const tmp = mkdtempSync(join(process.cwd(), 'node_modules', '.cache', 'hpx-files-'))
+const TMP_BASE = process.env.HPX_TEST_TMP_BASE ?? join(process.cwd(), "node_modules", ".cache")   // set when the checkout itself sits under a system folder
+mkdirSync(TMP_BASE, { recursive: true })
+const tmp = mkdtempSync(join(TMP_BASE, "hpx-files-"))
 const ROOT = join(tmp, 'media')
 before(async () => {
   const app = await appP

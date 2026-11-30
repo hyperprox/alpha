@@ -176,8 +176,8 @@ line() { grep -n -m1 -E "$2" "$1" | cut -d: -f1; }
 dc="$(line "${here}/deploy.sh" 'bin/hyperprox-config')"
 check "deploy.sh runs bin/hyperprox-config"                '[[ -n "$dc" ]]'
 check "  before it builds the frontend (NEXT_PUBLIC_* is baked in)" '[[ "$dc" -lt "$(line "${here}/deploy.sh" "next build")" ]]'
-check "  before it restarts the API (which reads METRICS_TOKEN)"    '[[ "$dc" -lt "$(line "${here}/deploy.sh" "systemctl restart hyperprox-api")" ]]'
-check "deploy.sh restarts the API exactly as before, once"  '[[ "$(grep -c "systemctl restart hyperprox-api" "${here}/deploy.sh")" == 1 ]]'
+check "  before it switches to the new release (the restart that reads METRICS_TOKEN)"    '[[ "$dc" -lt "$(line "${here}/deploy.sh" "bin/hyperprox-release activate")" ]]'
+check "deploy.sh restarts nothing itself; bin/hyperprox-release restarts the API from one place"  '[[ "$(grep -c "systemctl restart hyperprox-api" "${here}/deploy.sh")" == 0 && "$(grep -c "restart hyperprox-api" "${here}/bin/hyperprox-release")" == 1 ]]'
 check "deploy.sh recreates Prometheus and Grafana onto their new bindings" 'grep -qE "docker compose up -d --no-deps prometheus grafana" "${here}/deploy.sh"'
 ic="$(grep -n 'apply_install_config$' "${here}/install.sh" | tail -1 | cut -d: -f1)"
 check "install.sh runs it (main calls apply_install_config)" '[[ -n "$ic" ]] && grep -q "bin/hyperprox-config" "${here}/install.sh"'
@@ -202,7 +202,7 @@ printf '[Service]\nEnvironment=HOSTNAME=0.0.0.0\n' > "$sd/hyperprox-frontend.ser
 out="$(bind)"
 check "bind: a drop-in edited by hand is put back, and systemd reloaded" 'grep -qx "Environment=HOSTNAME=127.0.0.1" "$sd/hyperprox-frontend.service.d/bind.conf" && [[ "$(wc -l < "$calls")" == 2 && "$out" == *hyperprox-frontend* ]]'
 rc="$(line "${here}/deploy.sh" "bin/hyperprox-bind")"
-check "deploy.sh writes the drop-ins before its one restart"     '[[ -n "$rc" && "$rc" -lt "$(line "${here}/deploy.sh" "systemctl restart hyperprox-api")" ]]'
+check "deploy.sh writes the drop-ins before it switches releases (the one restart)"     '[[ -n "$rc" && "$rc" -lt "$(line "${here}/deploy.sh" "bin/hyperprox-release activate")" ]]'
 check "install.sh writes them with the units"                    'sed -n "/^write_systemd_services()/,/^}/p" "${here}/install.sh" | grep -q "bin/hyperprox-bind"'
 gc="$(line "${here}/deploy.sh" "bin/hyperprox-gate-check")"
 check "deploy.sh checks the gate after the nginx reload"         '[[ -n "$gc" && "$gc" -gt "$(line "${here}/deploy.sh" "nginx -s reload")" ]]'
@@ -218,7 +218,9 @@ GRAFANA_SECRET_KEY=keep-me
 POSTGRES_PASSWORD=keep-me-too
 METRICS_TOKEN=t
 NEXT_PUBLIC_GPU_NODES=a,b')"
-out="$(run "$d")"
+# SETUP_COMPLETE alone is not enough: the vault must have an owner.
+printf '{"ok":true,"locked":true,"bootstrapped":true}' > "${tmp}/owner.json"
+out="$(HPX_API_STATUS_URL="file://${tmp}/owner.json" run "$d")"
 check "setup done: SETUP_SECRET is removed"                         '! grep -q "^SETUP_SECRET" "$d/.env"'
 check "a blanked GRAFANA_ADMIN_PASSWORD line is removed"            '! grep -q "^GRAFANA_ADMIN_PASSWORD" "$d/.env"'
 check "NEXT_PUBLIC_GPU_NODES is removed (GPUs are detected)"        '! grep -q "^NEXT_PUBLIC_GPU_NODES" "$d/.env"'

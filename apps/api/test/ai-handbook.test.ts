@@ -392,9 +392,9 @@ test('BASELINE: a download stuck at 0% with zero seeders is "queued, not dead", 
   assert.deepEqual(res.used.playbooks.map(p => p.title), ['Queued downloads show zero seeds'])
   assert.deepEqual(res.used.live, ['Arr Stack'])
   assert.equal(res.used.rules, 3)
-  // What the model was sent: the question, the rules, the playbook, the reading; and room is left in 16K tokens.
+  // What the model was sent: the rules, the playbook, the reading, then the question last; and room is left in 16K tokens.
   const sent = r.calls.find(c => c.name === 'operator_answer')!
-  assert.match(sent.user, /^A download is stuck at 0%/)
+  assert.match(sent.user, /QUESTION:\nA download is stuck at 0%/)
   assert.match(sent.user, /HOUSE RULES[\s\S]*PLAYBOOKS[\s\S]*LIVE READINGS/)
   assert.ok((sent.user.length + sent.system.length) / 3.5 < 6000, 'under 6,000 tokens of 16,000')
   assert.doesNotMatch(sent.user, /Office printer|Backup disk/, 'unrelated playbooks stay out')
