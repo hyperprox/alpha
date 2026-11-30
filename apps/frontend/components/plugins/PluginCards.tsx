@@ -74,8 +74,12 @@ export function PluginCards({ heading = 'Plug-ins', rowLimit = 4, variant = 'car
     }
 
     load()
-    const timer = setInterval(load, 30_000)
-    return () => { cancelled = true; clearInterval(timer) }
+    // Nothing is read while the tab is hidden (the devices behind these cards are not asked for nobody), and the
+    // cards catch up the moment the tab is shown again.
+    const timer = setInterval(() => { if (!document.hidden) void load() }, 30_000)
+    const onShow = () => { if (!document.hidden) void load() }
+    document.addEventListener('visibilitychange', onShow)
+    return () => { cancelled = true; clearInterval(timer); document.removeEventListener('visibilitychange', onShow) }
   }, [variant])
 
   if (!cards.length) return null
