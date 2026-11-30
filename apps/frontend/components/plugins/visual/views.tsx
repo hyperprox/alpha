@@ -278,7 +278,8 @@ export function UnmanicView({ v }: { v: UnmanicVisual }) {
                 })}
               </ul>
             )}
-            <small>{!w.up ? 'not answering' : `${w.pending} waiting · ${w.busy ? 'working' : 'standing by'}`}</small>
+            <small>{!w.up ? 'not answering: check that the worker is running and its address is right' : `${w.pending} waiting · ${w.busy ? 'working' : 'standing by'}`}</small>
+            {w.up && w.paused > 0 && <small style={{ color: 'var(--warn)' }}>{w.paused} paused: resume {w.paused === 1 ? 'it' : 'them'} on this worker&apos;s own Workers page in Unmanic.</small>}
           </section>
         ))}
       </div>
