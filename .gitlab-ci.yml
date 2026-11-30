@@ -1,9 +1,9 @@
 # HyperProx CI. Runs on every push to GitLab. Shell-executor runner with Node 22 and git; pnpm comes from corepack.
 #
 # Variables (Settings > CI/CD > Variables), all optional:
-#   PVE_API_URL, PVE_API_TOKEN, PVE_NODE, PVE_STORAGE, PVE_TEMPLATE, PVE_BRIDGE, PVE_POOL
+#   PVE_API_URL, PVE_TOKEN_ID, PVE_TOKEN_SECRET, PVE_NODE, PVE_STORAGE, PVE_TEMPLATE, PVE_BRIDGE, PVE_POOL
 #       -> enable the nightly fresh-install test (see scripts/ci-fresh-install.sh). Masked + protected. Without
-#          PVE_API_TOKEN that job is skipped.
+#          PVE_TOKEN_ID, PVE_TOKEN_SECRET that job is skipped.
 #   HYPERPROX_INSTALL_URL / HYPERPROX_REPO_URL -> installer and repo to install from (default: the public GitHub ones)
 
 stages: [check, test, build, e2e]
@@ -82,11 +82,11 @@ build:
   script: pnpm --filter @hyperprox/frontend build
 
 # Nightly: a throwaway container, the public installer, /health and the login page, then destroyed.
-# Skipped unless PVE_API_TOKEN is set, and only on the scheduled pipeline with FRESH_INSTALL=1.
+# Skipped unless PVE_TOKEN_ID, PVE_TOKEN_SECRET is set, and only on the scheduled pipeline with FRESH_INSTALL=1.
 fresh-install:
   stage: e2e
   interruptible: false
   timeout: 40m
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $FRESH_INSTALL == "1" && $PVE_API_TOKEN
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $FRESH_INSTALL == "1" && $PVE_TOKEN_SECRET
   script: bash scripts/ci-fresh-install.sh
