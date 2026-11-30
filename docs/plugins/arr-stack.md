@@ -16,6 +16,8 @@ seconds), so extra tabs do not cost Sonarr and Radarr extra requests. The page r
 - Fix every stalled download at once.
 - Clear a finished download from the list, or clear all the finished ones.
 - Move a download to the top of the queue.
+- Remove a download and say why: try a different copy, stop looking for it, or just remove the download.
+- Remove downloads in qBittorrent that none of your apps own.
 - Find a better or faster copy, or download a release anyway when it was refused.
 - Approve or decline Seerr requests.
 - Sort new requests, and your existing library, into your own folders, with a preview and an undo.
