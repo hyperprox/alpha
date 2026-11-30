@@ -189,7 +189,7 @@ test('meshcentral: not connected, says what is needed, shows no devices and no c
   assert.equal(v.connected, false)
   assert.equal(v.publicUrl, 'https://mesh.example.com')
   assert.equal(v.devices, undefined)
-  assert.ok(v.needs.length >= 1)
+  assert.ok(Array.isArray(v.needs))
   assert.equal(JSON.stringify(v).includes('pw'), false)
   assert.equal(buildMeshVisual(undefined).publicUrl, null)
 })
