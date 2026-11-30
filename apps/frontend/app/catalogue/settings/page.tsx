@@ -29,6 +29,8 @@ export default function CatalogueSettings() {
   const [rule, setRule] = useState<Rule>({ kind: 'next-free' })
   const [pattern, setPattern] = useState('{node_digit}{ip_last2}')
   const [loaded, setLoaded] = useState(false)
+  // Whether Settings, Naming & addresses is saved: then it wins and this pattern is not the live rule.
+  const [namingSaved, setNamingSaved] = useState<boolean | null>(null)
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'error' | 'info'; text: string } | null>(null)
 
@@ -40,6 +42,10 @@ export default function CatalogueSettings() {
       } else setMsg({ kind: 'error', text: r.error ?? 'Could not read the setting.' })
       setLoaded(true)
     })
+  }, [])
+
+  useEffect(() => {
+    void apiJson<{ data: { settings: unknown | null } }>('/api/catalogue/wizard/naming').then(r => { if (r.ok) setNamingSaved(!!r.body?.data?.settings) })
   }, [])
 
   const save = async () => {
@@ -80,6 +86,13 @@ export default function CatalogueSettings() {
       </HudHeader>
       {!loaded ? <p className={styles.empty}>loading…</p> : (
         <div className="space-y-3 w-full" style={{ maxWidth: 760 }}>
+          {namingSaved !== null && (
+            <Notice kind={namingSaved ? 'warn' : 'info'}>
+              {namingSaved
+                ? <>Not in use: <Link href="/settings/naming" style={{ color: 'var(--accent)' }}>Naming &amp; addresses</Link> is saved and every wizard follows it. Change the rule there.</>
+                : <>In use for now, because <Link href="/settings/naming" style={{ color: 'var(--accent)' }}>Naming &amp; addresses</Link> is not saved yet. Saving that page replaces this rule.</>}
+            </Notice>
+          )}
           <Panel title="Rule" sub="how the wizard picks an ID" actions={<Pill tone="accent">{rule.kind === 'pattern' ? 'pattern' : 'next free'}</Pill>}>
             <div className="space-y-3">
               {option('next-free', 'Next free', 'The lowest ID no container or VM has. The default.')}

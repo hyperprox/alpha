@@ -170,6 +170,11 @@ export default function NamingSettingsPage() {
 
       {!loaded ? <p className={styles.empty}>loading…</p> : (
         <div className="space-y-4 w-full" style={{ maxWidth: 820 }}>
+          <Notice kind="info">
+            {saved
+              ? 'This is the rule in use: every wizard follows what is saved here. The older pattern in Catalogue settings is no longer used.'
+              : <>Nothing is saved here yet, so the wizards still use the older <Link href="/catalogue/settings" style={{ color: 'var(--accent)' }}>Container ID rule</Link> and your guests&rsquo; own numbering. Save this page and it takes over.</>}
+          </Notice>
           <Panel title="Auto-detect" sub="Read the numbering your guests already use.">
             <div className="flex flex-wrap items-center gap-3">
               <GhostButton type="button" onClick={() => (touched ? setAskFill(true) : void detect(true))} disabled={detecting}>{detecting ? 'Reading the cluster…' : 'Fill in from my guests'}</GhostButton>
