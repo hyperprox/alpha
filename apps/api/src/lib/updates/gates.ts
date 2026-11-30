@@ -35,6 +35,31 @@ export function judgeCeph(h: CephHealth | null, accepted: string[]): GateResult 
   return pass(h.checks.length ? `Ceph ${h.status}, only accepted warnings (${h.checks.join(', ')})` : 'Ceph HEALTH_OK')
 }
 
+/**
+ * Warnings that follow a reboot or restart by themselves and clear within minutes: a monitor's clock catching up,
+ * a monitor or OSD rejoining, PGs finishing their peering. A gate that meets only these waits before it pauses.
+ */
+export const TRANSIENT_CEPH_WARNINGS = ['MON_CLOCK_SKEW', 'MON_DOWN', 'OSD_DOWN', 'PG_AVAILABILITY', 'PG_DEGRADED']
+
+export interface CephRetry { now: () => number; sleep: (ms: number) => Promise<void>; log: (line: string) => void; everyMs: number; maxMs: number }
+
+/** cephGate, but a failure caused only by transient warnings is re-checked every `everyMs` for up to `maxMs` first. */
+export async function cephGateRetrying(exec: UpdatesExecutor, policy: Policy, present: boolean, retry: CephRetry): Promise<GateResult> {
+  if (!present) return pass('no Ceph on this cluster')
+  const deadline = retry.now() + retry.maxMs
+  let told = false
+  for (;;) {
+    let h: CephHealth | null
+    try { h = await exec.cephHealth() } catch (e: any) { return fail(`could not read Ceph health: ${e.message}`) }
+    const res = judgeCeph(h, policy.acceptedWarnings)
+    const blocking = (h?.checks ?? []).filter(c => !policy.acceptedWarnings.includes(c))
+    const transient = !res.ok && blocking.length > 0 && blocking.every(c => TRANSIENT_CEPH_WARNINGS.includes(c))
+    if (!transient || retry.now() >= deadline) return res
+    if (!told) { retry.log('waiting for Ceph clocks to settle' + (blocking.every(c => c === 'MON_CLOCK_SKEW') ? '' : ` (${blocking.join(', ')})`)); told = true }
+    await retry.sleep(retry.everyMs)
+  }
+}
+
 /** `present` comes from exec.cephPresent(), decided once per job; a failed read is then always a FAIL. */
 export async function cephGate(exec: UpdatesExecutor, policy: Policy, present: boolean): Promise<GateResult> {
   if (!present) return pass('no Ceph on this cluster')
