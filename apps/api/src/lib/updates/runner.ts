@@ -30,7 +30,7 @@ import { readInventory, findSelfGuest, selfVmidOf, type InventoryResult } from '
 import { buildPlan, detailKey, DETAIL, orderNodes } from './planner'
 import { guestPolicyRefusal, nodePolicyRefusal, immovableReason, inPlaceAllowed, newestKernel, nodeRebootNeeded, parseQuorumTool, QUORUM_VOTES_COMMAND, rebootQuorumGate, SELF_GUEST_WORDS, type HaRule, type QuorumVotes } from './reboots'
 import {
-  preflight, quorumGate, cephGate, haGate, holdsPinGate, freeSpaceGate, streamGate, judgeCeph, judgeCephSettled,
+  preflight, quorumGate, cephGate, cephGateRetrying, haGate, holdsPinGate, freeSpaceGate, streamGate, judgeCeph, judgeCephSettled,
   unknownPolicyNodes, quorumHaGates, type GateResult,
 } from './gates'
 import {
@@ -75,6 +75,9 @@ export interface RunnerTiming {
   streamRecheckMs: number
   haDrainMs:       number
   cephSettleMs:    number
+  /** A Ceph gate that fails only on transient warnings re-checks this often, for this long, before it pauses. */
+  transientPollMs?: number
+  transientWaitMs?: number
   guestBootMs:     number
   handoffPollMs:   number
   handoffMaxMs:    number
@@ -2247,7 +2250,7 @@ export class UpdatesRunner {
   }
 
   private async cephGateFor(jobId: string, policy: Policy): Promise<GateResult> {
-    try { return await this.combine([cephGate(this.exec, policy, await this.ceph(jobId)), this.nooutGate(jobId)]) }
+    try { return await this.combine([cephGateRetrying(this.exec, policy, await this.ceph(jobId), { now: () => this.exec.now(), sleep: ms => this.exec.sleep(ms), log: l => this.log(l), everyMs: this.timing.transientPollMs ?? 30_000, maxMs: this.timing.transientWaitMs ?? 5 * 60_000 }), this.nooutGate(jobId)]) }
     catch (e: any) { return { ok: false, reason: `could not tell whether Ceph is configured: ${e.message}` } }
   }
 
