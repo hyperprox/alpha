@@ -7,7 +7,7 @@ import { styles } from '@/components/visual/kit'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { apiJson } from '@/lib/api'
-import { IN_PAGE } from '@/lib/confirm-bus'
+import { IN_PAGE, askConfirm } from '@/lib/confirm-bus'
 import { type ClusterInfo } from '@/lib/clusters'
 import { INPUT, LABEL, Notice, BusyNote, CopyButton } from '@/components/vault/ui'
 import { ReconfirmModal } from '@/components/vault/ReconfirmModal'
@@ -60,7 +60,7 @@ export function ServerSettings({ c, onChanged }: { c: ClusterInfo; onChanged: ()
           </div>
         )}
         <div><label style={LABEL}>Note</label><input style={INPUT} value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></div>
-        <div><Btn onClick={async () => { await save({ name, note }, 'Saved.'); if (remote && (address !== c.address || Number(port) !== c.port)) await save({ address, port: Number(port) }, 'Address saved.', true) }}>Save</Btn></div>
+        <div><Btn onClick={async () => { const addrChanged = remote && (address !== c.address || Number(port) !== c.port); await save({ name, note }, addrChanged ? 'Name and note saved.' : 'Saved.'); if (addrChanged) await save({ address, port: Number(port) }, 'Name, note and address saved.', true) }}>Save</Btn></div>
       </Section>
 
       {remote && <CertificateSection c={c} onChanged={onChanged} />}
@@ -170,6 +170,7 @@ interface NodeRow { node: string; status: string; address: string | null; login:
 function NodesSection({ c, onChanged }: { c: ClusterInfo; onChanged: () => void }) {
   const [rows, setRows] = useState<NodeRow[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [info, setInfo] = useState<string | null>(null)
   const [addrs, setAddrs] = useState<Record<string, string>>(c.nodeAddresses)
   const [login, setLogin] = useState<{ node: string; fp: string | null; user: string; pw: string; key: string; matches: boolean; msg: string | null } | null>(null)
   const [once, setOnce] = useState({ user: 'root', pw: '', key: '' })
@@ -199,7 +200,8 @@ function NodesSection({ c, onChanged }: { c: ClusterInfo; onChanged: () => void 
     const r = await apiJson<{ loginsCleared?: string[] }>(`/api/clusters/${c.id}/connection`, 'POST', { nodeAddresses: addrs })
     if (!r) return
     const cleared = (r as any).body?.loginsCleared ?? []
-    setErr(r.ok ? (cleared.length ? `Saved. ${cleared.join(', ')} changed address, so its saved login and host key were removed: press Verify keys (with the login) to set it up again.` : null) : (r as any).error ?? 'Not saved')
+    if (r.ok) { setErr(null); setInfo(cleared.length ? `Saved. ${cleared.join(', ')} changed address, so its saved login and host key were removed: press Verify keys (with the login) to set it up again.` : 'Node addresses saved.') }
+    else { setInfo(null); setErr((r as any).error ?? 'Not saved') }
     if (r.ok) { onChanged(); void load() }
   }
   const readKey = async (node: string) => {
@@ -215,18 +217,20 @@ function NodesSection({ c, onChanged }: { c: ClusterInfo; onChanged: () => void 
     if (r.ok) { setLogin(null); void load() } else setLogin(l => l && ({ ...l, msg: (r as any).error ?? 'Not saved' }))
   }
   const removeLogin = async (node: string) => {
+    if (!(await askConfirm({ summary: `Remove the saved login for ${node}? HyperProx will no longer be able to open that node for the hardware scan, monitoring or file copies until you add a login again.` }))) return
     const r = await apiJson(`/api/clusters/${c.id}/nodes/${encodeURIComponent(node)}/login`, 'DELETE')
-    if (r?.ok) void load()
+    if (r?.ok) { setErr(null); setInfo(`Login for ${node} removed.`); void load() } else setErr((r as any)?.error ?? `Could not remove the login for ${node}.`)
   }
 
   return (
     <Section title={c.kind === 'remote' ? 'Nodes and logins' : 'Node addresses for file copies'}>
       <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
         {c.kind === 'remote'
-          ? 'The address HyperProx reaches each node on (its private-link address: Tailscale or WireGuard), and a root login for the hardware scan, monitoring and file copies, kept in the vault. HyperProx verifies each node\'s host key by itself and sends the login only to a node whose key is verified.'
-          : 'The private-link address (Tailscale or WireGuard) a remote server reaches each of your nodes on, for files sent to this cluster. Node logins for the home cluster are in Settings, Setup checklist.'}
+          ? <>The address HyperProx reaches each node on (its private-link address: Tailscale or WireGuard), and a root login for the hardware scan, monitoring and file copies, kept in the vault. HyperProx verifies each node\'s host key by itself and sends the login only to a node whose key is verified.</>
+          : <>The private-link address (Tailscale or WireGuard) a remote server reaches each of your nodes on, for files sent to this cluster. Node logins for the home cluster are in <a href="/settings/setup-checklist" style={{ color: 'var(--accent)' }}>Settings, Setup checklist</a>.</>}
       </p>
       {err && <Notice kind="error">{err}</Notice>}
+      {info && !err && <Notice kind="info">{info}</Notice>}
       {reconfirm && <ReconfirmModal onClose={() => setReconfirm(false)} onDone={() => { setReconfirm(false); void verifyKeys() }} />}
       {c.kind === 'remote' && (
         <div className="flex flex-col gap-2">
