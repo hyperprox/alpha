@@ -174,6 +174,7 @@ case "$HASH" in
   *) echo "Authelia could not hash the administrator password." >&2; exit 1 ;;
 esac
 
+mkdir -p ${AUTHELIA_CONFIG_DIR}/keys
 docker run --rm -v ${AUTHELIA_CONFIG_DIR}:/config "$IMAGE" authelia crypto pair rsa generate --bits 2048 --directory /config/keys >/dev/null
 KEYTXT=$(sed 's/^/          /' ${AUTHELIA_CONFIG_DIR}/keys/private.pem)
 rm -f ${AUTHELIA_CONFIG_DIR}/keys/private.pem ${AUTHELIA_CONFIG_DIR}/keys/public.pem
