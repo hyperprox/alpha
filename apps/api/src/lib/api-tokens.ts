@@ -147,6 +147,8 @@ export function tokenForbidden(method: string, path: string): boolean {
   const p = normalisePath(path)
   if (p === '/api/auth' || p.startsWith('/api/auth/')) return !(p === '/api/auth/status' && (m === 'GET' || m === 'HEAD'))
   if (p === '/api/secrets' || p.startsWith('/api/secrets/')) return true
+  // Single sign-on settings, tests and the plug-ins' "use this as the sign-in" are about who can sign in: a person's act.
+  if (p === '/api/sso' || p.startsWith('/api/sso/')) return true
   if (p === '/api/terminal' || p.startsWith('/api/terminal/')) return true
   // Local plug-ins are for a signed-in person only, reads included (lib/local-plugins.ts).
   if (p === '/api/local' || p.startsWith('/api/local/')) return true

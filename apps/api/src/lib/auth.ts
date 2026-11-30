@@ -32,6 +32,13 @@ function ended(sid: string | null): void {
   for (const fn of endListeners) { try { fn(sid) } catch { /* a listener must not stop the others */ } }
 }
 
+/**
+ * A session made by single sign-on (lib/sso) has a sid that starts with this. It is not a vault session: the vault
+ * knows nothing of it, so it can never unlock HyperProx, re-confirm with a master password, or write to the vault.
+ */
+export const SSO_SID_PREFIX = 'sso:'
+export function isSsoSid(sid: string | null | undefined): boolean { return typeof sid === 'string' && sid.startsWith(SSO_SID_PREFIX) }
+
 export function addSession(s: { sid: string; email: string; role: Role; userId: string }): ActiveSession {
   const session: ActiveSession = { ...s, reconfirmedUntil: 0, lastSeen: Date.now() }
   sessions.set(s.sid, session)
@@ -75,7 +82,8 @@ export function endSessionsOf(who: { userId?: string | null; email?: string | nu
 
 export function markReconfirmed(sid: string, now = Date.now()): number {
   const s = sessions.get(sid)
-  if (!s) return 0
+  // A single-sign-on session has no master password to re-enter: it can never be re-confirmed.
+  if (!s || isSsoSid(sid)) return 0
   s.reconfirmedUntil = now + RECONFIRM_SECONDS * 1000
   snapshotChanged()
   return s.reconfirmedUntil
@@ -95,7 +103,7 @@ export function dropReconfirm(sid: string): void {
 
 export function isReconfirmed(sid: string, now = Date.now()): boolean {
   const s = sessions.get(sid)
-  return !!s && s.reconfirmedUntil > now
+  return !!s && !isSsoSid(sid) && s.reconfirmedUntil > now
 }
 
 // Kept in the keyholder's snapshot (vault/state.ts), so an API restart keeps everyone signed in.
@@ -140,20 +148,27 @@ export function isTokenContext(ctx: RequestContext | undefined = requestContext.
   return !!ctx && ctx.sid.startsWith('token:')
 }
 
+/** The request (or the work a request started) belongs to a single-sign-on session: it never gets a vault session. */
+export function isSsoContext(ctx: RequestContext | undefined = requestContext.getStore()): boolean {
+  return !!ctx && isSsoSid(ctx.sid)
+}
+
 /**
  * The vault session to act as: the request's own, else the most recently active
  * signed-in session (for work that outlives its request, e.g. a background job).
  *
- * Never for an API token, nor for work a token's request started: a token must not borrow a person's vault
+ * Never for a single-sign-on session (its work gets null, and a background write never borrows one), and never for an
+ * API token, nor for work a token's request started: a token must not borrow a person's vault
  * session to write with (and so put a credential, a setting or a pin in the vault under their name). Its vault
  * writes fail as TokenVaultWriteError; its reads, from the unlock cache, are unaffected.
  */
 export function actingSid(): string | null {
   const ctx = requestContext.getStore()
-  if (isTokenContext(ctx)) return null
+  if (isTokenContext(ctx) || isSsoContext(ctx)) return null
   if (ctx && sessions.has(ctx.sid)) return ctx.sid
   let best: ActiveSession | null = null
-  for (const s of sessions.values()) if (!best || s.lastSeen > best.lastSeen) best = s
+  // Never a single-sign-on session: only a person who signed in to the vault can write to it.
+  for (const s of sessions.values()) if (!isSsoSid(s.sid) && (!best || s.lastSeen > best.lastSeen)) best = s
   return best?.sid ?? null
 }
 
@@ -180,7 +195,7 @@ export function grantedPluginSettingsSid(category: string, provider: string): st
   if (provider !== g.pluginId && !ownInstance) return null
   let best: ActiveSession | null = null
   for (const s of sessions.values()) {
-    if (s.role !== 'owner' || (g.grantedBy !== HOST_CLI && s.email !== g.grantedBy)) continue
+    if (isSsoSid(s.sid) || s.role !== 'owner' || (g.grantedBy !== HOST_CLI && s.email !== g.grantedBy)) continue
     if (!best || s.lastSeen > best.lastSeen) best = s
   }
   return best?.sid ?? null

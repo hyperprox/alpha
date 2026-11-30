@@ -26,7 +26,7 @@ import { bearerApiToken, tokenForbidden, verifyApiToken, apiTokenStore, type Api
 import { unsafeRequestPath, requiredRole, needsPassword, needsConfirm, hasRole, bypassesLock, normalisePath, tokenPluginScope, SESSION_CHECK, type TokenPluginScope } from './roles'
 import {
   extractToken, getSession, clearSessions, removeSession, requestContext, isReconfirmed, isLocalCliRequest,
-  buildAuthCookie, type ActiveSession,
+  buildAuthCookie, isSsoSid, type ActiveSession,
 } from './auth'
 import { requireConfirm, clearConfirms, TOKEN_CANNOT_CONFIRM } from './confirm'
 
@@ -68,6 +68,8 @@ async function authenticate(req: FastifyRequest): Promise<ActiveSession | null> 
     const claims = await req.jwtVerify<SessionClaims>({ algorithms: ['HS256'] } as any)
     const session = getSession(claims.sid)
     if (!session || session.email !== claims.email) return null
+    // Defence in depth: a single-sign-on session is never above admin, whatever the stored role says.
+    if (isSsoSid(session.sid) && session.role === 'owner') return null
     return session
   } catch {
     return null
@@ -113,6 +115,9 @@ function stricterRole(a: Role | null, b: Role | null): Role | null {
   if (b === null) return a
   return hasRole(a, b) ? a : b
 }
+
+/** Routes that read or write the vault as the signed-in person: closed to a single-sign-on session whatever its role. */
+const SSO_VAULT_ONLY = /^\/api\/(secrets|users|roles|auth\/(tokens|roles))(\/|$)/
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
@@ -258,9 +263,21 @@ export async function registerGate(server: FastifyInstance): Promise<void> {
       securityEvent(req, 'role_denied', 'forbidden', undefined, { required: needed, role: session.role })
       return reply.status(403).send({ ok: false, code: 'forbidden', error: `This needs the ${needed} role`, required: needed, role: session.role })
     }
+    // The vault's own pages (its item list, the people in it, API tokens, role management) talk to the vault as the
+    // person. A single-sign-on session is not one, so it is refused here instead of failing deep inside as an ended session.
+    if (isSsoSid(session.sid) && (SSO_VAULT_ONLY.test(path) || (served !== null && SSO_VAULT_ONLY.test(served)))) {
+      securityEvent(req, 'role_denied', 'sso_vault_protected', session.email, { required: 'vault sign-in' })
+      return reply.status(403).send({ ok: false, code: 'sso_forbidden', error: 'This page needs the vault sign-in (email, master password and 2FA code). Single sign-on cannot open it.' })
+    }
     // A token with the plug-in settings permission skips only the confirmation on its allowlisted saves; every other
     // rule still applies.
     if (needsPassword(req.method, path) || (served !== null && needsPassword(req.method, served))) {
+      // Revealing a secret, changing who can sign in or handing out a way in: the vault's own rules, and a single
+      // sign-on session is not a vault session, so it can never meet them (and is told why, not asked for a password).
+      if (isSsoSid(session.sid)) {
+        securityEvent(req, 'role_denied', 'sso_vault_protected', session.email, { required: 'vault sign-in' })
+        return reply.status(403).send({ ok: false, code: 'sso_forbidden', error: 'This needs the vault sign-in (email, master password and 2FA code). Single sign-on cannot do it.' })
+      }
       if (!isReconfirmed(session.sid)) {
         return reply.status(403).send({ ok: false, code: 'reconfirm_required', error: 'Re-enter your master password to continue' })
       }
@@ -289,6 +306,10 @@ export async function registerGate(server: FastifyInstance): Promise<void> {
   // a plain sentence, a code and the request id, with the error itself in the log.
   server.setErrorHandler((err, req, reply) => {
     if (err instanceof VaultSessionError) {
+      // A single-sign-on session has no vault session to end: the vault not knowing it is the rule, not an expiry.
+      if (req.session && isSsoSid(req.session.sid)) {
+        return reply.status(403).send({ ok: false, code: 'sso_forbidden', error: 'This needs the vault sign-in. Single sign-on cannot do it.' })
+      }
       // For a token request the ended session is the signed-in one it borrowed, not the caller's cookie.
       if (req.session && !req.apiToken) {
         removeSession(req.session.sid)
@@ -296,6 +317,7 @@ export async function registerGate(server: FastifyInstance): Promise<void> {
       }
       return reply.status(401).send({ ok: false, code: 'session_expired', error: 'Your vault session has ended — sign in again' })
     }
+    if ((err as Error)?.name === 'SsoVaultWriteError') return reply.status(403).send({ ok: false, code: 'sso_forbidden', error: (err as Error).message, requestId: String(req.id) })
     if ((err as Error)?.name === 'TokenVaultWriteError') return reply.status(403).send({ ok: false, code: 'token_forbidden', error: (err as Error).message, requestId: String(req.id) })
     if ((err as Error)?.name === 'VaultLockedError') return reply.status(423).send({ ok: false, locked: true, requestId: String(req.id) })
     // KeyholderLockError is never { locked: true } (the keyholder may still hold the unlocked state); KeyholderUnavailableError is.
