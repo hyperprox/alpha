@@ -19,10 +19,11 @@ import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { useClusters } from '@/lib/clusters'
 import { BusyNote, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
-import { HudHeader, Panel, Cols, Icon, styles as vs } from '@/components/visual/kit'
+import { Feed, HudHeader, Panel, Cols, Icon, styles as vs } from '@/components/visual/kit'
 import { ReadFailed } from '@/components/plugins/visual/keep-last-notice'
 import { keepLast } from '@/components/plugins/visual/keep-last'
 import { FindServer, urlFromLink } from '@/components/plugins/visual/find-server'
+import { attention } from './logic'
 import { DetailsSection, PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import { Sheet } from '@/components/plugins/home-assistant/HomeVisual'
 import { BayView, FirmwareCard, NetworkList, SensorGauges, ShareTiles, VolumeRings, hudChips, usage, type Disk, type Reading } from './QnapVisual'
@@ -142,6 +143,18 @@ function NasView({ n }: { n: Nas }) {
               the rest of the page is real.
             </Notice>
           )}
+
+          {(() => {
+            const todo = attention(r, n.diskTempWarnC)
+            return todo.length > 0 && (
+              <Panel title="Needs attention" sub={`${todo.length}`}>
+                <Feed label="Needs attention" items={todo.map(t => ({
+                  key: t.key, tone: t.tone, title: t.title, detail: t.next,
+                  action: t.smartBay !== undefined && canTest ? <button type="button" className={vs.btn} disabled={smartBusy !== null} onClick={() => { const d = r.disks.find(x => x.bay === t.smartBay); if (d) void smartTest(d) }}>{smartBusy === t.smartBay ? 'Starting…' : 'Run a quick SMART test'}</button> : undefined,
+                }))} />
+              </Panel>
+            )
+          })()}
 
           <Panel title="Drive bays" sub={`${r.disks.length} disk${r.disks.length === 1 ? '' : 's'} · tap one for SMART`}>
             <BayView disks={r.disks} warnC={n.diskTempWarnC ?? r.thresholds.diskWarnC ?? 55} errC={r.thresholds.diskErrC} busyBay={smartBusy} onOpen={setDisk} />
