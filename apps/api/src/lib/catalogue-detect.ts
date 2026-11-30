@@ -96,6 +96,21 @@ export const DETECT: Record<string, Fingerprint[]> = {
     path: '/api/config',
     match: a => { const j = json(a); return j && /^open webui$/i.test(String(j.name ?? '')) ? { version: str(j.version) } : null },
   }],
+  // LLDAP's web page names itself in its title.
+  lldap: [{
+    path: '/',
+    match: a => (a.status === 200 && /<title[^>]*>\s*LLDAP\s*<\/title>/i.test(a.body) ? { version: null } : null),
+  }],
+  // Authelia's state endpoint: its status object with an authentication level, which no other app sends.
+  authelia: [{
+    path: '/api/state',
+    match: a => { const j = json(a); return j && j.status === 'OK' && j.data && typeof j.data.authentication_level === 'number' ? { version: null } : null },
+  }],
+  // Authentik's public server configuration, with the capability list and its flow cache timeout.
+  authentik: [{
+    path: '/api/v3/root/config/',
+    match: a => { const j = json(a); return j && Array.isArray(j.capabilities) && typeof j.cache_timeout_flows === 'number' ? { version: null } : null },
+  }],
   // Home Assistant's web app manifest, served without a sign-in.
   'home-assistant': [{
     path: '/manifest.json',

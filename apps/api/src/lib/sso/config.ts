@@ -20,7 +20,7 @@ export type SsoRole = typeof SSO_ROLES[number]
 
 export interface OidcSettings {
   enabled: boolean
-  /** The provider's issuer address, e.g. https://auth.example.com. Discovery is read from it. */
+  /** The provider's issuer exactly as it names itself (Authentik's ends with a slash): the match is exact, so it is not trimmed. */
   issuer: string
   clientId: string
   /** The words on the sign-in button. */
@@ -114,7 +114,7 @@ export function normaliseConfig(raw: unknown): SsoConfig {
   return {
     publicUrl: str(r.publicUrl, 300).replace(/\/+$/, ''),
     oidc: {
-      enabled: bool(o.enabled, false), issuer: str(o.issuer, 300).replace(/\/+$/, ''), clientId: str(o.clientId, 200),
+      enabled: bool(o.enabled, false), issuer: str(o.issuer, 300), clientId: str(o.clientId, 200),
       label: str(o.label, 40, d.oidc.label) || d.oidc.label, scopes: str(o.scopes, 200, d.oidc.scopes) || d.oidc.scopes,
       groupsClaim: str(o.groupsClaim, 60, d.oidc.groupsClaim) || d.oidc.groupsClaim,
       authMethod: o.authMethod === 'post' ? 'post' : 'basic', insecureHttp: bool(o.insecureHttp, false),
