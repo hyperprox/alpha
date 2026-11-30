@@ -379,10 +379,16 @@ session.** Today consoles, templates, Ceph maintenance and backups still send yo
    behind a proxy). An optional eighth line, **Accelerator**, shows whether a graphics device is attached to an app that can
    use one; it is never counted against an app.
 
-   **Not built yet:** the address is a choice made in the install (it needs your domain), so it is never automatic;
-   the first account of Nextcloud, Gitea, Uptime Kuma and Tautulli is made by you, so it reaches the vault only when you save
-   it there; the media-folder step is wired into Jellyfin only, not yet Plex, the Arr Stack, Immich, Unmanic or Tdarr; and
-   the GPU picker (list every graphics device per node, attach it, configure the app) is not built.
+   Also built: the first account of an app you make yourself on first open (Nextcloud, Gitea, Uptime Kuma, Tautulli, Nginx Proxy
+   Manager) can be kept in the vault from the drawer; Nextcloud trusts its public name; the media folders you mount become root
+   folders in the Arr Stack and external libraries in Immich, as well as Jellyfin's libraries; a per-node list of graphics with
+   what already uses each card; and opt-in hardware transcoding (Intel or AMD, VAAPI) for Jellyfin. Tautulli running as a Home
+   Assistant add-on is found through the Supervisor (read only).
+
+   **Not built yet:** the address is a choice made in the install (it needs your domain), so it is never automatic; media
+   folders do not yet create libraries in Plex, Unmanic or Tdarr; the graphics step is a list plus Jellyfin only (not yet Immich
+   machine learning, Ollama, Open WebUI or NVIDIA for Jellyfin); and plain guests from base systems, TurnKey and your own
+   templates still use the Templates create wizard, not the Catalogue wizard.
    The per-recipe table is in the audit report kept with the project notes.
 2. **Beta release v0.9.0 and the repository rename**: the first numbered release, with checksum-verified builds
    (see Versioned releases below, item 9), and the project moving to its permanent name.
