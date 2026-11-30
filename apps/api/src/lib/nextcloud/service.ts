@@ -26,7 +26,7 @@ import { hasRole } from '../roles'
 import { busyJobs as realBusyJobs, endLongJob as realEndLongJob, registerLongJob as realRegisterLongJob, type LongJob } from '../long-jobs'
 import { ACTIONS, countable, isAction, remedyFor, suggestRegion, suggestServerId, suggestWindow, type ActionId } from './checks'
 import { DetectAmbiguous, parseDetect, DETECT_SCRIPT, type Deployment } from './detect'
-import { OccRefusal, batch, newNonce, occScript, REGIONS, SMTP_KEYS, type OccId, type OccTarget, type ReadKey, NC_GROUP_RE, CONTAINER_RE } from './occ'
+import { OccRefusal, batch, newNonce, occScript, proxyAddr, REGIONS, SMTP_KEYS, type OccId, type OccTarget, type ReadKey, NC_GROUP_RE, CONTAINER_RE } from './occ'
 import type { NcInstanceStore } from './instances'
 import { cleanAppPassword, cleanGuest, cleanName, cleanUrl, cleanUser, loginChangeProblem } from './instances'
 import {
@@ -944,6 +944,11 @@ export class NextcloudService {
         if (!REGIONS.includes(region)) throw bad('Pick a country from the list.')
         return { values: { region }, audit: { region } }
       }
+      case 'trusted-proxies': {
+        let address: string
+        try { address = proxyAddr(b.address) } catch (e: any) { throw bad(e.message) }
+        return { values: { address }, audit: { address } }
+      }
       case 'server-id': {
         const sid = Number(b.id)
         if (!Number.isInteger(sid) || sid < 0 || sid > 1023) throw bad('The server id is a whole number from 0 to 1023.')
@@ -988,6 +993,18 @@ export class NextcloudService {
       case 'phone-region':
         await must(await this.occ(m, dep, 'set-phone-region', p.values), 'Setting the phone region')
         return `The default phone region is now ${p.values.region}.`
+      case 'background-cron':
+        await must(await this.occ(m, dep, 'set-cron-mode'), 'Switching to cron')
+        return 'Nextcloud is now in Cron mode. If nothing calls cron.php every five minutes yet, background jobs stop until the runner is added.'
+      case 'trusted-proxies': {
+        const cur = await this.occ(m, dep, 'get-trusted-proxies')
+        // A non-zero exit means the key is not set yet; the first entry then goes at position 0.
+        const have = cur.code === 0 ? cur.output.split('\n').map(x => x.trim()).filter(Boolean) : []
+        const address = String(p.values.address)
+        if (have.includes(address)) return `${address} is already trusted.`
+        await must(await this.occ(m, dep, 'add-trusted-proxy', { index: have.length, address }), 'Trusting the proxy')
+        return `${address} is now a trusted proxy. Load Nextcloud's admin page again: the proxy warning should be gone.`
+      }
       case 'server-id':
         await must(await this.occ(m, dep, 'set-server-id', p.values), 'Setting the server id')
         return `The server id is now ${p.values.id}.`

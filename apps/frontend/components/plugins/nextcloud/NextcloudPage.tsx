@@ -53,9 +53,10 @@ function FixModal({ c, r, onClose, onRun }: { c: Check; r: Reading; onClose: () 
   const [hour, setHour] = useState(Number((rem.kind === 'fix' && rem.params?.hour) ?? r.suggest.windowHour))
   const [region, setRegion] = useState(String((rem.kind === 'fix' && rem.params?.region) || r.suggest.region || ''))
   const [sid, setSid] = useState(String((rem.kind === 'fix' && rem.params?.id) ?? r.suggest.serverId))
+  const [proxy, setProxy] = useState(String((rem.kind === 'fix' && rem.params?.address) ?? ''))
   if (rem.kind !== 'fix') return null
-  const body: Record<string, unknown> = rem.action === 'maintenance-window' ? { hour } : rem.action === 'phone-region' ? { region } : rem.action === 'server-id' ? { id: Number(sid) } : {}
-  const ready = rem.action !== 'phone-region' || !!region
+  const body: Record<string, unknown> = rem.action === 'maintenance-window' ? { hour } : rem.action === 'phone-region' ? { region } : rem.action === 'server-id' ? { id: Number(sid) } : rem.action === 'trusted-proxies' ? { address: proxy.trim() } : {}
+  const ready = (rem.action !== 'phone-region' || !!region) && (rem.action !== 'trusted-proxies' || proxy.trim() !== '')
   return (
     <Modal title={rem.label} onClose={onClose} footer={
       <div className="flex flex-wrap justify-end gap-2">
@@ -82,6 +83,11 @@ function FixModal({ c, r, onClose, onRun }: { c: Check; r: Reading; onClose: () 
         {rem.action === 'server-id' && (
           <label><span style={LABEL}>Server id (0 to 1023)</span>
             <input style={INPUT} inputMode="numeric" value={sid} onChange={e => setSid(e.target.value.replace(/[^0-9]/g, '').slice(0, 4))} /></label>
+        )}
+        {rem.action === 'trusted-proxies' && (
+          <label><span style={LABEL}>The proxy&apos;s address</span>
+            <input style={INPUT} autoCapitalize="none" autoComplete="off" value={proxy} onChange={e => setProxy(e.target.value.replace(/\s/g, '').slice(0, 45))} placeholder="192.168.1.10" />
+            {rem.note && <small style={{ color: 'var(--text-muted)' }}>{rem.note}</small>}</label>
         )}
         {rem.long && <Notice kind="info">It runs in the background; this page shows its steps and output as it goes. Leaving the page does not stop it.</Notice>}
       </div>
@@ -238,7 +244,8 @@ function GuideModal({ c, r, inst, busy, onClose, onAct, onSecure }: {
           <Steps items={[
             <span key="1">{r.deployment?.kind === 'bare' ? 'Add this line to the web server user\'s crontab:' : `Add this service to ${r.deployment?.app?.configFile ?? 'your Compose file'} (with the same volumes as the app service), then docker compose up -d cron:`}
               <pre className={n.pre}>{cronSnippet(r.deployment)}</pre><CopyButton text={cronSnippet(r.deployment)} /></span>,
-            <span key="2">In Nextcloud: Administration → Basic settings → Background jobs → <b>Cron</b>.</span>,
+            <span key="2">Once that runner is up, switch Nextcloud itself to Cron. Do not do this first: with no runner, background jobs stop.
+              <span className="mt-2 block"><PrimaryButton type="button" disabled={busy} onClick={() => onAct('background-cron', {})}>Switch Nextcloud to Cron now</PrimaryButton></span></span>,
           ]} />
         </div>
       )}
