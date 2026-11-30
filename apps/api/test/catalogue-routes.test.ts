@@ -49,3 +49,30 @@ test("by default the owner is ownerOf the request: an API token by its id, not i
   assert.equal(res.statusCode, 200, res.body)
   assert.equal(getInstallJob(res.json().data.jobId)!.owner, "token:abc")
 })
+
+test("running installs: the caller sees only their own running jobs; nobody sees none", async () => {
+  let user = "a@example.com"
+  const a = Fastify()
+  a.register(buildCatalogueRoutes({ whoami: () => user, wizard: deps(new FakePve()) }))
+  const res = await install(a)
+  const { jobId } = res.json().data
+  getInstallJob(jobId)!.status = "running"
+  const mine = (await a.inject({ method: "GET", url: "/wizard/running" })).json().data.jobs
+  assert.ok(mine.some((j: any) => j.jobId === jobId), "own running job listed")
+  assert.ok(Array.isArray(mine[0].steps) && !("owner" in mine[0]) && !("log" in mine[0]), "steps only, no owner or log")
+  user = "b@example.com"
+  assert.ok(!(await a.inject({ method: "GET", url: "/wizard/running" })).json().data.jobs.some((j: any) => j.jobId === jobId), "another user's job is not listed")
+  user = ""
+  assert.deepEqual((await a.inject({ method: "GET", url: "/wizard/running" })).json().data.jobs, [])
+  getInstallJob(jobId)!.status = "completed"
+  user = "a@example.com"
+  assert.ok(!(await a.inject({ method: "GET", url: "/wizard/running" })).json().data.jobs.some((j: any) => j.jobId === jobId), "a finished job drops out")
+})
+
+test("running installs: the gate class is the wizard's (a signed-in read, no confirmation)", async () => {
+  const { requiredRole, needsConfirm, needsReconfirm } = await import("../src/lib/roles")
+  const role = requiredRole("GET", "/api/catalogue/wizard/running")
+  assert.equal(role, requiredRole("GET", "/api/catalogue/wizard/jobs"))
+  assert.equal(needsConfirm("GET", "/api/catalogue/wizard/running"), false)
+  assert.equal(needsReconfirm("GET", "/api/catalogue/wizard/running"), false)
+})

@@ -125,3 +125,18 @@ test('an update run can ask for the next window; it is confirmed with the run an
   const bad = await app.inject({ method: 'POST', url: '/api/updates/jobs', payload: { mode: 'dry-run', autoReboot: true } })
   assert.equal(bad.statusCode, 400)
 })
+
+test('Reboot now for one guest: a bad guest number is 400, a guest that is not asking is 409, a token and a viewer are refused', async () => {
+  for (const guest of ['101', -1, 0, 1.5, 5_000_000_000, null]) {
+    const r = await confirmed('POST', '/api/updates/reboots/now', { guest })
+    assert.equal(r.res.statusCode, 400, String(guest))
+  }
+  const none = await confirmed('POST', '/api/updates/reboots/now', { guest: 101 })
+  assert.equal(none.res.statusCode, 409, none.res.body)
+  assert.match(none.res.json().error, /Guest 101 is not asking for a reboot/)
+  session = { sid: 'token:t1', role: 'admin', email: 'bot@example.com' }
+  try {
+    const t = await app.inject({ method: 'POST', url: '/api/updates/reboots/now', payload: { guest: 101 } })
+    assert.equal(t.statusCode, 403); assert.equal(t.json().code, 'token_forbidden')
+  } finally { session = { sid: 's1', role: 'admin', email: 'admin@example.com' } }
+})
