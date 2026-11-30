@@ -140,9 +140,11 @@ export default function OperatorPage() {
             </label>
             <Near k={tierWord(t)} />
             {t !== 'local' && (
+              <>
               <Near k={`The ${tierWord(t)} model`} />
               <input className={f.input} aria-label={`${tierWord(t)} model`} defaultValue={settings.tiers[t].model}
                 onBlur={e => { const v = e.target.value.trim(); if (!v) { invalid(`The ${tierWord(t)} model`, 'A model name is needed.'); return } if (v !== settings.tiers[t].model) void save({ tiers: { [t]: { model: v } } }, `The ${tierWord(t)} model`) }} />
+              </>
             )}
           </div>
         ))}
