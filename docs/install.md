@@ -216,7 +216,7 @@ with a valid HyperProx session while HyperProx is unlocked.
 The installer makes a self-signed certificate, so the browser warns until you either accept it or
 replace it. To use your own, put the full chain in `/opt/hyperprox/certs/cert.pem` and the key in
 `/opt/hyperprox/certs/key.pem`, then run `docker restart hyperprox-nginx`. The Certificates page can
-also issue and install a real certificate for HyperProx itself (see [Certificates](features/certificates.md#certificates)).
+also issue and install a real certificate for HyperProx itself (see [Certificates](features/certificates.md#certificates)). When you open HyperProx by its address, an owner or admin sees a Dashboard card that opens the Certificates page; **Not now** hides it on that browser.
 
 To trust the self-signed certificate instead, copy it to your computer
 (`scp root@<container-ip>:/opt/hyperprox/certs/cert.pem .` works on Windows, macOS and Linux) and:
@@ -243,8 +243,8 @@ header to the `:443` server in `config/nginx/conf.d/hyperprox.conf`.
 ## First-run setup
 
 The installer prints a wizard link with a setup key: `https://<container-ip>/setup#k=<key>`. Keep it
-private. If you lose it before setup is done, run `grep SETUP_SECRET /opt/hyperprox/.env` on the
-HyperProx machine. The same key is needed to create the owner account, so it stays until the owner's first
+private. If you lose it before setup is done, run `hyperprox setup-link` on the
+HyperProx machine to print the link again. The same key is needed to create the owner account, so it stays until the owner's first
 sign-in removes it from `.env`; nothing writes it back after that. The wizard saves its progress, so reloading it resumes at the step you reached.
 
 1. **Connect your Proxmox.** Sign in with your Proxmox web login (two-factor codes are supported).
@@ -258,8 +258,8 @@ sign-in removes it from `.env`; nothing writes it back after that. The wizard sa
    and asks whether you want charts and dashboards (Prometheus and Grafana). To run Nginx Proxy Manager,
    install it from the [Catalogue](catalogue.md#catalogue) after setup. **Found is not connected:** the wizard asks for
    no logins, so a Nginx Proxy Manager or Proxmox Backup Server it found is listed at the end as *found at
-   host:port, not connected yet*, with a button to where you add its login (Settings → Proxy, or the Proxmox
-   Backup Server plug-in). Until then Proxy, Certificates and the plug-in show it as not set up. Ollama needs
+   host:port, not connected yet*, with a button that opens the place to add its login (the Proxy tab of Settings, or the
+   Proxmox Backup Server plug-in's page). Until then Proxy, Certificates and the plug-in show it as not set up. Ollama needs
    no login, so it is connected.
 4. **Options.** The same yes/no questions as `bootstrap.sh`, only those that apply (see
    [Monitoring, power, GPUs and more](features/monitoring.md#monitoring-power-gpus-and-more)). If you say yes to anything on
