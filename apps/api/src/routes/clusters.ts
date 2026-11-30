@@ -27,7 +27,7 @@ import { ProxmoxClient } from '../lib/proxmox-client'
 import { pveFromEnv, homePve, forgetRemoteClient, CertificateNotConfirmedError } from '../lib/pve-env'
 import { commandCenter } from '../lib/clusters/overview'
 import { scanCluster } from '../lib/clusters/scan'
-import { checkGuest, power, snapshot, backupNow, backupStorages, taskStatus, destroy, GuestActionRefusal, type PowerAction } from '../lib/clusters/guest-actions'
+import { checkGuest, power, snapshot, backupNow, addToBackupJob, backupStorages, taskStatus, destroy, GuestActionRefusal, type PowerAction } from '../lib/clusters/guest-actions'
 import { forgetAfterDelete } from '../lib/removed-guests/after-delete'
 import { probeHostKey, execOnNode, nodeCredential } from '../lib/node-exec'
 import { confirmPin, PinConfirmRefusal, forgetPin, pinnedKey, pinSource, isConfirmedSource, PinVerifyRefusal } from '../lib/hostkey-pins'
@@ -636,6 +636,17 @@ export const clusterRoutes: FastifyPluginAsync = async (fastify) => {
   // After the delete, what HyperProx held for the guest is cleaned up too (home cluster only); what its install published
   // (proxy host, DNS name) only when the person ticked removePublished.
   fastify.post<G & { Body: { confirmName?: string; removePublished?: boolean } }>('/:id/guests/:node/:type/:vmid/delete', guestRoute((g, b) => destroy({ pve: pveFromEnv(), afterDestroy: pbsMountCleanup, forget: forgetAfterDelete({ published: b.removePublished === true }) }, g, String(b.confirmName ?? '')), 'delete'))
+
+  // Put one guest into a backup job that lists guests by number (admin; the page confirms and names the job).
+  fastify.post<{ Params: { id: string; job: string }; Body: { vmid?: unknown } }>('/:id/backup-jobs/:job/add', async (req, reply) => {
+    const row = clusterOr404(req.params.id, reply); if (!row) return
+    try {
+      const vmid = Number(req.body?.vmid)
+      const out = await runInCluster(row.id, () => addToBackupJob(pveFromEnv(), req.params.job, vmid))
+      await auditCredentialUse('cluster.backup-job.add', `cluster:${row.id}`, { ...auditBy(contextActor()), job: req.params.job, vmid, ok: out.ok })
+      return reply.status(out.ok ? 200 : 502).send({ success: out.ok, data: { ...out, cluster: row.name }, ...(out.ok ? {} : { error: out.words }) })
+    } catch (e) { return fail(reply, e) }
+  })
 
   fastify.get<{ Params: { id: string; node: string } }>('/:id/nodes/:node/backup-storages', async (req, reply) => {
     const row = clusterOr404(req.params.id, reply); if (!row) return

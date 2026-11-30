@@ -17,7 +17,8 @@ import { buildReading, groupsFromSnapshots, healthOf, dedupOf, type PbsReading }
 import { PbsTransport, PbsHttpError, PbsUnreachableError } from '../src/lib/pbs/transport'
 import { PbsInstanceStore, cleanUrl, PbsInputError, type CredentialIO } from '../src/lib/pbs/instances'
 import { PbsService, PbsRefusal, refusalWords, GRANTED_ROLES, VERIFY_ROLE, type Actor } from '../src/lib/pbs/service'
-import { matchingStorages, guestsWithoutGroup, coverageFor } from '../src/lib/pbs/coverage'
+import { matchingStorages, guestsWithoutGroup, coverageFor, guestNodes, jobsFor } from '../src/lib/pbs/coverage'
+import { addToBackupJob } from '../src/lib/clusters/guest-actions'
 import { pbsSummary, pbsAnswer } from '../src/lib/pbs/ai-source'
 import { tileOf } from '../src/plugins/pbs'
 import { detailOf } from '../src/lib/pbs'
@@ -377,10 +378,12 @@ test('cross-check: finds the PBS storage by fingerprint or address, and lists gu
       if (p === '/storage') return storages
       if (p.startsWith('/cluster/resources')) return guests
       if (p === '/cluster/backup-info/not-backed-up') return [{ vmid: 300, name: 'new-vm', type: 'qemu' }]
+      if (p === '/cluster/backup') return [{ id: 'j1', storage: 'pbs-a', vmid: '101,200' }, { id: 'j2', storage: 'pbs-a', all: 1 }, { id: 'j3', storage: 'local', vmid: '101' }, { id: 'j4', storage: 'pbs-b', vmid: '150', enabled: 0 }]
       throw new Error(p)
     },
   })
   assert.equal(cov.length, 1)
+  assert.deepEqual(cov[0].jobs.map(j => j.id), ['j1'], 'only enabled jobs that list guests by number and write here')
   assert.deepEqual(cov[0].noGroup.map(g => g.vmid), [300])
   assert.deepEqual(cov[0].notInJob!.map(g => g.vmid), [300])
 })
@@ -503,6 +506,7 @@ test('sign-in: "Allow Verify now" grants DatastoreReader on the datastores only,
   const w = signinWorld()
   const m = await w.svc.addWithLogin(signin({ allowVerify: true }), admin)
   assert.equal(m.allowVerify, true)
+  assert.deepEqual(m.verify, ['tank', 'offsite'], 'the server remembers which datastores the token may verify')
   const roles = w.acl().filter(r => r.roleid !== 'Audit')
   assert.deepEqual(roles.map(r => `${r.path} ${r.roleid} ${r.ugid}`), [
     '/datastore/tank DatastoreReader hyperprox@pbs', '/datastore/tank DatastoreReader hyperprox@pbs!readonly',
@@ -878,4 +882,27 @@ test('manage: previews, applies and clean-ups are rate-limited per session', asy
   await assert.rejects(w.svc.manager.apply(w.id, admin, 'none', []), (e: any) => e.code === 'rate_limited')
   // Another session has its own allowance.
   await w.svc.manager.preview(w.id, { ...admin, sid: 'other' }, { action: 'prune', store: 'tank' })
+})
+
+test('coverage: where each guest runs, for starting a backup from the page', () => {
+  assert.deepEqual(guestNodes([{ vmid: 101, type: 'lxc', node: 'n1' }, { vmid: 200, type: 'qemu', node: 'n2' }, { vmid: 9000, type: 'qemu', node: 'n2', template: 1 }, { vmid: 5, type: 'lxc', node: 'bad node!' }]), { 'ct/101': 'n1', 'vm/200': 'n2' })
+  assert.deepEqual(jobsFor([{ id: 'x', storage: 's', exclude: '5', vmid: '' }], [{ storage: 's', type: 'pbs' }]), [])
+})
+
+test('addToBackupJob: lists the guest, refuses an all-guests job, reads back, safe twice', async () => {
+  const jobs: any[] = [{ id: 'a', vmid: '101,200' }, { id: 'b', all: 1 }]
+  const pve = { fetchStrict: async (path: string, method = 'GET', body?: string) => {
+    const j = jobs.find(x => path === `/cluster/backup/${x.id}`)
+    if (!j) throw new Error(path)
+    if (method === 'PUT') j.vmid = new URLSearchParams(body).get('vmid')
+    return structuredClone(j)
+  } } as any
+  const r = await addToBackupJob(pve, 'a', 300)
+  assert.equal(r.ok, true)
+  assert.equal(jobs[0].vmid, '101,200,300')
+  assert.match((await addToBackupJob(pve, 'a', 300)).words, /already/)
+  assert.equal(jobs[0].vmid, '101,200,300')
+  await assert.rejects(() => addToBackupJob(pve, 'b', 300), /does not list guests by number/)
+  await assert.rejects(() => addToBackupJob(pve, 'a; rm', 300), /not a backup job id/)
+  await assert.rejects(() => addToBackupJob(pve, 'a', 7), /not a guest number/)
 })

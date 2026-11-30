@@ -64,7 +64,7 @@ export function pinFrom(p: Presented, at: Date): PbsPin {
 /** The words for a refused or failed call, with the privilege PBS wants when it is a permission problem. */
 export function refusalWords(e: unknown, action?: PbsAction, store?: string): string {
   if (e instanceof PbsHttpError && (e.status === 401 || e.status === 403)) {
-    if (action) return `PBS refused: this token lacks ${ACTION_PRIVILEGE[action]} on /datastore/${store}. HyperProx's read-only token (Audit) cannot start a verify; give it the DatastoreReader role on /datastore/${store} (Datastore.Verify, with Datastore.Read and Datastore.Audit, and nothing that prunes or deletes) to allow it.`
+    if (action) return `PBS refused: this token lacks ${ACTION_PRIVILEGE[action]} on /datastore/${store}. HyperProx's read-only token (Audit) cannot start a verify yet. Open this server's Settings and choose Allow Verify now: one admin sign-in gives it the DatastoreReader role on /datastore/${store} (Datastore.Verify, Datastore.Read and Datastore.Audit, and nothing that prunes or deletes).`
     return 'PBS refused the token. Check the token id and secret, and that the token has the Audit role on / (Datastore.Audit and Sys.Audit).'
   }
   if (e instanceof PbsUnreachableError || e instanceof PbsHttpError || e instanceof PbsRefusal) return e.message
@@ -254,8 +254,8 @@ export class PbsService {
     await step('read_with_the_new_token', async () => { await this.d.api({ url, tokenId: TID, secret, pin }).call('GET', '/status/datastore-usage') })
     // 5. Keep the token, and only the token.
     const meta = existing
-      ? await this.d.store.write(existing.id, { name: existing.name, url, tokenId: TID, secret, staleHours: existing.staleHours, pin })
-      : await this.d.store.create({ name, url, tokenId: TID, secret, staleHours, pin })
+      ? await this.d.store.write(existing.id, { name: existing.name, url, tokenId: TID, secret, staleHours: existing.staleHours, pin, verify: allowVerify ? stores : [] })
+      : await this.d.store.create({ name, url, tokenId: TID, secret, staleHours, pin, verify: allowVerify ? stores : [] })
     this.forget(meta.id)
     await audit(existing ? 'done:token_replaced' : 'done', { server: meta.name, serverId: meta.id, token: TID, verify: allowVerify ? stores.length : 0, pin: pin.source })
     // 6. Only when ticked (off by default): the second, manage token, on every datastore, through the same sign-in.
@@ -286,7 +286,7 @@ export class PbsService {
       pin = await this.decidePin(plan.url, plan.moved ? null : plan.prev.pin, input.confirmFingerprint, input.repin === true)
       await this.prove(plan.url, plan.tokenId, secret, pin)
     }
-    const meta = await this.d.store.write(id, { name: plan.name, url: plan.url, tokenId: plan.tokenId, secret: plan.secret, staleHours: plan.staleHours, pin })
+    const meta = await this.d.store.write(id, { name: plan.name, url: plan.url, tokenId: plan.tokenId, secret: plan.secret, staleHours: plan.staleHours, pin, ...(plan.credentialChanged ? { verify: null } : {}) })
     this.forget(id)
     return { meta, credentialChanged: plan.credentialChanged || input.repin === true }
   }

@@ -502,7 +502,7 @@ export default function PluginsPage() {
                       Use this
                     </button>
                   ) : (
-                    <Link href={f.page ?? `/plugins/${f.pluginId}`} className={`${styles.btn} ${styles.btnPri}`}>
+                    <Link href={`${f.page ?? `/plugins/${f.pluginId}`}${f.address && /^https?:\/\//.test(f.address) ? `?url=${encodeURIComponent(f.address)}` : ''}`} className={`${styles.btn} ${styles.btnPri}`}>
                       Add it
                     </Link>
                   )}

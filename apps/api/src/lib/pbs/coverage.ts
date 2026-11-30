@@ -27,6 +27,10 @@ export interface ClusterCoverage {
   noGroup:   Array<{ vmid: number; name: string; type: 'vm' | 'ct' }>
   /** Guests no backup job includes (null: the cluster did not say). */
   notInJob:  Array<{ vmid: number; name: string; type: 'vm' | 'ct' }> | null
+  /** Which node each guest runs on, keyed `ct/102` or `vm/110`, so a backup can be started from here. */
+  nodes:     Record<string, string>
+  /** The backup jobs that write to one of those storages and list their guests by number: the ones a guest can be added to. */
+  jobs:      Array<{ id: string; storage: string; comment: string }>
   error?:    string
 }
 
@@ -46,6 +50,27 @@ export function matchingStorages(storages: PveStorage[], url: string, fingerprin
 }
 
 const kindOf = (t: string): 'vm' | 'ct' | null => (t === 'qemu' ? 'vm' : t === 'lxc' ? 'ct' : null)
+
+const NODE_NAME = /^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/
+
+/** Where each guest runs, keyed by kind and number. */
+export function guestNodes(guests: PveGuest[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const g of guests ?? []) {
+    const k = kindOf(g?.type)
+    if (!k || g.template || !Number.isInteger(Number(g.vmid)) || typeof g.node !== 'string' || !NODE_NAME.test(g.node)) continue
+    out[`${k}/${Number(g.vmid)}`] = g.node
+  }
+  return out
+}
+
+/** The jobs a guest can be added to: enabled, writing to one of these storages, listing guests by number (not "all" or a pool). */
+export function jobsFor(jobs: any[], storages: PveStorage[]): ClusterCoverage['jobs'] {
+  const ids = new Set(storages.map(s => s.storage))
+  return (Array.isArray(jobs) ? jobs : [])
+    .filter(j => j && typeof j.id === 'string' && ids.has(String(j.storage)) && !j.all && !j.pool && !j.exclude && Number(j.enabled ?? 1) !== 0 && String(j.vmid ?? '').trim() !== '')
+    .map(j => ({ id: j.id, storage: String(j.storage), comment: String(j.comment ?? '').slice(0, 80) }))
+}
 
 /** Guests that have no group in the matched datastores and namespaces. */
 export function guestsWithoutGroup(guests: PveGuest[], groups: PbsGroup[], storages: PveStorage[]): ClusterCoverage['noGroup'] {
@@ -70,9 +95,13 @@ export async function coverageFor(url: string, fingerprint: string | null, group
     let storages: PveStorage[]
     try { storages = matchingStorages(await d.pve(c.id, '/storage'), url, fingerprint) } catch { continue }
     if (!storages.length) continue
-    const row: ClusterCoverage = { clusterId: c.id, cluster: c.name, storages: storages.map(s => ({ storage: s.storage, datastore: s.datastore!, ns: s.namespace ?? '' })), noGroup: [], notInJob: null }
-    try { row.noGroup = guestsWithoutGroup(await d.pve(c.id, '/cluster/resources?type=vm'), groups, storages) }
-    catch { row.error = 'Its guest list could not be read.' }
+    const row: ClusterCoverage = { clusterId: c.id, cluster: c.name, storages: storages.map(s => ({ storage: s.storage, datastore: s.datastore!, ns: s.namespace ?? '' })), noGroup: [], notInJob: null, nodes: {}, jobs: [] }
+    try {
+      const guests = await d.pve(c.id, '/cluster/resources?type=vm')
+      row.noGroup = guestsWithoutGroup(guests, groups, storages)
+      row.nodes = guestNodes(guests)
+    } catch { row.error = 'Its guest list could not be read.' }
+    try { row.jobs = jobsFor(await d.pve(c.id, '/cluster/backup'), storages) } catch { row.jobs = [] }
     try {
       const nb = await d.pve(c.id, '/cluster/backup-info/not-backed-up')
       row.notInJob = Array.isArray(nb) ? nb.filter((g: any) => kindOf(g?.type)).map((g: any) => ({ vmid: Number(g.vmid), name: String(g.name ?? '').slice(0, 64), type: kindOf(g.type)! })) : null

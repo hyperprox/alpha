@@ -40,6 +40,8 @@ export interface PbsMeta {
   pin:        PbsPin | null
   /** Backup management (opt-in): the manage token's id and the datastores it has DatastoreAdmin on. Null: off. */
   manage:     { tokenId: string; stores: string[]; at: string } | null
+  /** The datastores the read-only token may start a verify on (set when HyperProx made the token). Null: not known. */
+  verify:     string[] | null
 }
 
 export interface PbsView extends PbsMeta { url: string; tokenId: string; hasSecret: boolean }
@@ -58,6 +60,9 @@ export const providerFor = (id: string) => `${PLUGIN_ID}.${id}`
 export const manageProviderFor = (id: string) => `${PLUGIN_ID}.${id}.manage`
 const STORE_RE = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$/
 
+function cleanVerify(v: any): string[] | null {
+  return Array.isArray(v) ? v.filter((s: unknown): s is string => typeof s === 'string' && STORE_RE.test(s)).slice(0, 50) : null
+}
 function cleanManage(v: any): PbsMeta['manage'] {
   if (!v || typeof v !== 'object' || typeof v.tokenId !== 'string' || !TOKEN_ID_RE.test(v.tokenId) || !Array.isArray(v.stores)) return null
   return { tokenId: v.tokenId, stores: v.stores.filter((s: unknown) => typeof s === 'string' && STORE_RE.test(s)).slice(0, 50), at: typeof v.at === 'string' ? v.at.slice(0, 40) : '' }
@@ -118,6 +123,7 @@ function parseIndex(raw: string | null): PbsMeta[] {
       staleHours: Number.isInteger(x.staleHours) && x.staleHours >= 1 && x.staleHours <= 1440 ? x.staleHours : DEFAULT_STALE_HOURS,
       pin: cleanPin(x.pin),
       manage: cleanManage(x.manage),
+      verify: cleanVerify(x.verify),
     }))
   } catch { return [] }
 }
@@ -173,12 +179,12 @@ export class PbsInstanceStore {
   }
 
   /** Store a server whose address, token and pin the caller has already checked by connecting. */
-  async create(v: { name: string; url: string; tokenId: string; secret: string; staleHours: number; pin: PbsPin }): Promise<PbsMeta> {
+  async create(v: { name: string; url: string; tokenId: string; secret: string; staleHours: number; pin: PbsPin; verify?: string[] | null }): Promise<PbsMeta> {
     return this.serial(async () => {
       const list = await this.list()
       if (list.length >= MAX_INSTANCES) throw new PbsInputError(`HyperProx holds up to ${MAX_INSTANCES} backup servers.`)
       if (list.some(i => i.name.toLowerCase() === v.name.toLowerCase())) throw new PbsInputError('Another backup server already has that name.', 409)
-      const meta: PbsMeta = { id: `p${crypto.randomBytes(4).toString('hex')}`, name: v.name, staleHours: v.staleHours, pin: v.pin, manage: null }
+      const meta: PbsMeta = { id: `p${crypto.randomBytes(4).toString('hex')}`, name: v.name, staleHours: v.staleHours, pin: v.pin, manage: null, verify: v.verify ?? null }
       const p = providerFor(meta.id)
       await this.io.set(CATEGORY, p, 'url', v.url, false)
       await this.io.set(CATEGORY, p, 'token_id', v.tokenId, false)
@@ -209,12 +215,12 @@ export class PbsInstanceStore {
     return { prev, name, url, tokenId, secret, staleHours: cleanStaleHours(input.staleHours, prev.staleHours), moved, credentialChanged: moved || tokenId !== oldToken || !!secret }
   }
 
-  async write(id: string, v: { name: string; url: string; tokenId: string; secret: string | null; staleHours: number; pin: PbsPin | null }): Promise<PbsMeta> {
+  async write(id: string, v: { name: string; url: string; tokenId: string; secret: string | null; staleHours: number; pin: PbsPin | null; verify?: string[] | null }): Promise<PbsMeta> {
     return this.serial(async () => {
       const list = await this.list()
       if (!list.some(i => i.id === id)) throw new PbsInputError('No such backup server.', 404)
       const p = providerFor(id)
-      const next: PbsMeta = { id, name: v.name, staleHours: v.staleHours, pin: v.pin, manage: list.find(i => i.id === id)!.manage }
+      const next: PbsMeta = { id, name: v.name, staleHours: v.staleHours, pin: v.pin, manage: list.find(i => i.id === id)!.manage, verify: v.verify !== undefined ? v.verify : list.find(i => i.id === id)!.verify }
       if ((await this.io.get(CATEGORY, p, 'url')) !== v.url) await this.io.set(CATEGORY, p, 'url', v.url, false)
       if ((await this.io.get(CATEGORY, p, 'token_id')) !== v.tokenId) await this.io.set(CATEGORY, p, 'token_id', v.tokenId, false)
       if (v.secret) await this.io.set(CATEGORY, p, 'token_secret', v.secret, true)

@@ -22,6 +22,8 @@ import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { BusyNote, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
 import { Feed, HudHeader, Icon, Panel, Tiles, styles as vs } from '@/components/visual/kit'
+import { ReadFailed } from '@/components/plugins/visual/keep-last-notice'
+import { keepLast } from '@/components/plugins/visual/keep-last'
 import { DetailsSection, PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import { AutoConnectPanel, AutoConnectedNote } from '@/components/plugins/AutoConnect'
 import k from './k3s.module.css'
@@ -61,7 +63,8 @@ function ClusterView({ c, admin, onRemoved }: { c: Cluster; admin: boolean; onRe
     inFlight.current = true; setLoading(true)
     const r = await apiJson<{ data: Data }>(`${API}/clusters/${c.id}/reading${fresh ? '?fresh=1' : ''}`)
     inFlight.current = false; setLoading(false)
-    setData(r.ok ? r.body!.data : { ok: false, error: r.error ?? 'Could not read the cluster.' })
+    const d: Data = r.ok ? r.body!.data : { ok: false, error: r.error ?? 'Could not read the cluster.' }
+    setData(prev => keepLast(prev, d))
   }, [c.id])
 
   // Pods change by the second: every 30 seconds while the tab is visible.
@@ -106,7 +109,7 @@ function ClusterView({ c, admin, onRemoved }: { c: Cluster; admin: boolean; onRe
   return (
     <div className={vs.page}>
       {!data && <BusyNote>Reading {c.name}…</BusyNote>}
-      {data && !data.ok && <Notice kind="error">{data.error} The page tries again every 30 seconds.</Notice>}
+      {data && !data.ok && <ReadFailed error={data.error} hasReading={!!data.reading} readAt={data.reading?.fetchedAt} every="30 seconds" busy={loading} onRetry={() => void load(true)} />}
       {c.via === 'auto-connect' && <AutoConnectedNote evidence={['found on the network, its K3s login read from inside its guest']} />}
       {r && (
         <>
