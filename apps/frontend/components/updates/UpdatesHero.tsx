@@ -4,7 +4,8 @@
 // when they matter, ONE Update now button (it opens the ordered plan and asks before anything changes), the
 // machines of a run while it goes, and the last run. Everything else sits below it or under Advanced.
 
-import type { UpdatesJob } from '@hyperprox/types'
+import type { UpdatesCheckProgress, UpdatesJob } from '@hyperprox/types'
+import { CheckProgress } from './CheckProgress'
 import { Btn, Notice } from './ui'
 import { finishedLine, progressOf, type ProgressRow, type StatusLine } from '@/lib/updates-simple'
 import type { HeroNumbers } from '@/lib/updates-overview'
@@ -22,6 +23,10 @@ export interface HeroProps {
   nextRun: string
   /** The machines have not been read yet (the numbers show a dash, not zero). */
   reading: boolean
+  /** A check is running: the tiles show what it has found so far, and the live progress sits under them. */
+  partial?: boolean
+  progress?: UpdatesCheckProgress | null
+  onSkip?: (key: string) => void
   heldBanner: string | null
   rebootBanner: string | null
   /** The Update now button: its label while a check or a run is under way, and whether it can be pressed. */
@@ -61,10 +66,12 @@ export function UpdatesHero(p: HeroProps) {
       </div>
 
       <dl className="grid grid-cols-3 gap-2" aria-label="Where this cluster stands">
-        <Stat value={dash ?? n.behind} label="machines behind" sub={!p.reading && n.total ? `of ${n.total}` : undefined} tone={p.reading ? undefined : n.behind ? 'warn' : 'good'} />
-        <Stat value={dash ?? n.securityMachines} label="machines with security fixes" sub={!p.reading && n.securityPackages ? `${n.securityPackages} security packages` : undefined} tone={p.reading ? undefined : n.securityMachines ? 'crit' : 'good'} />
+        <Stat value={dash ?? n.behind} label={p.partial ? 'machines behind so far' : 'machines behind'} sub={!p.reading && n.total ? `of ${n.total}` : undefined} tone={p.reading ? undefined : n.behind ? 'warn' : 'good'} />
+        <Stat value={dash ?? n.securityMachines} label={p.partial ? 'with security fixes so far' : 'machines with security fixes'} sub={!p.reading && n.securityPackages ? `${n.securityPackages} security packages` : undefined} tone={p.reading ? undefined : n.securityMachines ? 'crit' : 'good'} />
         <Stat value={p.nextRun} label={p.nextRun === 'by hand' ? 'installs' : 'next automatic install'} text />
       </dl>
+
+      {p.progress && <CheckProgress progress={p.progress} onSkip={k => p.onSkip?.(k)} />}
 
       {p.heldBanner && (
         <div className="rounded-[10px] border px-3 py-2 text-sm" style={{ background: 'var(--surface-notice)', borderColor: 'var(--warn)', color: 'var(--warn-2)' }}>

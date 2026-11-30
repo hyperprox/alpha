@@ -56,6 +56,10 @@ export interface InventoryOptions {
    * and every one after it are reported "not checked: <reason>" and nothing more is read.
    */
   stopCheck?: () => Promise<string | null>
+  /** Live progress (the daily check): a machine started being read, or finished with what it found. */
+  onItem?: (e: { key: string; state: 'reading' | 'done' | 'failed' | 'skipped'; packages?: number; security?: boolean; reason?: string }) => void
+  /** Resolves when a person chose to finish without this machine (`node:<name>` / `guest:<vmid>`). */
+  skipSignal?: (key: string) => Promise<void>
   /**
    * Compose projects as projects (`docker compose ls`, read-only: name, every config file, images), so each can be
    * chosen on its own. `policy`: only guests whose policy turns docker on. `all`: every guest, because a person asked
@@ -326,13 +330,23 @@ export async function readInventory(exec: UpdatesExecutor, policy: Policy, opts:
   const limit = opts.itemDeadlineMs ?? ITEM_DEADLINE_MS
   const lateNote = `no answer within ${Math.round(limit / 1000)} s`
   const pendingSet = opts.rebootPending ?? new Set<string>()
+  const SKIPPED = 'skipped by you'
+  const tracked = async <R>(key: string, work: () => Promise<R>, skipped: () => R, sum: (r: R) => { packages: number; security: boolean; error?: string }): Promise<R> => {
+    opts.onItem?.({ key, state: 'reading' })
+    const sk = opts.skipSignal?.(key)
+    const r = await (sk ? Promise.race([work(), sk.then(skipped)]) : work())
+    const s = sum(r)
+    opts.onItem?.({ key, state: s.error === SKIPPED ? 'skipped' : s.error ? 'failed' : 'done', packages: s.packages, security: s.security, ...(s.error ? { reason: s.error } : {}) })
+    return r
+  }
   const nodeRows = await inBatches(status.nodes, opts.nodeBatch ?? Math.max(1, status.nodes.length), async n => {
     const why = await stop()
     if (why) return { node: unansweredNode(policy, n, self?.node ?? null, pendingSet, `not checked: ${why}`), facts: null }
-    return withDeadline(
+    return tracked(`node:${n.name}`, () => withDeadline(
       readNode(exec, policy, n, self?.node ?? null, pendingSet, simulate), limit,
       () => ({ node: unansweredNode(policy, n, self?.node ?? null, pendingSet, lateNote), facts: null }),
-    )
+    ), () => ({ node: unansweredNode(policy, n, self?.node ?? null, pendingSet, SKIPPED), facts: null }),
+    r => ({ packages: r.node.pending.length, security: r.node.pending.some(p => p.security), error: r.node.error }))
   }, opts.gap)
   if (status.standalone) for (const r of nodeRows) r.node.standalone = true
   if (opts.gap && guests.length) await opts.gap()
@@ -345,7 +359,9 @@ export async function readInventory(exec: UpdatesExecutor, policy: Policy, opts:
       const row = await readGuest(exec, policy, { ...g, running: false }, haSet, opts.apps, opts.discoverCompose, lookInside)
       return { ...row, error: 'its node is offline' }
     }
-    return withDeadline(readGuest(exec, policy, g, haSet, opts.apps, opts.discoverCompose, lookInside), limit, () => unansweredGuest(policy, g, haSet, lateNote))
+    return tracked(`guest:${g.vmid}`, () => withDeadline(readGuest(exec, policy, g, haSet, opts.apps, opts.discoverCompose, lookInside), limit, () => unansweredGuest(policy, g, haSet, lateNote)),
+      () => unansweredGuest(policy, g, haSet, SKIPPED),
+      r => ({ packages: r.pending.length, security: r.pending.some(p => p.security), error: r.error }))
   }, opts.gap)
 
   if (opts.noSnapshotAck) {

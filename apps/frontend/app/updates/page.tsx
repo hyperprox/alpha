@@ -31,6 +31,7 @@ import { RebootsCard } from '@/components/updates/RebootsCard'
 import { nodeWaitText, rebootLikely } from '@/lib/auto-reboots'
 import { imageNewer } from '@/lib/updates-overview'
 import { heldBanner, heroNumbers, nextRunText, rebootBanner, scheduleLines } from '@/lib/updates-overview'
+import { summarize } from '@/lib/updates-progress'
 import { RECHECK_TEXT, CHECKING_NOW_TEXT, planFacts, EMPTY_SELECTION_TEXT, UP_TO_DATE_TEXT, autoInstallLine, confirmSentence, freshness, olderThanJob, plainRefusal, rowFor, statusLine, updateNow } from '@/lib/updates-simple'
 
 const ACTIVE = ['running', 'paused', 'awaiting-confirm']
@@ -199,7 +200,7 @@ export default function UpdatesPage() {
   // While a check runs, or one is owed because an update just ended, follow it.
   useEffect(() => {
     if (!check?.running && !check?.recheck && !afterJobStale) return
-    const t = setInterval(loadCheck, 5000)
+    const t = setInterval(loadCheck, check?.running ? 2000 : 5000)
     return () => clearInterval(t)
   }, [check?.running, check?.recheck, afterJobStale, loadCheck])
 
@@ -538,7 +539,15 @@ export default function UpdatesPage() {
   const nodesWith = inv ? inv.nodes.filter(n => n.pending.length > 0) : []
   const needsLogin = !!inv && (inv.nodes.some(n => isNoLoginText(n.error)) || inv.guests.some(g => isNoLoginText(g.error)))
 
-  const numbers = heroNumbers(row && !afterJobStale && freshness(row) !== 'none' ? row : null, inv && !invStale ? inv : null)
+  const liveProgress = check?.running && check.progress && check.progress.cluster.id === cluster.id ? check.progress : null
+  const live = liveProgress ? summarize(liveProgress) : null
+  const skipMachine = async (key: string) => {
+    const r = await apiJson<UpdatesCheckStatus>('/api/updates/check/skip', 'POST', { key })
+    if (r.ok && r.body) { latestCheck.current = r.body; setCheck(r.body) } else setNotice({ tone: 'warn', text: plainRefusal(r, 'skip that machine') })
+  }
+  const numbers = live
+    ? { behind: live.soFar.behind, securityMachines: live.soFar.security, securityPackages: null, total: live.total }
+    : heroNumbers(row && !afterJobStale && freshness(row) !== 'none' ? row : null, inv && !invStale ? inv : null)
   const holding = afterJobStale || invStale
   // Waiting on a check that is running or owed: the button waits too. With none coming, pressing it checks first.
   const waiting = holding && (!!check?.running || !!check?.recheck)
@@ -554,7 +563,7 @@ export default function UpdatesPage() {
     <Page remote={remote}>
       <ClusterHeader c={cluster} />
 
-      <UpdatesHero eyebrow="Updates" tag={tag} status={shown} numbers={numbers} reading={!inv || holding}
+      <UpdatesHero eyebrow="Updates" tag={tag} status={shown} numbers={numbers} reading={(!inv || holding) && !live} partial={!!live} progress={liveProgress} onSkip={key => void skipMachine(key)}
         nextRun={nextRunText(policy, remote)}
         heldBanner={inv ? heldBanner(inv.nodes) : null} rebootBanner={inv ? rebootBanner(inv.nodes, reboots, remote) : null}
         buttonLabel={buttonLabel}

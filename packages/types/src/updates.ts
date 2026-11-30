@@ -464,8 +464,36 @@ export type UpdatesCheckCluster = {
   security:  number
 }
 
+/** One machine in a running check. `key` is `node:<name>` or `guest:<vmid>`. */
+export type UpdatesCheckProgressItem = {
+  key:     string
+  kind:    'node' | 'guest'
+  name:    string
+  /** waiting: nothing yet. refreshing: apt update (read-only). reading: working out what is pending. */
+  state:   'waiting' | 'refreshing' | 'reading' | 'done' | 'failed' | 'skipped'
+  /** Whether its package lists were refreshed (na: not applicable, e.g. a guest left alone or stopped). */
+  lists:   'todo' | 'doing' | 'done' | 'na'
+  /** When the current state began, for "taking longer than usual". */
+  since?:  string
+  packages?: number
+  security?: boolean
+  reason?:   string
+}
+
+/** Live progress of the running check, for the cluster it is reading now. */
+export type UpdatesCheckProgress = {
+  cluster:   UpdatesClusterRef
+  startedAt: string
+  /** What it is doing right now, in plain words. */
+  phase:     'listing' | 'refreshing' | 'reading'
+  note:      string
+  items:     UpdatesCheckProgressItem[]
+}
+
 export type UpdatesCheckStatus = {
   running:   boolean
+  /** Present only while a check runs. */
+  progress?: UpdatesCheckProgress | null
   lastRun:   string | null
   nextRun:   string | null
   clusters:  UpdatesCheckCluster[]
