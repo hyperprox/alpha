@@ -81,7 +81,7 @@ export function ServerPod({ s, max, onOpen }: { s: ServerView; max: { sessions: 
       <span className={h.check} data-ok={s.check.enabled ? String(s.state !== 'down') : undefined}>
         {s.check.enabled ? `Check: ${s.check.words}` : s.check.configured ? 'Check off' : 'No health check'}{s.lastChangeS !== null ? ` · changed ${since(s.lastChangeS)} ago` : ''}
       </span>
-      {s.dynamic && <span className={h.tag}>runtime only · not in the configuration</span>}
+      {s.dynamic && <span className={h.tag}>lost on restart · not saved in the configuration</span>}
     </button>
   )
 }
@@ -221,9 +221,17 @@ function LoadBalancer({ inst, algorithms, onRemoved }: { inst: Instance; algorit
                 <small>live · every 10 s{readAt ? ` · read ${readAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}</small>
               </div>
             } />
-          {!inst.saves && <Notice kind="info">This HAProxy has no Data Plane API connected, so changes made here are lost when it restarts. A HAProxy installed from the Catalogue can save changes too.</Notice>}
+          {!inst.saves && (
+            <Notice kind="info">
+              <span>
+                Changes made here are lost when this HAProxy restarts, because it has no saving connection (its Data Plane API) yet.
+                {' '}<Link href="/catalogue?recipe=haproxy" className={vs.btn} style={{ display: 'inline-flex', marginLeft: 4 }}>Turn on saving</Link>
+                <small style={{ display: 'block', marginTop: 4 }}>Opens the Catalogue&apos;s HAProxy install, which sets up saving with its own login kept in the vault. A HAProxy you set up by hand is left as it is: install HAProxy from the Catalogue on a new guest and move its backends there.</small>
+              </span>
+            </Notice>
+          )}
           {note && <p className="text-sm" role="status" style={{ color: note.ok ? 'var(--good)' : 'var(--warn-2)' }}>
-            {note.scope && note.scope !== 'none' && <span className={h.scope} data-scope={note.scope}>{note.scope === 'runtime' ? 'Runtime only · ' : 'Saved · '}</span>}{note.text}</p>}
+            {note.scope && note.scope !== 'none' && <span className={h.scope} data-scope={note.scope}>{note.scope === 'runtime' ? 'Not saved (lost on restart) · ' : 'Saved · '}</span>}{note.text}</p>}
           <Panel title="Problems" sub={r.problems.length ? `${r.problems.length}` : undefined}>
             <ProblemList problems={r.problems} busy={busy} onFix={fix} />
           </Panel>
@@ -240,11 +248,11 @@ function LoadBalancer({ inst, algorithms, onRemoved }: { inst: Instance; algorit
 }
 
 function Persist({ saves, value, onChange, what }: { saves: boolean; value: boolean; onChange: (v: boolean) => void; what: string }) {
-  if (!saves) return <small style={{ color: 'var(--text-dim)' }}>Runtime only: lasts until HAProxy restarts.</small>
+  if (!saves) return <small style={{ color: 'var(--text-dim)' }}>Not saved: this is lost when HAProxy restarts.</small>
   return (
     <label className={h.persist}>
       <input type="checkbox" checked={value} onChange={e => onChange(e.target.checked)} />
-      <span>Save {what} to the configuration (checked with haproxy -c, then HAProxy reloads). Unticked: runtime only, until HAProxy restarts.</span>
+      <span>Save {what} to the configuration (checked with haproxy -c, then HAProxy reloads). Unticked: lost when HAProxy restarts.</span>
     </label>
   )
 }
@@ -276,7 +284,7 @@ function ServerSheet({ b, s, saves, busy, onClose, act }: { b: BackendView; s: S
               onClick={() => void run('state', { state: a.id }, a.destructive ? a.id : undefined)}>{a.label}</button>
           ))}
         </div>
-        {persist && <small style={{ color: 'var(--text-dim)' }}>Drain is runtime only: HAProxy has no saved drain state.</small>}
+        {persist && <small style={{ color: 'var(--text-dim)' }}>Drain is not saved: HAProxy has no saved drain state, so it is lost when HAProxy restarts.</small>}
       </div>
       <div className={h.group}><span>Weight (0–256: its share of new visitors)</span>
         <div className={h.row}>

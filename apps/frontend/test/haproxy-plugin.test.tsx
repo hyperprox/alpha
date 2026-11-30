@@ -54,7 +54,7 @@ test('a server pod says its state, sessions and weight as bars, rate, response t
   assert.match(html, /Check: the connection was refused or could not be made/)
   assert.match(html, /data-ok="false"/)
   assert.match(html, /2\/s · 12 ms · 0 err/)
-  assert.match(renderToStaticMarkup(<ServerPod s={srv({ dynamic: true })} max={{ sessions: 1, weight: 1 }} />), /runtime only · not in the configuration/)
+  assert.match(renderToStaticMarkup(<ServerPod s={srv({ dynamic: true })} max={{ sessions: 1, weight: 1 }} />), /lost on restart · not saved in the configuration/)
 })
 
 test('problems: an outage is an alert first, each problem with its own fix buttons; none says so plainly', () => {
