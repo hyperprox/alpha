@@ -147,6 +147,35 @@ export const secretsRoutes: FastifyPluginAsync = async (fastify) => {
     return { ok: true, data: { id: item.id, name, trashed: true } }
   })
 
+  // POST /api/secrets/add { name, purpose, value } - owner/admin (the whole /api/secrets prefix; never an API token).
+  // Stores a value the person typed, for something HyperProx does not make itself. Audited by name and length
+  // before it is written (no audit row, no secret), and the value is never returned or logged.
+  fastify.post<{ Body: { name?: string; purpose?: string; value?: string } }>('/add', async (req, reply) => {
+    const b = req.body ?? {}
+    const name = typeof b.name === 'string' ? b.name.trim() : ''
+    const purpose = typeof b.purpose === 'string' ? b.purpose.trim() : ''
+    const value = typeof b.value === 'string' ? b.value : ''
+    if (!name || !purpose || !value) return reply.status(400).send({ ok: false, error: 'name, purpose and value are required' })
+    if (name.length > 100 || purpose.length > 300 || value.length > 8192) return reply.status(400).send({ ok: false, error: 'That is too long: a name up to 100 characters, a purpose up to 300, a value up to 8,192.' })
+    if (name.startsWith(ITEM_PREFIX)) {
+      return reply.status(400).send({ ok: false, error: `Names starting with "${ITEM_PREFIX}" are reserved for HyperProx settings` })
+    }
+    if (await find(req.session!.sid, name)) return reply.status(409).send({ ok: false, error: 'A secret with that name already exists' })
+    try {
+      await auditOrThrow('secret.add', `vault:${name}`, { ...auditBy(actorOf(req)), name, valueLength: value.length })
+    } catch {
+      return reply.status(503).send({ ok: false, error: 'The audit log could not be written, so nothing was saved. Try again.' })
+    }
+    const notes = `${purpose}\nAdded in HyperProx ${new Date().toISOString()} by ${req.session!.email}`
+    try {
+      const saved = await getBroker().upsertSecret(req.session!.sid, name, { password: value }, notes)
+      putCachedSecret(saved)
+      return { ok: true, data: { name: saved.name, fields: Object.keys(saved.fields) } }
+    } catch (e: any) {
+      return sendFailure(reply.request, reply, e, 'Could not save to the vault.', { status: 502 })
+    }
+  })
+
   // POST /api/secrets/generate { name, purpose, length? } — owner/admin. The value is never returned.
   fastify.post<{ Body: { name?: string; purpose?: string; length?: number } }>('/generate', async (req, reply) => {
     const b = req.body ?? {}

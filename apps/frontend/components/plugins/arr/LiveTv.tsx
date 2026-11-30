@@ -14,6 +14,7 @@
 //  tab is visible. No address of Tunarr or of its media sources is ever on this page.
 // =============================================================================
 
+import { PluginSettingsLink } from '@/components/plugins/PluginSettingsLink'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiJson, atLeast } from '@/lib/api'
 import { IN_PAGE } from '@/lib/confirm-bus'
@@ -39,7 +40,7 @@ export function ConfirmBox({ text, yes, busy, onYes, onNo }: { text: string; yes
 }
 
 /** One channel as a guide row: number and icon, what is on now with its progress, and what is next. */
-export function ChannelRow({ ch, canAct, onAct, nowMs, typical }: { ch: TvChannel; canAct: boolean; onAct: (a: Act, name: string) => void; nowMs: number; typical: number | null }) {
+export function ChannelRow({ ch, canAct, onAct, nowMs, typical, canRefresh = false }: { ch: TvChannel; canAct: boolean; onAct: (a: Act, name: string) => void; nowMs: number; typical: number | null; canRefresh?: boolean }) {
   const icon = iconPath(ch)
   const [broken, setBroken] = useState(false)
   const failed = ch.sessions.some(x => x.state === 'error')
@@ -81,8 +82,14 @@ export function ChannelRow({ ch, canAct, onAct, nowMs, typical }: { ch: TvChanne
           </ul>
         )}
         {ch.problems.map(p => <p key={p} className={c.bad}>{p}</p>)}
-        {canAct && failed && (
-          <div className={c.chips}><button type="button" className={c.primary} onClick={() => onAct({ action: 'stop-session', channelId: ch.id }, `${ch.number} ${ch.name}`)}>{ACT_LABEL['stop-session']}</button></div>
+        {!ch.canStream && ch.problems.length === 0 && (
+          <p className={c.bad}>Tunarr says this channel cannot stream right now. A guide that is out of date is the usual cause; if refreshing does not clear it, check that its media source is connected in Tunarr.</p>
+        )}
+        {(canAct && failed || canAct && canRefresh && (ch.guideShort || !ch.now || !ch.canStream)) && (
+          <div className={c.chips}>
+            {failed && <button type="button" className={c.primary} onClick={() => onAct({ action: 'stop-session', channelId: ch.id }, `${ch.number} ${ch.name}`)}>{ACT_LABEL['stop-session']}</button>}
+            {canRefresh && (ch.guideShort || !ch.now || !ch.canStream) && <button type="button" className={failed ? c.ghost : c.primary} onClick={() => onAct({ action: 'refresh-guide' }, `${ch.number} ${ch.name}`)}>{ACT_LABEL['refresh-guide']}</button>}
+          </div>
         )}
       </div>
     </li>
@@ -159,7 +166,7 @@ export function LiveTvView({ tv, canAct, onAct, nowMs = Date.now() }: { tv: Live
                         <span>{g.label}</span>
                         <small>{g.channels.length} {g.channels.length === 1 ? 'channel' : 'channels'}{g.channels.some(needsAttention) ? ` · ${g.channels.filter(needsAttention).length} to check` : ''}</small>
                       </summary>
-                      <ul className={c.list}>{g.channels.map(ch => <ChannelRow key={ch.id} ch={ch} canAct={canAct} onAct={onAct} nowMs={nowMs} typical={typical} />)}</ul>
+                      <ul className={c.list}>{g.channels.map(ch => <ChannelRow key={ch.id} ch={ch} canAct={canAct} onAct={onAct} nowMs={nowMs} typical={typical} canRefresh={!!tv.actions.refreshGuide} />)}</ul>
                     </details>
                   ))}
                 </div>
@@ -217,7 +224,7 @@ export function ArrLiveTv() {
         </div>
       )}
       {ask && <ConfirmBox text={confirmText(ask.act, ask.name)} yes={ACT_LABEL[ask.act.action]} busy={busy} onYes={() => void run()} onNo={() => setAsk(null)} />}
-      {tv && !tv.configured && <p className={c.note} role="status">Tunarr is not set up here. Add its address in the Arr Stack settings (Tunarr address) to see your channels, the guide and who is streaming.</p>}
+      {tv && !tv.configured && <p className={c.note} role="status">Tunarr is not set up here. Add its address in <PluginSettingsLink id="arrstack">the Arr Stack settings</PluginSettingsLink> (Tunarr address) to see your channels, the guide and who is streaming.</p>}
       {tv?.configured && <LiveTvView tv={tv} canAct={canAct && !ask} onAct={(act, name) => setAsk({ act, name })} />}
     </Panel>
     </div>

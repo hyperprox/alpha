@@ -42,9 +42,25 @@ export function vaultPublicUrl(): string | undefined {
   return v ? v.replace(/\/+$/, '') : undefined
 }
 
-export function idleLockMs(): number {
+/** The idle-lock length saved in Settings (minutes), read at start-up and on every save; the environment is the fallback. */
+let savedIdleMinutes: number | undefined
+
+/** The shortest and longest idle-lock a person may save, in minutes. */
+export const IDLE_LOCK_MIN = 5
+export const IDLE_LOCK_MAX = 240
+
+export function setSavedIdleLockMinutes(n: number | undefined): void { savedIdleMinutes = n }
+
+/** Minutes, and where the number came from: what was saved in Settings, the environment variable, or the default. */
+export function idleLockMinutes(): { minutes: number; source: 'saved' | 'env' | 'default' } {
+  if (savedIdleMinutes !== undefined) return { minutes: savedIdleMinutes, source: 'saved' }
   const n = Number(process.env.VAULT_IDLE_LOCK_MINUTES ?? '30')
-  return (Number.isFinite(n) && n > 0 ? n : 30) * 60_000
+  if (process.env.VAULT_IDLE_LOCK_MINUTES !== undefined && Number.isFinite(n) && n > 0) return { minutes: n, source: 'env' }
+  return { minutes: 30, source: 'default' }
+}
+
+export function idleLockMs(): number {
+  return idleLockMinutes().minutes * 60_000
 }
 
 /**
