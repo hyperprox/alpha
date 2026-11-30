@@ -73,6 +73,32 @@ guest and its public name (with the version when the app shows one) and offers *
 then asks before it starts the wizard. The answer is kept five minutes (**Look again** asks now). A recipe whose
 integration already has an address (Settings) still counts as **configured**, as before.
 
+
+## LLDAP, Authelia and Authentik
+
+Three sign-in providers, in the **Sign-in** group. Each installs like every other recipe: the same wizard, node placement and naming, a
+generated administrator password and secrets that go into the vault before anything runs and are never shown in the notes, the preview
+or the log, and a pinned release in Docker in an unprivileged container. When the install answers, HyperProx checks that the generated
+sign-in works and connects the app's plug-in for you (one that already follows another install is left alone).
+
+| App | Needs | What it is |
+| --- | --- | --- |
+| **LLDAP** | 1 core, 256 MB RAM, 2 GB disk | A small LDAP directory (SQLite) with a web page for users and groups. LDAP on port 3890, the page on 17170. |
+| **Authelia** | 1 core, 256 MB RAM, 2 GB disk | A sign-in portal with two-factor, plus an OpenID Connect provider. File users, SQLite, mail written to a file. Configuration is in `/opt/authelia/config`. |
+| **Authentik** | 2 cores, 2 GB RAM (4 GB recommended), 10 GB disk | A full identity provider (server, worker, PostgreSQL, Redis). The first start takes a few minutes. |
+
+The wizard shows the requirements before you pick a node, warns when a size is below the minimum, and refuses a node that does not have
+the free RAM you asked for, as it does for every recipe. Authelia **needs a domain and HTTPS in front of it**: the wizard asks for the
+portal address (`https://auth.example.com`) and the cookie domain it sits under, and the "public name" option makes the DNS record, the
+proxy host and the certificate. Authelia starts with access control at `deny` (only the portal itself is reachable) and OpenID Connect on,
+with one unusable placeholder client the Authelia plug-in replaces later. Authentik is given a bootstrap API token, which stays in the
+vault and in the install's private `.env`; the Authentik plug-in is connected with it.
+
+The finished install offers **Use as HyperProx's sign-in**. It is only a link to the app's plug-in page, where the real button lives:
+the owner turns it on there with the master password. Turning this on never unlocks the vault: the owner account still works as the
+break-glass sign-in. Existing installs are recognised the way other apps are: LLDAP by its page title, Authelia by `/api/state` and
+Authentik by `/api/v3/root/config/`.
+
 ## K3s (Kubernetes)
 
 [K3s](https://k3s.io) is a small, complete Kubernetes. The **K3s** entry installs a K3s server; **K3s agent** adds a

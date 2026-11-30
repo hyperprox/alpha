@@ -54,7 +54,7 @@ interface Job {
 
 /** Category names, matching the API's labels; the API's own label wins when it sends one. */
 const CATEGORY_LABEL: Record<string, string> = {
-  proxy: 'Reverse proxy', 'forward-proxy': 'Forward proxy', ai: 'AI', media: 'Media', monitoring: 'Monitoring', apps: 'Apps', web: 'Web hosting',
+  proxy: 'Reverse proxy', 'forward-proxy': 'Forward proxy', ai: 'AI', media: 'Media', monitoring: 'Monitoring', apps: 'Apps', web: 'Web hosting', identity: 'Sign-in',
 }
 const categoryLabel = (r: { category: string; categoryLabel?: string }) => r.categoryLabel ?? CATEGORY_LABEL[r.category] ?? r.category
 
@@ -319,6 +319,19 @@ export default function CataloguePage() {
                   {pointNetworkSteps(job.ip.replace(/\/\d+$/, ''), r.name).map((s, i) => <li key={i}>{s}</li>)}
                 </ol>
                 <small style={{ display: 'block', marginTop: 8, color: 'var(--text-dim)' }}>HyperProx connects the {r.name} plug-in by itself, with the password from the vault: <a href={`/plugins/${plugin}`}>open it</a>.</small>
+              </div>
+            )
+          })()}
+          {job.status === 'completed' && recipes.find(r => r.id === job.recipeId)?.ssoApp && (() => {
+            const r = recipes.find(x => x.id === job.recipeId)!
+            return (
+              <div className={styles.callout} style={{ marginBottom: 12 }}>
+                <a href={`/plugins/${r.ssoApp}`} className={`${styles.btn} ${styles.btnGhost}`} style={{ display: 'inline-flex', textDecoration: 'none' }}>
+                  Use as HyperProx&apos;s sign-in →
+                </a>
+                <small style={{ display: 'block', marginTop: 8, color: 'var(--text-dim)' }}>
+                  This opens the {r.name} plug-in, where the owner turns it on with the master password. Turning this on never unlocks the vault: the owner account still works as the break-glass sign-in.
+                </small>
               </div>
             )
           })()}
