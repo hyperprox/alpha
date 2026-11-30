@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
 import { atLeast, failureText } from '@/lib/api'
 import { useSession } from '@/lib/session'
+import { ErrorNotice } from '@/components/layout/ErrorNotice'
 import { HudHeader, Icon, Page, Panel, Pill, styles as ks, type StatChip } from '@/components/visual/kit'
 import ss from './settings.module.css'
 import { APP_VERSION, GIT_SHA, GIT_DESCRIBE, versionLabel } from '@/components/layout/version'
@@ -37,10 +38,23 @@ const CATEGORY_META: Record<string, { label: string; accent: string; providers: 
   proxmox: { label: 'Proxmox',        accent: 'var(--warn)', providers: { proxmox: 'Proxmox VE' } },
   // One NPM login lives here (it is the Proxy page's first instance). Further proxies, of any kind, are added on the Proxy page.
   proxy:   { label: 'Proxy',          accent: 'var(--accent)', providers: { npm: 'Nginx Proxy Manager' } },
-  dns:     { label: 'DNS',            accent: 'var(--accent-2)', providers: { godaddy: 'GoDaddy', cloudflare: 'Cloudflare', namecheap: 'Namecheap' } },
+  dns:     { label: 'DNS',            accent: 'var(--accent-2)', providers: { godaddy: 'GoDaddy', cloudflare: 'Cloudflare' } },
   remote:  { label: 'Remote access',  accent: 'var(--good)', providers: { tailscale: 'Tailscale', netbird: 'NetBird', 'routeros-write': 'MikroTik WireGuard (write, limited group)' } },
   system:  { label: 'System',         accent: 'var(--text-muted)', providers: { hyperprox: 'HyperProx' } },
 }
+
+// A connection counts as set up by one rule everywhere on this page (badge, tab dot, headline).
+// Remote access providers have optional fields (OAuth instead of a token, defaults): one secret is enough.
+function isConfigured(category: string, fields: CredentialField[]): boolean {
+  if (fields.length === 0) return false
+  return category === 'remote' ? fields.some(f => f.masked && f.isSet) : fields.every(f => f.isSet)
+}
+
+// Only Proxmox and the proxy manager are needed for HyperProx to work; the rest are optional extras.
+const REQUIRED = new Set(['proxmox', 'npm'])
+
+// The HyperProx app URL has nothing to test, so it gets no Test button.
+const UNTESTABLE = new Set(['system'])
 
 // The other settings pages, as tiles on this one.
 const AREAS: Array<{ href: string; label: string; icon: string; sub: string }> = [
@@ -81,7 +95,10 @@ function ProviderSection({
 
   const providerFields = fields.filter(f => f.provider === provider)
 
+  const typed = Object.values(values).some(v => v.trim() !== '')
+
   const handleSave = async () => {
+    if (!typed) return
     setSaving(true)
     setSaved(false)
     const payload = Object.fromEntries(
@@ -91,6 +108,7 @@ function ProviderSection({
     setSaving(false)
     if (!r.success) { setResult(r); return }
     setResult(null)
+    setValues(Object.fromEntries(fields.map(f => [f.key, ''])))
     setSaved(true)
     setTimeout(() => setSaved(false), 2000)
   }
@@ -103,8 +121,7 @@ function ProviderSection({
     setTesting(false)
   }
 
-  // Remote access providers have optional fields (OAuth instead of a token, defaults): one secret is enough.
-  const allSet = category === 'remote' ? providerFields.some(f => f.masked && f.isSet) : providerFields.every(f => f.isSet)
+  const allSet = isConfigured(category, providerFields)
 
   return (
     <section className={ss.item} aria-label={providerLabel}>
@@ -117,10 +134,13 @@ function ProviderSection({
         </h3>
         {allSet ? <Pill tone="good">Configured</Pill> : <span className={ks.srOnly}>not configured</span>}
         <div className={ss.acts} style={{ marginLeft: 'auto', marginTop: 0, paddingTop: 0 }}>
-          <button type="button" onClick={handleTest} disabled={testing} className={`${ks.btn} ${ks.btnGhost}`}>
-            {testing ? 'Testing...' : 'Test'}
-          </button>
-          <button type="button" onClick={handleSave} disabled={saving} className={`${ks.btn} ${ks.btnPri}`}>
+          {!UNTESTABLE.has(category) && (
+            <button type="button" onClick={handleTest} disabled={testing} className={`${ks.btn} ${ks.btnGhost}`}>
+              {testing ? 'Testing...' : 'Test'}
+            </button>
+          )}
+          <button type="button" onClick={handleSave} disabled={saving || !typed}
+            title={typed ? undefined : 'Type a new value first'} className={`${ks.btn} ${ks.btnPri}`}>
             {saved ? '✓ Saved' : saving ? 'Saving...' : 'Save'}
           </button>
         </div>
@@ -188,21 +208,39 @@ export default function SettingsPage() {
   const [tab,    setTab]    = useState<'proxmox' | 'proxy' | 'dns' | 'remote' | 'system'>('proxmox')
   const [fields, setFields] = useState<Record<string, CredentialField[]>>({})
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const { role, status } = useSession()
 
   const fetchCategory = useCallback(async (category: string) => {
     const res  = await fetch(`/api/settings/${category}`)
     const json = await res.json()
-    if (json.success) setFields(f => ({ ...f, [category]: json.data }))
+    if (!json.success) throw new Error(json.error ?? `Could not read the ${category} settings`)
+    setFields(f => ({ ...f, [category]: json.data }))
   }, [])
 
-  useEffect(() => {
+  const loadAll = useCallback(() => {
+    setLoading(true)
+    setLoadError(null)
     Promise.all(['proxmox', 'proxy', 'dns', 'remote', 'system'].map(fetchCategory))
+      .catch(e => setLoadError(failureText(e)))
       .finally(() => setLoading(false))
+  }, [fetchCategory])
+
+  const chooseTab = (cat: string) => {
+    setTab(cat as any)
+    try {
+      const url = new URL(window.location.href)
+      url.searchParams.set('tab', cat)
+      window.history.replaceState(window.history.state, '', url.toString())
+    } catch { /* the tab still switches without the link */ }
+  }
+
+  useEffect(() => {
+    loadAll()
     // Other pages link straight to a tab (?tab=remote).
     const want = new URLSearchParams(window.location.search).get('tab')
     if (want && want in CATEGORY_META) setTab(want as any)
-  }, [fetchCategory])
+  }, [loadAll])
 
   // Saving or testing a connection sends a stored secret somewhere, so the API asks for a confirmation first; the
   // shared dialog shows it and sends the request again (lib/confirm-bus.ts).
@@ -250,60 +288,41 @@ export default function SettingsPage() {
     )
   }
 
-  // The HUD's reading, from the credentials already loaded: how many providers have their logins saved.
-  // "Set" uses the same rule as each provider's own "Configured" badge.
+  // The HUD's reading, from the credentials already loaded. Only Proxmox and the proxy manager are needed;
+  // the other connections are optional, so they are counted separately and never make setup look unfinished.
   const providers = (Object.keys(CATEGORY_META) as Array<keyof typeof CATEGORY_META>).flatMap(cat =>
     Object.keys(CATEGORY_META[cat].providers).map(provider => {
       const pf = (fields[cat] ?? []).filter(f => f.provider === provider)
-      const set = pf.length > 0 && (cat === 'remote' ? pf.some(f => f.masked && f.isSet) : pf.every(f => f.isSet))
-      return { cat, provider, shown: pf.length > 0, set }
+      return { cat, provider, shown: pf.length > 0, set: isConfigured(cat, pf), required: REQUIRED.has(provider) }
     })).filter(p => p.shown)
-  const setCount = providers.filter(p => p.set).length
-  const catsDone = (Object.keys(CATEGORY_META)).filter(cat => {
-    const cf = fields[cat] ?? []
-    return cf.length > 0 && cf.every(f => f.isSet)
-  }).length
+  const required = providers.filter(p => p.required)
+  const requiredSet = required.filter(p => p.set).length
+  const optionalSet = providers.filter(p => !p.required && p.set).length
   const vaultWord = status ? (status.locked ? 'Vault locked' : 'Vault unlocked') : 'Vault'
   const chips: StatChip[] = [
-    { label: 'logins set', value: loading ? '…' : `${setCount}/${providers.length}`, tone: !loading && providers.length > 0 && setCount === providers.length ? 'good' : 'accent' },
-    { label: 'areas complete', value: loading ? '…' : `${catsDone}/${Object.keys(CATEGORY_META).length}` },
+    { label: 'required set', value: loading ? '…' : `${requiredSet}/${required.length}`, tone: !loading && required.length > 0 && requiredSet === required.length ? 'good' : 'accent' },
+    { label: 'optional set up', value: loading ? '…' : String(optionalSet) },
     { label: 'your role', value: role ?? '…', tone: 'violet' },
   ]
+  const headline = loading ? 'Reading your settings…'
+    : loadError ? 'Settings'
+    : requiredSet === required.length
+      ? `Required connections saved, ${optionalSet} optional connection${optionalSet === 1 ? '' : 's'} set up`
+      : `${requiredSet} of ${required.length} required connections saved`
 
   return (
     <Page>
       <HudHeader level={2} label="Settings overview" icon="lock"
         eyebrow={[vaultWord, 'Credentials'].join(' · ')}
-        title={loading ? 'Reading your settings…' : `${setCount} of ${providers.length} connections have their logins saved`}
+        title={headline}
         chips={chips}
-        actions={
-          <Link href="/settings/setup-checklist" className={`${ks.btn} ${ks.btnPri}`} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
-            Setup checklist &rarr;
-          </Link>
-        }
       />
 
-      {/* Section tiles: every other settings page, one tap away */}
-      <Panel title="Settings areas" sub="everything else lives here">
-        <ul className={ss.areas}>
-          {AREAS.map(a => (
-            <li key={a.href}>
-              <Link href={a.href} className={ss.area}>
-                <span><Icon name={a.icon} />{a.label}<i aria-hidden>&rarr;</i></span>
-                <small>{a.sub}</small>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </Panel>
-
-      <Panel title="About" sub="the HyperProx you are running" href="/updates#hyperprox" linkLabel="Updates">
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt style={{ color: 'var(--text-muted)' }}>Version</dt><dd className="font-mono">{APP_VERSION === 'unknown' ? 'dev' : `v${APP_VERSION}`}</dd>
-          <dt style={{ color: 'var(--text-muted)' }}>Commit</dt><dd className="font-mono">{GIT_SHA || 'unknown'}</dd>
-          <dt style={{ color: 'var(--text-muted)' }}>Build</dt><dd className="font-mono" title={GIT_DESCRIBE ? `git describe: ${GIT_DESCRIBE}` : undefined}>{versionLabel()}</dd>
-        </dl>
-      </Panel>
+      {loadError && (
+        <ErrorNotice message={loadError}>
+          <button type="button" className={`${ks.btn} ${ks.btnGhost}`} onClick={loadAll}>Try again</button>
+        </ErrorNotice>
+      )}
 
       <Panel title="Connections" sub="the logins HyperProx uses">
         {/* Category tabs */}
@@ -311,9 +330,9 @@ export default function SettingsPage() {
           {(Object.keys(CATEGORY_META) as Array<keyof typeof CATEGORY_META>).map(cat => {
             const m = CATEGORY_META[cat]
             const catFields = fields[cat] ?? []
-            const allSet = catFields.length > 0 && catFields.every(f => f.isSet)
+            const allSet = catFields.length > 0 && Object.keys(m.providers).some(p => isConfigured(cat, catFields.filter(f => f.provider === p)))
             return (
-              <button key={cat} type="button" onClick={() => setTab(cat as any)} aria-pressed={tab === cat} className={ss.tab}
+              <button key={cat} type="button" onClick={() => chooseTab(cat)} aria-pressed={tab === cat} className={ss.tab}
                 style={tab === cat ? { color: m.accent, borderColor: `color-mix(in srgb, ${m.accent} 45%, transparent)` } : undefined}>
                 {m.label}
                 {allSet && <><i className={ks.hdot} aria-hidden style={{ background: m.accent, boxShadow: 'none' }} /><span className={ks.srOnly}>, all set</span></>}
@@ -350,6 +369,28 @@ export default function SettingsPage() {
           </div>
         )}
       </Panel>
+      {/* Section tiles: every other settings page, one tap away */}
+      <Panel title="Settings areas" sub="everything else lives here">
+        <ul className={ss.areas}>
+          {AREAS.map(a => (
+            <li key={a.href}>
+              <Link href={a.href} className={ss.area}>
+                <span><Icon name={a.icon} />{a.label}<i aria-hidden>&rarr;</i></span>
+                <small>{a.sub}</small>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+
+      <Panel title="About" sub="the HyperProx you are running" href="/updates#hyperprox" linkLabel="Updates">
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt style={{ color: 'var(--text-muted)' }}>Version</dt><dd className="font-mono">{APP_VERSION === 'unknown' ? 'dev' : `v${APP_VERSION}`}</dd>
+          <dt style={{ color: 'var(--text-muted)' }}>Commit</dt><dd className="font-mono">{GIT_SHA || 'unknown'}</dd>
+          <dt style={{ color: 'var(--text-muted)' }}>Build</dt><dd className="font-mono" title={GIT_DESCRIBE ? `git describe: ${GIT_DESCRIBE}` : undefined}>{versionLabel()}</dd>
+        </dl>
+      </Panel>
+
     </Page>
   )
 }
