@@ -25,6 +25,13 @@ const LOCAL_NAMES: Record<string, string> = Object.fromEntries(LOCAL_PLUGINS.map
 function useLive(): 'live' | 'offline' | 'connecting' {
   const { status } = useSession()
   const [online, setOnline] = useState(true)
+  // Ten seconds with no answer from HyperProx: show "Offline" instead of "Connecting" for ever.
+  const [stalled, setStalled] = useState(false)
+  useEffect(() => {
+    if (status) { setStalled(false); return }
+    const t = setTimeout(() => setStalled(true), 10_000)
+    return () => clearTimeout(t)
+  }, [status])
   useEffect(() => {
     const on = () => setOnline(navigator.onLine)
     on()
@@ -33,7 +40,7 @@ function useLive(): 'live' | 'offline' | 'connecting' {
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', on) }
   }, [])
   if (!online) return 'offline'
-  return status ? 'live' : 'connecting'
+  return status ? 'live' : stalled ? 'offline' : 'connecting'
 }
 
 /** Shown on every page while the demo API answers: the data is invented and nothing can be changed. */

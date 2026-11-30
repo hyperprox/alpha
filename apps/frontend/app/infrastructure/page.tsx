@@ -77,12 +77,15 @@ export default function InfrastructurePage() {
       .then(r => { if (r.ok) setNodePower(Object.fromEntries(r.body!.data.nodes.map(x => [x.node, x.total]))) })
   }, [lastSync?.getMinutes()])   // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A status line clears itself; the table below (refreshed every few seconds) shows what actually happened.
+  useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 15_000); return () => clearTimeout(t) }, [msg])
+
   /** Power from the list. HA guests go through HA state; the rest use the power routes as before. */
   const power = async (g: GuestRow, action: string) => {
     const ha = action.startsWith('ha:')
     const path = ha ? `/api/infra/ha/${encodeURIComponent(`${g.type === 'qemu' ? 'vm' : 'ct'}:${g.vmid}`)}` : `/api/infra/vms/${g.node}/${g.vmid}/${g.type}/${action}`
     const r = await apiJson(path, ha ? 'PUT' : 'POST', ha ? { state: action.slice(3) } : undefined)
-    setMsg(r.ok ? `${g.name}: ${ha ? `HA ${action.slice(3)}` : action} requested` : `${g.name}: ${r.error ?? 'failed'}`)
+    setMsg(r.ok ? `${g.name}: ${ha ? `HA ${action.slice(3)}` : action} asked for; the list shows when it has happened` : `${g.name}: ${r.error ?? 'failed'}`)
     setTimeout(fetchData, 1200)
   }
 

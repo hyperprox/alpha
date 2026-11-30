@@ -114,8 +114,10 @@ export function GpuPanel({ view, nodes, canEdit, onSaved }: { view: GuestView; n
             {picking === 'gpu' && (
               <div className="rounded-md border p-3 space-y-2" style={{ borderColor: 'var(--border-soft)' }}>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div><label className="block text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Container render group id {d?.groups?.render !== undefined ? '(read from the container)' : '(start it to read, or enter)'}</label>
-                    <input style={INPUT} value={gid} onChange={e => setGid(e.target.value)} inputMode="numeric" /></div>
+                  {d?.groups?.render !== undefined
+                    ? <p className="text-xs self-end" style={{ color: 'var(--text-muted)' }}>HyperProx read the container&apos;s graphics group by itself.</p>
+                    : <details className="text-xs"><summary className="cursor-pointer" style={{ color: 'var(--text-muted)' }}>Advanced: graphics group id (leave empty unless HyperProx cannot read it; start the container to read it)</summary>
+                        <input style={INPUT} value={gid} onChange={e => setGid(e.target.value)} inputMode="numeric" aria-label="Container graphics group id" /></details>}
                   <label className="flex items-center gap-2 text-sm self-end" style={{ color: 'var(--text)' }}><input type="checkbox" checked={card} onChange={e => setCard(e.target.checked)} /> Also pass the display node (cardN)</label>
                 </div>
                 <DevicePicker guestNode={view.guest.node} otherNodes={others} filter={x => x.kind === 'gpu'}
