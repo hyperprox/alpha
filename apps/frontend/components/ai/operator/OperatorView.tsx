@@ -69,6 +69,8 @@ export function SpendMeter({ spend }: { spend: Spend }) {
  * One answer. `onRetry` is for a tier that failed: the button only sends when it is clicked, never by itself.
  * `extra` is drawn under an answer (the panel's fix cards).
  */
+const DEMO = process.env.NEXT_PUBLIC_HYPERPROX_DEMO === '1'
+
 export function AnswerCard({ result, onApprove, onRetry, busy, extra }: { result: OperatorResult; onApprove?: () => void; onRetry?: (t: Tier) => void; busy?: boolean; extra?: ReactNode }) {
   if (result.status === 'refused') {
     return (
@@ -95,13 +97,13 @@ export function AnswerCard({ result, onApprove, onRetry, busy, extra }: { result
   return (
     <div className={s.answer}>
       <div className={s.badges}>
-        <span className={s.badge}>{tierWord(result.tier)}</span>
+        {DEMO ? <span className={s.badge}>Demo answer</span> : <><span className={s.badge}>{tierWord(result.tier)}</span>
         <span className={s.badgeDim}>{result.model}</span>
-        <span className={s.badgeDim}>confidence {result.confidence}</span>
+        <span className={s.badgeDim}>confidence {result.confidence}</span></>}
       </div>
       <p className={s.answerText}>{stripPlaybookLabel(result.answer)}</p>
       {result.used && result.used.playbooks.length > 0 && <p className={s.hint}>{`Playbooks used: ${result.used.playbooks.map(p => p.title).join('; ')}.`}</p>}
-      <p className={s.hint}>{`Tried: ${chainText(result.chain)}. ${result.costUsd > 0 ? `Cost about ${usd(result.costUsd)}.` : 'No cost.'}${result.redacted ? ' Addresses and host names were hidden before it was sent.' : ''}`}</p>
+      {!DEMO && <p className={s.hint}>{`Tried: ${chainText(result.chain)}. ${result.costUsd > 0 ? `Cost about ${usd(result.costUsd)}.` : 'No cost.'}${result.redacted ? ' Addresses and host names were hidden before it was sent.' : ''}`}</p>}
       {usedSentence(result.used) && <p className={s.hint}>{usedSentence(result.used)}</p>}
       {result.drafted && <p className={s.hint}>{`A draft playbook, "${result.drafted.title}", was saved in the Handbook. It waits for your approval.`}</p>}
       {result.notes.map(n => <p key={n} className={s.hint}>{n}</p>)}

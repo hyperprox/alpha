@@ -57,7 +57,11 @@ function jobs() {
   const done = (d: number) => ({
     id: `job-${d}`, trigger: d % 2 ? 'schedule' : 'manual', status: 'done', plan: plan(),
     report: { summary: `Updates done: ${12 - d} ok, 1 skipped, 0 failed.`, changed: GUESTS.slice(0, 5).map(x => ({ target: String(x.vmid), packages: 2 + (x.vmid % 4) })), skipped: [{ target: '307', reason: 'not running' }], rebootsPending: [] },
-    startedAt: iso(d * 7 * DAY), finishedAt: iso(d * 7 * DAY - 24 * MIN), steps: [],
+    startedAt: iso(d * 7 * DAY), finishedAt: iso(d * 7 * DAY - 24 * MIN),
+    // The run as the Updates page draws it: one step per stage per machine, all finished, so the matrix has rows to show.
+    steps: plan().steps.map(p => ({ id: `job-${d}-s${p.seq}`, seq: p.seq, target: p.target, action: p.action, status: 'ok', detail: p.detail, reason: null,
+      output: p.action === 'apt' ? 'Reading package lists... Done\nCalculating upgrade... Done\n3 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\nSetting up libssl3 ... Done' : null,
+      startedAt: iso(d * 7 * DAY - p.seq * MIN), endedAt: iso(d * 7 * DAY - p.seq * MIN - 30_000) })),
   })
   return [done(1), done(2), done(3)]
 }

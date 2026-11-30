@@ -18,6 +18,9 @@ import {
   type PanelItem, type PanelPrefs,
 } from '@/lib/ai-panel'
 
+/** The public demo answers from pre-written text (apps/api/src/demo/fixtures/assistant.ts): no model, no key, no outbound call. */
+export const DEMO = process.env.NEXT_PUBLIC_HYPERPROX_DEMO === '1'
+
 export type PanelTab = 'ask' | 'assistant'
 
 export interface Msg {
@@ -139,6 +142,7 @@ export function AiPanelProvider({ children }: { children: ReactNode }) {
   useEffect(() => { setItem(null) }, [pathname])
 
   const loadSpend = useCallback(async () => {
+    if (DEMO) return
     const r = await apiJson<Spend>('/api/ai/operator/spend')
     if (r.ok && r.body) setSpend({ month: r.body.month, monthUsd: r.body.monthUsd, capUsd: r.body.capUsd })
   }, [])
@@ -157,12 +161,14 @@ export function AiPanelProvider({ children }: { children: ReactNode }) {
     setPending({ startedAt: Date.now(), tier: o.force })
     const body = { text: o.full, force: o.force, ...(o.item ? { item: itemForApi(o.item) } : {}), ...(o.approval ? { approval: o.approval } : {}) }
     // The question runs as a background job and the panel polls it, so a slow local model never hits a proxy or browser timeout.
-    const started = await apiJson<{ jobId: string }>(o.approval ? '/api/ai/operator/ask/approve' : '/api/ai/operator/ask', 'POST', { ...body, async: true })
+    // In the demo the question travels in the query (the demo API never reads a body) and only picks a pre-written answer.
+    const askUrl = DEMO ? `/api/ai/operator/ask?q=${encodeURIComponent(o.full.slice(0, 300))}` : '/api/ai/operator/ask'
+    const started = await apiJson<{ jobId: string }>(o.approval ? '/api/ai/operator/ask/approve' : askUrl, 'POST', { ...body, async: true })
     let r: { ok: boolean; body: { result: OperatorResult } | null; error?: string } = { ok: false, body: null, error: started.error }
     if (started.ok && started.body?.jobId) {
       let misses = 0
       for (;;) {
-        await new Promise(res => setTimeout(res, 1500))
+        await new Promise(res => setTimeout(res, DEMO ? 700 : 1500))
         const p = await apiJson<{ state: string; result?: OperatorResult; error?: string }>(`/api/ai/operator/ask/${encodeURIComponent(started.body.jobId)}`)
         if (!p.ok) { if (p.status === 404 || ++misses > 5) { r = { ok: false, body: null, error: p.error }; break }; continue }
         misses = 0
@@ -185,7 +191,7 @@ export function AiPanelProvider({ children }: { children: ReactNode }) {
   const send = useCallback(async (text: string) => {
     const t = text.trim()
     if (!t || pending) return
-    const full = composeQuestion(page, item, t)
+    const full = DEMO ? t : composeQuestion(page, item, t)
     setMessages(m => [...m, { id: newId(), role: 'user', text: t, item, page }])
     await run({ full, item, page, force: force === 'auto' ? null : force })
   }, [page, item, force, pending, run])

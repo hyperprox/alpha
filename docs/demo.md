@@ -10,6 +10,7 @@ same demo, in public mode.
   plans. Then the API refuses the change with "In the demo nothing changes. Install HyperProx to do this
   for real". The refusal happens in the API, not by hiding buttons.
 - Nothing can be revealed, sent or opened: no secrets, no Send files, no terminals, no websockets.
+- The AI side panel is there too, with pre-written answers: five suggested questions about the invented cluster and a polite reply to anything else. No model is called, no key is read and nothing leaves the process (`apps/api/src/demo/fixtures/assistant.ts`).
 - A banner on every page says it is a demo, and a short guided tour runs on the first visit.
 
 The demo is a separate entrypoint (`apps/api/src/demo`). It never loads a `.env` file, a database, the
