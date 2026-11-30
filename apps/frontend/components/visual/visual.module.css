@@ -344,8 +344,17 @@ a.ptile:hover { border-color: color-mix(in srgb, var(--hx-accent) 45%, transpare
 .btn:hover:not(:disabled) { border-color: var(--hx-accent); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; min-width: 0; }
 
+/* The page's explanation: always shown on a wide screen, folded under a button on a phone. */
+.hudIntro { display: block; }
+.hudIntroToggle { display: none; background: none; border: 0; padding: 0; font: 500 .78rem var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--hx-accent); cursor: pointer; }
+.hudIntroBody { color: var(--text-soft); font-size: .9rem; line-height: 1.55; max-width: 52rem; }
+.hudIntroBody > p { margin: 0; }
+
 /* ── phone ── */
 @media (max-width: 560px) {
+  .hudIntroToggle { display: inline-block; min-height: 32px; }
+  .hudIntroBody[data-open="false"] { display: none; }
+  .hudIntroBody[data-open="true"] { margin-top: 6px; text-align: left; }
   .hud { grid-template-columns: 1fr; justify-items: center; text-align: center; }
   .hudRight { width: 100%; }
   .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
