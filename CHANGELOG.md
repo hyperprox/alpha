@@ -28,6 +28,16 @@ know or do before they install. Newest entry at the top.
 - hyperprox.dev has a page for each app (Catalogue, then **Details**), with the same information, and the Catalogue there is shorter to scan: a short card per app, with search and category filters.
     - Technical: the words and links live in one file, `apps/api/src/lib/catalogue-info.ts`. Sizes and the setup list are worked out from each recipe, `GET /api/catalogue` sends them as `info`, and `docs/catalogue.md` lists every app from the same data. A test fails if a recipe has no entry or a link is malformed.
 
+## 2026-11-30 — Storage explains where the space went
+
+### New
+- Storage has a Space tab that explains the numbers. After you delete something big, the used figure drops slowly because Ceph releases the space in the background; HyperProx now says how much is still being released and about how long is left, with a progress bar.
+- Recycle bins: HyperProx finds the recycle bin that Sonarr, Radarr and Lidarr keep, shows how big it is, how old its oldest item is and when the apps clean it themselves, and lets an admin empty it with Empty now after seeing what is inside.
+- Each pool is shown against Ceph's own limits, in plain words ("the fullest disk, osd.12, is at 83%; Ceph warns at 88%"), with how fast it is filling and when it would run out.
+- See what is using the space: the biggest folders on CephFS, the biggest disk images, who is reading and writing the most right now, and any rebalancing in progress.
+- A card at the top of Storage lists anything that needs a look (a disk close to the warning level, a pool that fills within 30 days, a recycle bin over 50 GB, a release that has stopped) with a button for the fix. Every figure shows when it was read.
+    - Technical: `GET /api/storage/space`, `POST /api/storage/space/bins/empty` (admin, confirmed on the page, refused to API tokens, audited before and after; deletes only the entries shown, inside the bin the app names, and never follows a link).
+
 ## 2026-11-30 — Load balancing keeps headroom
 
 ### New

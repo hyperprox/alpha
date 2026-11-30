@@ -34,3 +34,29 @@ The hardware rules read each server's sensors through node_exporter:
 Intel's GPU exporter reports no temperature; a built-in Intel GPU shares the processor's sensor, so
 CPUHot covers it. The plug-in metrics source is left out of MonitoringTargetDown: HyperProx refuses it
 while locked, so it would alert on every lock.
+
+## Space: where it went and where it is going
+
+The **Space** tab on Storage explains the figures. Every block shows when it was read, and a source that is missing
+(no node login, no Prometheus, the Arr Stack plug-in locked) is named on its own block without blanking the rest.
+
+- **Space being freed.** CephFS gives a deleted file's space back later, from the metadata server's purge queue, so
+  the pool's used figure falls over minutes after a big delete. HyperProx reads the queue, estimates what is still to be
+  released (what the data pool holds minus what the file system contains), and takes the rate and the finish time from the
+  pool's history. Deleted RBD images that still sit in Ceph's trash are listed too.
+- **Recycle bins.** The path, the size, the item count, the oldest item and each app's automatic clean-up come from the
+  media-management settings of Sonarr, Radarr and Lidarr. **Empty now** (admin, confirmed on the page, never an API token)
+  shows what is inside first, deletes only those entries, never follows a link, never leaves the bin's folder, and refuses a
+  bin it cannot match safely to a CephFS folder on a node. It is audited before and after. If the bin changed since you
+  looked, nothing is deleted and you review again.
+- **Pools against Ceph's limits.** Used and room left per pool, the fullest disk of the class the pool lives on against
+  the nearfull, backfillfull and full ratios read from the cluster, and a projection from the last 14 days of history: the typical day (a median, so one big import does not skew it) with the middle half of days as a range.
+  A pool kept at one copy on purpose is marked accepted; it is not a problem card.
+- **What is using it.** The biggest CephFS folders (read from Ceph's own recursive size, so nothing is scanned) and the
+  biggest disk images.
+- **Activity.** Read and write per pool, the busiest guests by disk traffic, and rebalancing or repair progress.
+- **Problem cards** sit above all the tabs: a disk close to or past the nearfull level, a pool that fills within 30 days,
+  a recycle bin over 50 GB, a purge that has not moved for 10 minutes.
+
+The reading is taken over the node login Updates uses (read-only commands, audited at most every 10 minutes). It covers
+the home cluster for now.

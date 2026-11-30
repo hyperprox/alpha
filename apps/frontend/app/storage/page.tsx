@@ -5,6 +5,8 @@ import { useEffect, useState, useCallback } from 'react'
 import { formatBytes } from '@/lib/utils'
 import { alpha } from '@/lib/theme'
 import { cephHealthWord } from '@/components/dashboard/summaries'
+import { SpaceStrip, SpaceTab, useSpace, useEmptyBin } from '@/components/storage/SpaceView'
+import { sectionDomId } from '@/lib/space'
 import { Page, Panel, HudHeader, Details, Tiles, Pill, GlowBars, styles, type StatChip } from '@/components/visual/kit'
 
 // ---------------------------------------------------------------------------
@@ -233,10 +235,14 @@ export default function StoragePage() {
   const [overview,  setOverview]  = useState<Overview | null>(null)
   const [loading,   setLoading]   = useState(true)
   const [error,     setError]     = useState<string | null>(null)
-  const [tab,       setTab]       = useState<'volumes' | 'ceph-pools' | 'osds' | 'vms'>('volumes')
+  const [tab,       setTab]       = useState<'volumes' | 'space' | 'ceph-pools' | 'osds' | 'vms'>('volumes')
   const [lastSync,  setLastSync]  = useState<Date | null>(null)
   const [vmBreakdown, setVmBreakdown] = useState<any[]>([])
   const [vmLoading,   setVmLoading]   = useState(false)
+
+  const space = useSpace()
+  const emptier = useEmptyBin(space.report, space.reload)
+  const openSection = (section: string) => { setTab('space'); setTimeout(() => document.getElementById(sectionDomId(section))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80) }
 
   const fetchData = useCallback(async () => {
     try {
@@ -280,6 +286,7 @@ export default function StoragePage() {
   const poolCount = (overview.pools ?? []).filter(p => !p.pool_name.startsWith('.')).length
   const tabs = [
     { key: 'volumes',    label: `Volumes (${overview.storage.length})` },
+    { key: 'space',      label: 'Space' },
     { key: 'ceph-pools', label: `Ceph pools (${poolCount})` },
     { key: 'osds',       label: `OSDs (${overview.osds?.length ?? 0})` },
     { key: 'vms',        label: 'VM disks' },
@@ -302,6 +309,8 @@ export default function StoragePage() {
         </div>
       )}
 
+      <SpaceStrip report={space.report} canEmpty={space.canEmpty} onOpen={openSection} onEmpty={emptier.open} />
+
       <div className={styles.row} role="group" aria-label="Storage view">
         {tabs.map(({ key, label }) => (
           <button key={key} onClick={() => setTab(key)} aria-pressed={tab === key} className={`${styles.btn} ${tab === key ? styles.btnPri : ''}`}>{label}</button>
@@ -309,6 +318,8 @@ export default function StoragePage() {
       </div>
 
       {tab === 'volumes' && <Volumes storage={overview.storage ?? []} />}
+      {tab === 'space' && <SpaceTab report={space.report} canEmpty={space.canEmpty} error={space.error} busy={space.busy} reload={space.reload} onEmpty={emptier.open} />}
+      {emptier.dialog}
       {tab === 'ceph-pools' && <CephPools pools={overview.pools ?? []} ceph={overview.ceph} />}
       {tab === 'osds' && <OSDMap osds={overview.osds ?? []} />}
 

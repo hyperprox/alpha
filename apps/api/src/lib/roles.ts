@@ -119,6 +119,10 @@ export function bypassesLock(path: string): boolean {
 // API tokens by name. No master password: nothing is deleted, and every move can be moved back.
 const ARR_CONFIRM = /^\/api\/plugins\/arrstack\/(better\/grab|vpn\/actions|requests\/actions|tunarr\/actions|router\/(settings|move|graduate|library\/(apply|stop|undo)))$/
 
+// Storage space (routes/space.ts): the reading is a read (viewer; what is inside a recycle bin only to an admin). Emptying a
+// recycle bin is admin (the default for a POST) and confirmed on the page. Refused to API tokens by name. No master password.
+const STORAGE_SPACE_CONFIRM = /^\/api\/storage\/space\/bins\/empty$/
+
 // Guest power actions. Both route families exist: /api/infra (infrastructure.ts)
 // and /api/proxmox (proxmox.ts).
 const POWER = /^\/api\/(infra|proxmox)\/vms\/[^/]+\/[^/]+\/[^/]+\/(start|stop|shutdown|reboot)$/
@@ -611,6 +615,7 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
   if (m === 'POST' && MIKROTIK_LAN_GUARD.test(p)) return true
   // Arr Stack: downloading a better copy, the VPN panel's fixes, and the folder sorter's changes.
   if (m === 'POST' && ARR_CONFIRM.test(p)) return true
+  if (m === 'POST' && STORAGE_SPACE_CONFIRM.test(p)) return true
   if (m === 'PUT' && SETTINGS_SAVE.test(p)) return true
   if (m === 'POST' && SETTINGS_TEST.test(p)) return true
   for (const [rm, re] of REMOTE_RECONFIRM) if (m === rm && re.test(p)) return true
