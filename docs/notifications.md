@@ -33,7 +33,7 @@ Each channel has:
   tries" rule is on and gave up on something. Both are ordinary messages, so the channel must be set to everything.
   Cluster health is Prometheus's alerts (`alert.firing`, `alert.resolved`): one message when an alert
   starts, one when it clears, and one if Prometheus stops answering for 5 minutes. See
-  [Storage and Monitoring](../README.md#storage-and-monitoring) for the rules and the not-forwarded list.
+  [Storage and Monitoring](features/storage-and-monitoring.md#storage-and-monitoring) for the rules and the not-forwarded list.
   Jobs covers wizard and catalogue jobs and Send files copies: a failed copy (`files.copy.failed`) is a
   warning; a finished one (`files.copy.finished`) is an ordinary message, sent only to channels set to
   everything.
