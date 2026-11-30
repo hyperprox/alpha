@@ -56,6 +56,7 @@ export default function InfrastructurePage() {
   const { clusters } = useClusters()
   const home = clusters?.find(c => c.kind === 'home') ?? null
   const [backup, setBackup] = useState<GuestRow | null>(null)
+  const [deleting, setDeleting] = useState<GuestRow | null>(null)
 
   useEffect(() => { try { setGroup(localStorage.getItem('infra.group') === '1') } catch { /* private mode */ } }, [])
   const toggleGroup = () => setGroup(g => { try { localStorage.setItem('infra.group', g ? '0' : '1') } catch { /* ignore */ } return !g })
@@ -126,6 +127,7 @@ export default function InfrastructurePage() {
   return (
     <Page>
       {backup && home && <ActionDialog g={backup} act={{ kind: 'backup' }} clusterId={home.id} clusterName={home.name} kind="home" onClose={() => setBackup(null)} onDone={backupDone} />}
+      {deleting && home && <ActionDialog g={deleting} act={{ kind: 'delete' }} clusterId={home.id} clusterName={home.name} kind="home" onClose={() => setDeleting(null)} onDone={() => { setSelected(null); void fetchData(); void haBadges.reload() }} />}
       {create && <CreateGuestModal type={create} nodes={nodes} viewedNode={node === 'all' ? null : node} onClose={() => { setCreate(null); void fetchData() }} />}
 
       <HudHeader level={2} label="Compute status" eyebrow="Compute" title={title} chips={chips}
@@ -198,7 +200,7 @@ export default function InfrastructurePage() {
         </Panel>
       )}
 
-      {sel && <GuestDrawer row={sel} nodes={nodes} canOperate={canOperate} canAdmin={canAdmin} onClose={() => setSelected(null)} onRefresh={fetchData} />}
+      {sel && <GuestDrawer row={sel} nodes={nodes} canOperate={canOperate} canAdmin={canAdmin} onClose={() => setSelected(null)} onRefresh={fetchData} onDelete={home ? setDeleting : undefined} />}
     </Page>
   )
 }

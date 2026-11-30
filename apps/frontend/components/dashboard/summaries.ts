@@ -29,24 +29,57 @@ export interface StorageSummary { used: number; total: number; pct: number; coun
  * counted as one.
  */
 export function summarizeStorage(storage: unknown): StorageSummary {
-  const seen = new Set<string>()
   let used = 0, total = 0
   let fullest: { name: string; pct: number } | null = null
-  for (const s of Array.isArray(storage) ? storage : []) {
-    if (!s || typeof s.storage !== 'string') continue
-    if (s.active === 0 || s.enabled === 0) continue
+  const counted = countedStorages(storage)
+  for (const { s } of counted) {
     const t = Number(s.total)
-    if (!(t > 0)) continue
-    const key = s.shared ? `shared:${s.storage}` : `${s.node ?? ''}:${s.storage}`
-    if (seen.has(key)) continue
-    seen.add(key)
     total += t
     used += Number(s.used) || 0
     // The biggest pool must not hide behind small ones: remember the fullest storage by name.
     const p = Math.round(((Number(s.used) || 0) / t) * 100)
     if (!fullest || p > fullest.pct) fullest = { name: s.storage, pct: p }
   }
-  return { used, total, pct: total > 0 ? Math.round((used / total) * 100) : 0, count: seen.size, fullest }
+  return { used, total, pct: total > 0 ? Math.round((used / total) * 100) : 0, count: counted.length, fullest }
+}
+
+/** Storage types that front a network device, so several Proxmox storages can be the same disk. */
+const NETWORK_STORAGE_TYPES = new Set(['nfs', 'cifs', 'pbs'])
+
+/** The storage plug-in name: the resource list says it in `plugintype` (its `type` is just "storage"), the node list in `type`. */
+const storageKind = (s: any): string => String(s?.plugintype ?? s?.type ?? '')
+
+/** Two figures are the same volume when total and used agree within half a percent of the total. */
+function sameVolume(a: { total: number; used: number }, b: { total: number; used: number }): boolean {
+  const t = Math.max(a.total, b.total) * 0.005
+  return Math.abs(a.total - b.total) <= t && Math.abs(a.used - b.used) <= t
+}
+
+/**
+ * The storages to count in any capacity total, from Proxmox's storage list. One helper for every page, so
+ * they cannot disagree: inactive or disabled storages are skipped, a shared storage counts once (every node
+ * lists it), a node-local one counts per node, and network storages (NFS, SMB, Backup Server) that report
+ * the same total and used figures are one device seen through several storages and count once. The ones
+ * folded into another are named in `alsoAs`, so a page can say so.
+ */
+export function countedStorages(storage: unknown): Array<{ s: any; key: string; alsoAs: string[] }> {
+  const seen = new Set<string>()
+  const out: Array<{ s: any; key: string; alsoAs: string[] }> = []
+  for (const s of Array.isArray(storage) ? storage : []) {
+    if (!s || typeof s.storage !== 'string') continue
+    if (s.active === 0 || s.enabled === 0) continue
+    if (!(Number(s.total) > 0)) continue
+    const key = s.shared ? `shared:${s.storage}` : `${s.node ?? ''}:${s.storage}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (s.shared && NETWORK_STORAGE_TYPES.has(storageKind(s))) {
+      const twin = out.find(o => o.s.shared && NETWORK_STORAGE_TYPES.has(storageKind(o.s))
+        && sameVolume({ total: Number(o.s.total), used: Number(o.s.used) || 0 }, { total: Number(s.total), used: Number(s.used) || 0 }))
+      if (twin) { twin.alsoAs.push(s.storage); continue }
+    }
+    out.push({ s, key, alsoAs: [] })
+  }
+  return out
 }
 
 // ── High availability ────────────────────────────────────────────────────────

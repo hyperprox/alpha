@@ -4,7 +4,7 @@ import { apiJson, failureText } from '@/lib/api'
 import { useEffect, useState, useCallback } from 'react'
 import { formatBytes } from '@/lib/utils'
 import { alpha } from '@/lib/theme'
-import { cephHealthWord } from '@/components/dashboard/summaries'
+import { cephHealthWord, countedStorages } from '@/components/dashboard/summaries'
 import { SpaceStrip, SpaceTab, useSpace, useEmptyBin } from '@/components/storage/SpaceView'
 import { sectionDomId } from '@/lib/space'
 import { Page, Panel, HudHeader, Details, Tiles, Pill, GlowBars, styles, type StatChip } from '@/components/visual/kit'
@@ -290,8 +290,11 @@ export default function StoragePage() {
     <Page><div className={styles.callout} role="alert" style={{ color: 'var(--crit)' }}>{error ?? 'No data'}</div></Page>
   )
 
-  const totalRaw = overview.storage.reduce((s, x) => s + (x.total ?? 0), 0)
-  const usedRaw  = overview.storage.reduce((s, x) => s + (x.used ?? 0), 0)
+  // The same list the dashboard counts: active storages only, and one disk shown through several storages once.
+  const counted  = countedStorages(overview.storage)
+  const folded   = counted.flatMap(c => c.alsoAs)
+  const totalRaw = counted.reduce((s, c) => s + (c.s.total ?? 0), 0)
+  const usedRaw  = counted.reduce((s, c) => s + (c.s.used ?? 0), 0)
   const overallPct = pct(usedRaw, totalRaw)
   const cephOk = overview.ceph?.health.status === 'HEALTH_OK'
   const chips: StatChip[] = [
@@ -301,9 +304,9 @@ export default function StoragePage() {
     ...(overview.ceph ? [{ label: 'Ceph', value: cephHealthWord(overview.ceph.health.status), tone: cephOk ? 'good' as const : 'warn' as const }] : []),
   ]
   // The verdict follows the fullest storage, so a big pool cannot hide behind small ones.
-  const fullest = overview.storage.reduce<{ name: string; p: number } | null>((m, x) => {
-    const p = pct(x.used, x.total)
-    return !m || p > m.p ? { name: x.storage, p } : m
+  const fullest = counted.reduce<{ name: string; p: number } | null>((m, c) => {
+    const p = pct(c.s.used, c.s.total)
+    return !m || p > m.p ? { name: c.s.storage, p } : m
   }, null)
   const worst = Math.max(fullest?.p ?? 0, overallPct)
   const title = worst > FULL_CRIT ? 'Storage is nearly full' : worst > FULL_WARN ? 'Storage is filling up' : 'Storage has room'
@@ -320,6 +323,7 @@ export default function StoragePage() {
     <Page>
       <HudHeader level={2} label="Storage status" eyebrow="Ceph and volumes" title={title} chips={chips}
         ring={{ value: overallPct / 100, text: `${overallPct}%`, label: 'used' }}>
+        {folded.length > 0 && <p style={{ margin: 0, color: 'var(--text-soft)', fontSize: 14 }}>{folded.join(', ')} {folded.length === 1 ? 'shows' : 'show'} the same disk as another storage, so the totals count it once.</p>}
         {lastSync && <p style={{ margin: 0, color: 'var(--text-soft)', fontSize: 14 }}>synced {lastSync.toLocaleTimeString()}{fullest ? ` · fullest: ${fullest.name} ${fullest.p}%` : ''}</p>}
         {error && <p role="alert" style={{ margin: '4px 0 0', color: 'var(--warn)', fontSize: 13 }}>Could not refresh, showing the data from {lastSync ? lastSync.toLocaleTimeString() : 'earlier'}. {error}</p>}
       </HudHeader>

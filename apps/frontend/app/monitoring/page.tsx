@@ -4,8 +4,9 @@ import { useEffect, useState, useCallback } from 'react'
 import { PluginCards } from '@/components/plugins/PluginCards'
 import { WebsitesPanel, fetchSiteAlerts, siteAlertAsMonitoringAlert } from '@/components/sites/metrics/WebsitesPanel'
 import { apiJson, atLeast } from '@/lib/api'
-import { monitoringTitle, criticalCount, cephAlerts, withCephAlerts, type CephReading } from '@/lib/monitoring-title'
+import { monitoringTitle, criticalCount, cephAlerts, withCephAlerts, alertLink, type CephReading } from '@/lib/monitoring-title'
 import { useSession } from '@/lib/session'
+import { useAcceptedWarnings } from '@/lib/accepted-warnings'
 import { Page, Panel, HudHeader, Feed, NodeTile, NodeTiles, GlowBars, Pill, Spark, styles, type StatChip, type FeedTone } from '@/components/visual/kit'
 
 // ---------------------------------------------------------------------------
@@ -60,6 +61,7 @@ function AlertFeed({ list, label }: { list: Alert[]; label: string }) {
       key: `${a.name}-${a.node}-${i}`, tone: feedTone(a.severity),
       title: <>{a.name} <Pill tone={pillTone(a.severity)}>{a.severity}</Pill> <Pill>{a.state}</Pill></>,
       detail: a.summary || a.description,
+      ...alertLink(a),
       meta: [a.node && `Node: ${a.node}`, a.firedAt && `Since: ${new Date(a.firedAt).toLocaleString()}`].filter(Boolean).join(' · ') || undefined,
     }))} />
   )
@@ -134,13 +136,15 @@ export default function MonitoringPage() {
   const [promAlerts, setAlerts] = useState<Alert[]>([])
   const [ceph, setCeph] = useState<CephReading | null>(null)
   // Prometheus's alerts and Ceph's health checks, as one list: Monitoring and the dashboard agree.
-  const alerts = withCephAlerts(promAlerts, cephAlerts(ceph)) as Alert[]
+  const acceptedWarnings = useAcceptedWarnings()
+  const alerts = withCephAlerts(promAlerts, cephAlerts(ceph, acceptedWarnings.accepted ?? {})) as Alert[]
   const [nodes, setNodes]       = useState<NodeStat[]>([])
   const [history, setHistory]   = useState<Record<string, number[]>>({})
   const [loading, setLoading]   = useState(true)
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
   // Prometheus did not answer the alerts or node reads: nothing below can be called clear.
   const [promErr, setPromErr] = useState<string | null>(null)
+  const [rechecking, setRechecking] = useState(false)
 
 
   // -------------------------------------------------------------------------
@@ -250,7 +254,14 @@ export default function MonitoringPage() {
 
       {promDown && (
         <div className={styles.callout} role="alert" style={{ borderColor: 'var(--crit)', color: 'var(--crit-soft)' }}>
-          Prometheus is not answering, so no alert or node reading on this page can be trusted: {promErr}
+          <p style={{ margin: 0 }}>Prometheus is not answering, so no alert or node reading on this page can be trusted: {promErr}</p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
+            <button className={styles.btn} disabled={rechecking} onClick={async () => { setRechecking(true); try { await fetchData() } finally { setRechecking(false) } }}>
+              {rechecking ? 'Checking…' : 'Check now'}
+            </button>
+            <a href="/settings/setup-checklist" style={{ color: 'var(--accent)', fontSize: 13 }}>Open the monitoring setup</a>
+            {lastUpdate && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Last tried {lastUpdate.toLocaleTimeString()}</span>}
+          </div>
         </div>
       )}
 

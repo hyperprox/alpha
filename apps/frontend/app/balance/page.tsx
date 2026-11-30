@@ -17,6 +17,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRetryWhile, RETRY_NOTE } from '@/lib/retry'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { Page, HudHeader, Panel, Details } from '@/components/visual/kit'
@@ -65,6 +66,8 @@ export default function BalancePage() {
     if (a.ok && a.body) setAdvice(a.body.data)
   }, [])
   useEffect(() => { void loadBalance(goal) }, [goal, loadBalance])
+  // The cluster read failed and there is nothing to show: keep trying, and say so.
+  useRetryWhile(!!error && !view, () => loadBalance(goal))
   useEffect(() => { void loadRest(); void loadAdvice() }, [loadRest, loadAdvice])
 
   // While a plan runs, follow it; reload everything when it ends.
@@ -136,7 +139,7 @@ export default function BalancePage() {
         </div>
       </HudHeader>
 
-      {error && <Note tone="warn">{error}</Note>}
+      {error && <Note tone="warn">{error}{!view ? ` ${RETRY_NOTE}` : ''}</Note>}
       {note && <Note tone="info">{note}</Note>}
       {view && view.unread.length > 0 && <Note tone="warn">Not read: {view.unread.join('; ')}. Anything that depends on it is left out, never guessed.</Note>}
 
