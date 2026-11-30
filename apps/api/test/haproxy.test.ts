@@ -431,7 +431,7 @@ test('roles: every HAProxy route is admin, reads included; the gallery card stay
 })
 
 test('gallery card: healthy, a backend with no healthy server, unreachable; and server names from guests', () => {
-  assert.throws(() => tileOf([]), /connects a HAProxy it finds by itself/)
+  assert.throws(() => tileOf([]), /connects an HAProxy it finds by itself/)
   const ok = tileOf([{ id: 'h1', name: 'lb', numbers: { backends: 2, servers: 4, up: 4, down: 0, critical: 0, problems: 0 }, configOk: true, error: null }])
   assert.equal(ok.tone, 'good'); assert.equal(ok.headline, '4/4 servers up · 2 backends')
   const bad = tileOf([{ id: 'h1', name: 'lb', numbers: { backends: 2, servers: 4, up: 2, down: 2, critical: 1, problems: 3 }, configOk: true, error: null },

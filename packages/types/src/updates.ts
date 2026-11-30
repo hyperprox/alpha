@@ -567,6 +567,8 @@ export type UpdatesCardProgram = {
   ref?:            { vmid: number; provider: string; key: string }
   /** Why it cannot be updated from here right now (a blocking issue), or null. */
   blocked:         string | null
+  /** Its guest is excluded by the update policy: shown, never updated until it is included. */
+  excluded?:       boolean
   /** The program says an update is waiting, but could not say which version (`show` programs). */
   unknown?:        string
   /** Shown for `show` programs: where to update it, why HyperProx does not, and a link when there is a page. */

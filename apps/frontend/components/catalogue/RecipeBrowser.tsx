@@ -17,6 +17,12 @@ import { AppUpdates } from './AppUpdates'
 import Link from 'next/link'
 import { allLinks, cardSummary, pluginHref, quickLinks, type AppInfo } from './app-info'
 
+/** "12 Nov 2026" from the stored time, or the stored text when it is not a date. */
+function fmtInstalled(s: string): string {
+  const d = new Date(s)
+  return isNaN(d.getTime()) ? s : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
 export interface BrowseRecipe extends WizardRecipe { installedAt: string | null }
 export interface BrowseRunning {
   guest: { vmid: number; name: string; node: string; type: 'lxc' | 'qemu' } | null
@@ -44,7 +50,7 @@ export function RecipeBrowser(p: {
   const lastFocus = useRef<HTMLElement | null>(null)
   const hereOf = (r: BrowseRecipe) => p.running?.[r.id] ?? []
   const isHere = (r: BrowseRecipe) => hereOf(r).length > 0 || !!r.installedAt
-  const state = (r: BrowseRecipe) => hereOf(r).length ? 'running' : r.installedAt ? 'configured' : p.detectState === 'loading' ? 'looking…' : 'not found'
+  const state = (r: BrowseRecipe) => hereOf(r).length ? 'running' : r.installedAt ? 'installed, not found running now' : p.detectState === 'loading' ? 'looking…' : 'not found'
 
   const cats = [...new Set(p.recipes.map(r => r.category))]
   const chips: Array<{ id: string; label: string; n: number }> = [
@@ -67,6 +73,7 @@ export function RecipeBrowser(p: {
   const act = (r: BrowseRecipe) => (
     <button type="button" onClick={e => { e.stopPropagation(); p.onInstall(r) }} disabled={!p.canInstall || p.installing}
       className={`${styles.btn} ${isHere(r) ? '' : styles.btnPri}`}
+      title={!p.canInstall ? 'Installing needs a node login. Add one under Node logins above.' : p.installing ? 'Another install is running. Wait for it to finish.' : undefined}
       style={{ minHeight: 44, minWidth: 96, ...(isHere(r) ? { color: 'var(--accent)', borderColor: 'var(--accent)' } : {}) }}
       aria-label={`${isHere(r) ? 'Install another' : 'Install'} ${r.name}`}>
       {isHere(r) ? 'Install another…' : 'Install…'}
@@ -87,6 +94,12 @@ export function RecipeBrowser(p: {
         .cat-link{color:var(--accent);text-decoration:underline;display:inline-block;padding:4px 2px}
         .cat-main:focus-visible .cat-name{outline:2px solid var(--accent);outline-offset:2px}
       `}</style>
+
+      {!p.canInstall && (
+        <p role="status" className={styles.callout} style={{ marginBottom: 14 }}>
+          Install buttons are off until a node login is saved. Add one under Node logins above.
+        </p>
+      )}
 
       <div role="group" aria-label="Filter by category" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
         {chips.map(c => (
@@ -189,7 +202,7 @@ export function RecipeBrowser(p: {
             {hereOf(current).some(x => x.guest) && <AppUpdates recipe={current} vmids={[...new Set(hereOf(current).flatMap(x => (x.guest ? [x.guest.vmid] : [])))]} />}
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               {act(current)}
-              {current.installedAt && <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>{current.installedAt}</span>}
+              {current.installedAt && <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>installed {fmtInstalled(current.installedAt)}</span>}
               {!p.canInstall && <span style={{ fontSize: 13, color: 'var(--warn)' }}>needs a node login</span>}
             </div>
           </aside>

@@ -110,6 +110,8 @@ curl -fsSL https://raw.githubusercontent.com/hyperprox/alpha/main/bootstrap.sh |
 | `--ip CIDR` | asked; fits your numbering, or `dhcp` | Static address, for example `192.0.2.50/24` |
 | `--gateway IP` | | Gateway, required with `--ip` |
 | `--dns IP[,IP]` | the node's own | The container's DNS servers (IPv4 or IPv6, up to three). When the node's resolver is one a container cannot reach (Tailscale's 100.100.100.100 or anything in 100.64.0.0/10, a local 127.x or `::1` stub), the container gets 1.1.1.1 and the summary says so. With `HPX_API_URL` (https only) and `HPX_API_TOKEN` (a read-only viewer token) pointing at an existing HyperProx, the DNS saved in its Naming & addresses is used instead; its certificate is checked, or pinned with `HPX_API_PINNEDPUBKEY=sha256//...` for a self-signed one |
+| `--token-name NAME` | `hyperprox` | Name of the Proxmox API token made for HyperProx (the exporter token is `NAME-exporter`); asked at a terminal when that name is taken |
+| `--template-storage NAME` | a storage that already holds a Debian 13 template | Where the container template is kept or downloaded; else a file share that is not CephFS with the most free space |
 | `--ref REF` | `main` | Install a release tag, branch or commit |
 | `--password PASS` | generated | Container root password |
 | `--skip-exporter` | | Answer no to watching node health |

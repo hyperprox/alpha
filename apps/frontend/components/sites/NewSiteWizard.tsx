@@ -148,10 +148,17 @@ export function NewSiteWizard({ recipes, onClose, onDone, previewId }: { recipes
     setSize(k); setCores(sz.cores); setMemoryMb(sz.memoryMb); setDiskGb(sz.diskGb); setPlacement(null)
   }
 
+  // A failed read is shown with a Retry instead of a spinner that never ends.
+  const [addrErr, setAddrErr] = useState<string | null>(null)
+  const [addrTry, setAddrTry] = useState(0)
+  const [placeErr, setPlaceErr] = useState<string | null>(null)
+  const [placeTry, setPlaceTry] = useState(0)
+
   useEffect(() => {
     if (step !== 1 || addr) return
     void apiJson<{ data: AddressOptions }>('/api/sites/address/options').then(r => {
-      if (!r.ok || !r.body) return
+      if (!r.ok || !r.body) { setAddrErr(r.error ?? 'Your domains and proxies could not be read.'); return }
+      setAddrErr(null)
       const a = r.body.data
       setAddr(a)
       if (!zone && a.domains[0]) setZone(a.domains[0])
@@ -159,7 +166,7 @@ export function NewSiteWizard({ recipes, onClose, onDone, previewId }: { recipes
       if (!proxy && usable) setProxy(usable.id)
       if (!a.dnsConfigured || !a.domains.length) setLanOnly(true)
     })
-  }, [step, addr, zone, proxy])
+  }, [step, addr, zone, proxy, addrTry])
 
   // A changed name is a new name: its check no longer applies.
   useEffect(() => { setAddrPlan(null) }, [zone, sub, apex, proxy, lanOnly])
@@ -176,7 +183,8 @@ export function NewSiteWizard({ recipes, onClose, onDone, previewId }: { recipes
     if (step !== 2 || placement || !recipe) return
     const q = new URLSearchParams({ recipeId: recipe.id, cores: String(cores), memoryMb: String(memoryMb), diskGb: String(diskGb) })
     void apiJson<{ data: Placement }>(`/api/catalogue/wizard/placement?${q}`).then(r => {
-      if (!r.ok || !r.body) { setError(r.error ?? 'Could not read the cluster.'); return }
+      if (!r.ok || !r.body) { setPlaceErr(r.error ?? 'Could not read the cluster.'); return }
+      setPlaceErr(null)
       const p = r.body.data
       setPlacement(p)
       const n = p.nodes.find(x => x.node === node && x.verdict.eligible) ?? p.nodes.find(x => x.node === p.recommendation?.node)
@@ -187,7 +195,7 @@ export function NewSiteWizard({ recipes, onClose, onDone, previewId }: { recipes
       if (vmid === '') setVmid(p.nextVmid)
       if (!hostname) setHostname((domain.split('.')[0] || recipe.id).replace(/[^a-z0-9-]/g, '-').slice(0, 63))
     })
-  }, [step, placement, recipe, cores, memoryMb, diskGb, node, vmid, hostname, domain])
+  }, [step, placement, recipe, cores, memoryMb, diskGb, node, vmid, hostname, domain, placeTry])
 
   // As the identity is typed: the ID free, the ID rule's address, and the address free.
   useEffect(() => {
@@ -338,7 +346,12 @@ export function NewSiteWizard({ recipes, onClose, onDone, previewId }: { recipes
 
           {step === 1 && (
             <div className="space-y-4">
-              {!addr && <p className={styles.empty}>reading your domains and proxies…</p>}
+              {!addr && !addrErr && <p className={styles.empty}>reading your domains and proxies…</p>}
+              {!addr && addrErr && (
+                <p className={styles.callout} role="alert" style={{ color: 'var(--crit-soft)' }}>
+                  {addrErr} <button type="button" className={styles.btn} onClick={() => { setAddrErr(null); setAddrTry(n => n + 1) }}>Try again</button>
+                </p>
+              )}
               {addr && !addr.dnsConfigured && <p className={styles.callout}>No DNS provider is set up, so this site can only be reached on your network. Add one under Settings → DNS to publish it.</p>}
               {addr && (
                 <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text)' }}>
@@ -403,7 +416,12 @@ export function NewSiteWizard({ recipes, onClose, onDone, previewId }: { recipes
                 <Field label="RAM (MB)"><input className={field} type="number" min={64} step={256} value={memoryMb} onChange={e => { setMemoryMb(Number(e.target.value)); setPlacement(null) }} /></Field>
                 <Field label="Disk (GB)"><input className={field} type="number" min={1} value={diskGb} onChange={e => { setDiskGb(Number(e.target.value)); setPlacement(null) }} /></Field>
               </div>
-              {!placement && <p className={styles.empty}>reading the cluster…</p>}
+              {!placement && !placeErr && <p className={styles.empty}>reading the cluster…</p>}
+              {!placement && placeErr && (
+                <p className={styles.callout} role="alert" style={{ color: 'var(--crit-soft)' }}>
+                  {placeErr} <button type="button" className={styles.btn} onClick={() => { setPlaceErr(null); setPlaceTry(n => n + 1) }}>Try again</button>
+                </p>
+              )}
               {placement?.recommendation && <p className={styles.callout}>Recommended: {placement.recommendation.reason}</p>}
               {placement && (
                 <NamingCallout proposal={proposal} loading={proposing} error={proposeError} applied={!touchedNet}
@@ -504,7 +522,7 @@ export function NewSiteWizard({ recipes, onClose, onDone, previewId }: { recipes
                     <div className={styles.card}>
                       <p className="font-mono text-[10px] uppercase tracking-[0.14em] mb-2" style={{ color: 'var(--accent)' }}>Container</p>
                       <Tiles label="Container" items={[
-                        { label: 'CT', value: preview.plan.vmid }, { label: 'node', value: preview.plan.node },
+                        { label: 'Container ID', value: preview.plan.vmid }, { label: 'node', value: preview.plan.node },
                         { label: 'cores', value: preview.plan.cores }, { label: 'MB RAM', value: preview.plan.memoryMb }, { label: 'GB disk', value: preview.plan.diskGb },
                       ]} />
                       <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>{preview.plan.hostname} on {preview.plan.storage}, {preview.plan.ip === 'dhcp' ? <b style={{ color: 'var(--warn)' }}>DHCP: no fixed address (see the warning below)</b> : <b style={{ color: 'var(--text-bright)' }}>{preview.plan.ip}</b>}{preview.plan.vlan ? `, VLAN ${preview.plan.vlan}` : ''}, unprivileged.

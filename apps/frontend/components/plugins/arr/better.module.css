@@ -53,3 +53,25 @@
 .details { font-size: .78rem; color: var(--text-muted); }
 .details summary { cursor: pointer; min-height: 32px; display: inline-flex; align-items: center; font: 600 .7rem var(--font-display); letter-spacing: .1em; text-transform: uppercase; }
 .details ul { margin: 2px 0 0; padding-left: 1.1rem; font: 500 .72rem/1.4 var(--font-mono); overflow-wrap: anywhere; }
+
+/* ── choosing the server and the provider ────────────────────────────────── */
+.choose, .servers { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; min-width: 0; }
+.srvList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.srv { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(40px, 1fr) 70px auto; gap: 10px; align-items: center; padding: 4px 8px; border: 1px solid var(--hx-line); border-radius: 8px; background: var(--hx-deep); }
+.srv[data-current="yes"] { border-color: var(--hx-accent); }
+.srvName { font: 600 .85rem var(--font-body); color: var(--text-bright); overflow-wrap: anywhere; }
+.srvBar { display: block; height: 6px; border-radius: 3px; background: var(--hx-line); overflow: hidden; }
+.srvBar u { display: block; height: 100%; background: var(--hx-accent); text-decoration: none; }
+.srvMs { font: 500 .78rem var(--font-mono); color: var(--text-soft); text-align: right; }
+.tip { border: 1px solid var(--hx-accent); border-left-width: 3px; border-radius: 10px; padding: 8px 10px; background: var(--hx-deep); display: flex; flex-direction: column; gap: 6px; }
+.tip p { margin: 0; color: var(--text); font-size: .88rem; }
+.prov { border: 1px solid var(--hx-line); border-radius: 10px; padding: 8px 10px; background: var(--hx-deep); display: flex; flex-direction: column; gap: 6px; }
+.prov[data-current="yes"] { border-color: var(--hx-accent); }
+.provHead { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.provHead b { font: 700 1rem var(--font-display); color: var(--text-bright); margin-right: 4px; }
+.provWarn { margin: 0; color: var(--warn); font-size: .85rem; }
+.provForm { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--hx-line-hi); border-radius: 10px; padding: 12px; background: var(--hx-deep); }
+.provForm h4 { margin: 0; font: 700 1.05rem var(--font-display); color: var(--text-bright); }
+.provForm label { display: flex; flex-direction: column; gap: 4px; font: 600 .72rem var(--font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--text-muted); }
+.provForm input, .provForm select { min-height: 38px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--hx-line-hi); background: var(--hx-bg, #0a111c); color: var(--text-bright); font: 500 .9rem var(--font-mono); text-transform: none; letter-spacing: 0; }
+@media (max-width: 480px) { .srv { grid-template-columns: minmax(0, 1fr) 64px auto; } .srvBar { display: none; } }

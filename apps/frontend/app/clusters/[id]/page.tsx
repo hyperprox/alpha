@@ -38,8 +38,11 @@ const HOME_ONLY = ['High availability', 'GPU sharing']
 function StorageTab() {
   const [rows, setRows] = useState<any[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  useEffect(() => { apiJson<{ data: any[] }>('/api/proxmox/storage').then(r => { if (r.ok) setRows(r.body!.data ?? []); else setErr(r.error ?? 'Could not read storage') }) }, [])
-  if (err) return <Notice kind="error">{err}</Notice>
+  useEffect(() => {
+    const load = () => apiJson<{ data: any[] }>('/api/proxmox/storage').then(r => { if (r.ok) { setRows(r.body!.data ?? []); setErr(null) } else setErr(r.error ?? 'Could not read storage') })
+    void load(); const t = setInterval(load, 30_000); return () => clearInterval(t)
+  }, [])
+  if (err && !rows) return <Notice kind="error">{err}</Notice>
   if (!rows) return <BusyNote>Reading storage…</BusyNote>
   return (
     <div className={styles.tableWrap}><table className={styles.table} style={{ minWidth: '34rem' }}>
@@ -57,28 +60,46 @@ function StorageTab() {
   )
 }
 
+const TASK_WORDS: Record<string, string> = {
+  vzdump: 'Backup', qmstart: 'Start VM', qmstop: 'Stop VM', qmshutdown: 'Shut down VM', qmreboot: 'Restart VM', qmreset: 'Reset VM',
+  qmsuspend: 'Pause VM', qmresume: 'Resume VM', qmcreate: 'Create VM', qmdestroy: 'Delete VM', qmclone: 'Clone VM', qmigrate: 'Move VM',
+  qmsnapshot: 'Snapshot VM', qmrollback: 'Roll back VM', qmdelsnapshot: 'Delete VM snapshot', qmrestore: 'Restore VM',
+  vzstart: 'Start container', vzstop: 'Stop container', vzshutdown: 'Shut down container', vzreboot: 'Restart container',
+  vzcreate: 'Create container', vzdestroy: 'Delete container', vzmigrate: 'Move container', vzrestore: 'Restore container',
+  vzsnapshot: 'Snapshot container', vzdelsnapshot: 'Delete container snapshot', vzmount: 'Mount container disk', vzumount: 'Unmount container disk',
+  aptupdate: 'Refresh package lists', vncproxy: 'Console session', vncshell: 'Console session', spiceproxy: 'Console session', startall: 'Start guests at boot', stopall: 'Stop all guests',
+  imgcopy: 'Copy disk', download: 'Download', srvreload: 'Reload service', srvstart: 'Start service', srvstop: 'Stop service', srvrestart: 'Restart service',
+}
+const taskWord = (type: string) => TASK_WORDS[type] ?? type
+const NOISY_TASKS = new Set(['vncproxy', 'vncshell', 'spiceproxy'])
+
 function TasksTab({ clusterId }: { clusterId: string }) {
   const [rows, setRows] = useState<any[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [showConsole, setShowConsole] = useState(false)
   useEffect(() => {
-    const load = () => apiJson<{ data: any[] }>(`/api/clusters/${clusterId}/tasks`).then(r => { if (r.ok) setRows(r.body!.data ?? []); else setErr(r.error ?? 'Could not read tasks') })
+    const load = () => apiJson<{ data: any[] }>(`/api/clusters/${clusterId}/tasks`).then(r => { if (r.ok) { setRows(r.body!.data ?? []); setErr(null) } else setErr(r.error ?? 'Could not read tasks') })
     void load(); const t = setInterval(load, 15_000); return () => clearInterval(t)
   }, [clusterId])
-  if (err) return <Notice kind="error">{err}</Notice>
+  if (err && !rows) return <Notice kind="error">{err}</Notice>
   if (!rows) return <BusyNote>Reading tasks…</BusyNote>
   return (
+    <>
+    {err && <Notice kind="warn">Could not refresh ({err}). Showing the last list.</Notice>}
+    <label className="flex gap-2 items-center text-xs mb-2" style={{ color: 'var(--text-muted)' }}><input type="checkbox" checked={showConsole} onChange={e => setShowConsole(e.target.checked)} />Show console sessions</label>
     <div className={styles.tableWrap}><table className={styles.table} style={{ minWidth: '34rem' }}>
       <thead><tr><th>When</th><th>What</th><th>Node</th><th>By</th><th>Result</th></tr></thead>
-      <tbody>{rows.map(t => (
+      <tbody>{rows.filter(t => showConsole || !NOISY_TASKS.has(t.type)).map(t => (
         <tr key={t.upid}>
           <td className="py-2 pr-3 text-xs" style={{ color: 'var(--text-dim)' }}>{ago(t.starttime * 1000)}</td>
-          <td className="py-2 pr-3" style={{ color: t.type === 'vzdump' ? 'var(--text-bright)' : 'var(--text)' }}>{t.type === 'vzdump' ? 'Backup' : t.type}{t.id ? ` ${t.id}` : ''}</td>
+          <td className="py-2 pr-3" style={{ color: t.type === 'vzdump' ? 'var(--text-bright)' : 'var(--text)' }}>{taskWord(t.type)}{t.id ? ` ${t.id}` : ''}</td>
           <td className="py-2 pr-3" style={{ color: 'var(--text-dim)' }}>{t.node}</td>
           <td className="py-2 pr-3 text-xs" style={{ color: 'var(--text-dim)' }}>{t.user}</td>
           <td className="py-2 text-xs font-semibold" style={{ color: !t.endtime ? 'var(--warn-2)' : t.status === 'OK' ? 'var(--good)' : 'var(--crit-soft)' }}>{!t.endtime ? 'running' : t.status}</td>
         </tr>
       ))}</tbody>
     </table></div>
+    </>
   )
 }
 
@@ -92,12 +113,16 @@ export default function ClusterPage() {
   const c = useMemo(() => clusters?.find(x => x.id === id) ?? null, [clusters, id])
   const tab = (TABS.find(t => t.id === search?.get('tab'))?.id ?? 'overview') as TabId
   const [panel, setPanel] = useState<ClusterPanel | null>(null)
+  const [panelErr, setPanelErr] = useState<string | null>(null)
   const houses = useInstances().list
   const setTab = (t: TabId) => router.replace(`/clusters/${id}${t === 'overview' ? '' : `?tab=${t}`}`)
 
   const loadPanel = useCallback(async () => {
     const r = await apiJson<{ data: { panels: ClusterPanel[] } }>('/api/clusters/overview')
-    if (r.ok) setPanel(r.body!.data.panels.find(p => p.id === id) ?? null)
+    if (!r.ok) { setPanelErr(r.error ?? 'No answer'); return }
+    const found = r.body!.data.panels.find(p => p.id === id) ?? null
+    setPanel(found)
+    setPanelErr(found ? null : 'It was not in the answer')
   }, [id])
   useEffect(() => { if (tab === 'overview') { void loadPanel(); const t = setInterval(loadPanel, 30_000); return () => clearInterval(t) } }, [tab, loadPanel])
 
@@ -143,7 +168,7 @@ export default function ClusterPage() {
           ))}
         </nav>
         <main className="p-3 sm:p-4 flex flex-col gap-4 min-w-0">
-          {current === 'overview' && (panel ? <><PanelView p={panel} /><AttentionFeed items={panel.attention} /></> : <BusyNote>Reading {c.name}…</BusyNote>)}
+          {current === 'overview' && (panel ? <><PanelView p={panel} /><AttentionFeed items={panel.attention} /></> : panelErr ? <Notice kind="error">Could not read {c.name}: {panelErr} <button type="button" onClick={() => { setPanelErr(null); void loadPanel() }} className={styles.btn}>Try again</button></Notice> : <BusyNote>Reading {c.name}…</BusyNote>)}
           {current === 'guests' && <GuestsTab clusterId={c.id} clusterName={c.name} kind={k} />}
           {current === 'storage' && <StorageTab />}
           {current === 'tasks' && <TasksTab clusterId={c.id} />}

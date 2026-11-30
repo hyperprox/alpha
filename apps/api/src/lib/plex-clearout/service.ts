@@ -41,6 +41,8 @@ export interface ClearoutDeps {
   now(): number
   /** One audit row. Written per item, before and after each delete, so a failed write cannot hide a removal. */
   audit?(action: string, details: Record<string, unknown>): Promise<void>
+  /** Delete one duplicate file on the media server; see lib/plex-remove/host-delete.ts. */
+  hostDelete?(step: { kind: 'host-file'; node: string; root: string; hostPath: string; keepHostPath: string }): Promise<{ removed: boolean; message: string }>
 }
 
 

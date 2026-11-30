@@ -19,7 +19,7 @@ import type { TileRow } from '../lib/haproxy'
 import '../lib/haproxy'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const NONE = 'Not configured yet: HyperProx connects a HAProxy it finds by itself (or install one from the Catalogue); none found so far.'
+const NONE = 'Not configured yet: HyperProx connects an HAProxy it finds by itself (or install one from the Catalogue); none found so far.'
 
 export function tileOf(rows: TileRow[]): PluginTileData {
   if (!rows.length) throw new PluginNotConfigured(NONE)
@@ -65,7 +65,7 @@ export const haproxyPlugin: Plugin = {
     auth: { kind: 'none' },
     settings: [],
   },
-  needsWhat: 'a HAProxy on the cluster (connected by itself once found, or install one from the Catalogue)',
+  needsWhat: 'an HAProxy on the cluster (connected by itself once found, or install one from the Catalogue)',
 
   async load(ctx: PluginContext): Promise<PluginTileData> {
     return tileOf(await ctx.get('/readings'))

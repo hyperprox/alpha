@@ -16,8 +16,9 @@ import type { UpdatesAppPlan, UpdatesJob } from '@hyperprox/types'
 import { apiJson, type ApiResult } from '@/lib/api'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { wsBase } from '@/lib/ws'
-import { IDLE_GIVE_UP_MS, IDLE_POLL_MS, idleWords, isBusy, planQuery, startBody, startRefusal, updateLabel, viewOfJob, type AppUpdateStage } from '@/lib/app-update'
+import { PLAN_TIMEOUT_MS, TIMED_OUT, withTimeout, IDLE_GIVE_UP_MS, IDLE_POLL_MS, idleWords, isBusy, planQuery, startBody, startRefusal, updateLabel, viewOfJob, type AppUpdateStage } from '@/lib/app-update'
 import { ChangelogList } from './ChangelogList'
+import { PlanLoading } from './PlanLoading'
 import { Badge, Btn, ConfirmDialog, Notice } from './ui'
 import { StepList } from './JobPanel'
 
@@ -45,7 +46,8 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
 
   const readPlan = useCallback(async (fix: string[]) => {
     setStage('loading'); setError(null)
-    const r = await apiJson<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey, fix }))
+    const r = await withTimeout(apiJson<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey, fix })), PLAN_TIMEOUT_MS)
+    if (!r) { setError(TIMED_OUT); setStage('error'); return }
     if (!r.ok || !r.body) { setError(r.status === 404 ? 'HyperProx cannot find that app in its guest any more. Check the Updates page, then try again.' : startRefusal(r)); setStage('error'); return }
     setPlan(r.body); setStage('review')
   }, [app.vmid, app.provider, app.appKey])
@@ -168,7 +170,7 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
   const closing = stage === 'running' ? 'Close (it keeps running)' : stage === 'review' || stage === 'loading' ? 'Cancel' : 'Close'
   return (
     <ConfirmDialog title={title} onClose={onClose}>
-      {stage === 'loading' && <p className="text-sm" style={{ color: 'var(--text-muted)' }} role="status">Reading what the update would do…</p>}
+      {stage === 'loading' && <PlanLoading />}
       {stage === 'error' && <Notice tone="crit">{error}</Notice>}
 
       {plan && stage === 'review' && (
@@ -227,6 +229,7 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
       <div className="flex flex-wrap gap-2">
         {stage === 'review' && plan && waitingSince === null && <Btn kind="primary" disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => void start()}>{isBusy(plan) ? `${updateLabel(plan.app.name, plan.app.latest)} anyway` : updateLabel(plan.app.name, plan.app.latest)}</Btn>}
         {stage === 'review' && plan && waitingSince === null && isBusy(plan) && <Btn disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => { setWaitedMs(0); setWaitingSince(Date.now()) }}>Update when idle</Btn>}
+        {stage === 'error' && <Btn kind="primary" onClick={() => void readPlan(fixes)}>Try again</Btn>}
         {stage === 'review' && waitingSince !== null && <Btn onClick={() => setWaitingSince(null)}>Stop waiting</Btn>}
         <Btn onClick={onClose}>{closing}</Btn>
       </div>

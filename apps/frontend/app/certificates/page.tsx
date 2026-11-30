@@ -10,7 +10,7 @@ import { PolicyStrip } from '@/components/certificates/PolicyStrip'
 import { Inventory } from '@/components/certificates/Inventory'
 import { ManagedList, neverIssued } from '@/components/certificates/Managed'
 import { Probes } from '@/components/certificates/Probes'
-import { HousekeepingList, KIND_EFFECT, KIND_LABEL } from '@/components/certificates/Housekeeping'
+import { HousekeepingList, KIND_BUTTON, KIND_EFFECT, KIND_LABEL, KIND_TITLE } from '@/components/certificates/Housekeeping'
 import { EventsList } from '@/components/certificates/Events'
 import { certsHeadline, endpointsEmpty } from '@/lib/certs-summary'
 
@@ -167,7 +167,7 @@ export default function CertificatesPage() {
     + (ov?.managed.filter(m => m.status === 'failed').length ?? 0)
   const chips: StatChip[] = ov ? [
     { label: 'managed', value: ov.managed.length },
-    { label: 'expiring in 14 days', value: expiring, tone: expiring ? 'warn' : undefined },
+    { label: 'certificates expiring in 14 days', value: expiring, tone: expiring ? 'warn' : undefined },
     { label: 'failing', value: failing, tone: failing ? 'crit' : 'good' },
     { label: 'certificates seen', value: inventory.length },
   ] : []
@@ -277,13 +277,13 @@ export default function CertificatesPage() {
       )}
 
       {applying && (
-        <ConfirmDialog title="Apply housekeeping?" onClose={() => setApplying(null)}>
+        <ConfirmDialog title={KIND_TITLE[applying.kind]} onClose={() => setApplying(null)}>
           <p className="text-sm" style={{ color: 'var(--text-soft)' }}>
             {KIND_LABEL[applying.kind]}: <span className="font-mono">{applying.names.join(', ') || applying.id}</span>
           </p>
           <p className="text-sm" style={{ color: 'var(--text-soft)' }}>{KIND_EFFECT[applying.kind]}</p>
           <div className="flex justify-end gap-2">
-            <Btn kind="danger" onClick={confirmApply}>Apply</Btn>
+            <Btn kind="danger" onClick={confirmApply}>{KIND_BUTTON[applying.kind]}</Btn>
             <Btn onClick={() => setApplying(null)}>Cancel</Btn>
           </div>
         </ConfirmDialog>

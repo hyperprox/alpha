@@ -28,7 +28,14 @@ export function ReconfirmModal({ onDone, onClose }: { onDone: (until: number) =>
           <GhostButton type="button" onClick={onClose}>Cancel</GhostButton>
           <PrimaryButton type="submit" disabled={busy || !password}>{busy ? 'Checking...' : 'Confirm'}</PrimaryButton>
         </div>
-        {busy && <BusyNote>Checking with the vault — this can take several seconds.</BusyNote>}
+        {busy && (
+          <div className="space-y-2">
+            <div role="progressbar" aria-label="Checking with the vault" className="h-1 w-full overflow-hidden rounded" style={{ background: 'var(--border-dim)' }}>
+              <div className="h-full w-1/3 rounded animate-pulse" style={{ background: 'var(--accent)' }} />
+            </div>
+            <BusyNote>Checking with the vault. This can take several seconds.</BusyNote>
+          </div>
+        )}
       </form>
     </Modal>
   )

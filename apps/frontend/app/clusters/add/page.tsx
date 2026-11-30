@@ -58,10 +58,12 @@ export default function AddServerPage() {
   const [preview, setPreview] = useState<{ certificate: Cert; connectingTo: { device: string; owner: string | null } | null; why: string | null; monitoring: string[]; hash: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [previewErr, setPreviewErr] = useState<string | null>(null)
+  const [retry, setRetry] = useState(0)
   const [added, setAdded] = useState<{ id: string; name: string; nodes: string[]; version: string } | null>(null)
 
   // A different address or port means a different certificate: any manual compare starts again.
-  useEffect(() => { setCert(null); setWhy(null); setMatches(false); setPreview(null) }, [address, port])
+  useEffect(() => { setCert(null); setWhy(null); setMatches(false); setPreview(null); setPreviewErr(null) }, [address, port])
 
   // Before the password: what is at that address and what would be installed, shown in the same form. Reads only:
   // no token, no login. Connect sends back its hash, so nothing different from what is shown here can be done.
@@ -70,13 +72,14 @@ export default function AddServerPage() {
     if (!a || !/^\d+$/.test(port)) return
     const t = setTimeout(async () => {
       const r = await apiJson<{ data: { certificate: Cert; connectingTo: { device: string; owner: string | null } | null; why: string | null; monitoring: string[]; hash: string } }>('/api/clusters/add-preview', 'POST', { address: a, port: Number(port) })
-      if (!r.ok) return
+      if (!r.ok) { setPreviewErr(`Cannot reach ${a}:${port}: ${r.error ?? 'no answer'}`); return }
+      setPreviewErr(null)
       const d = r.body!.data
       setPreview(d)
       if (!d.connectingTo) { setCert(d.certificate); setWhy(d.why) }
     }, 700)
     return () => clearTimeout(t)
-  }, [address, port])
+  }, [address, port, retry])
 
   // Connect starts the add as a job (confirmed once); the page polls until it answers. Pressing Connect again
   // for the same server while it runs joins the same job, and after a stop part way it picks up where it stopped.
@@ -157,6 +160,20 @@ export default function AddServerPage() {
                 <div><label style={LABEL}>Port</label><input style={INPUT} value={port} inputMode="numeric" onChange={e => setPort(e.target.value.replace(/\D/g, '').slice(0, 5))} /></div>
               </div>
               <div><label style={LABEL}>Note (optional)</label><input style={INPUT} value={note} maxLength={500} onChange={e => setNote(e.target.value)} /></div>
+              {previewErr && <Notice kind="error">{previewErr} <button type="button" onClick={() => { setPreviewErr(null); setRetry(n => n + 1) }} className={styles.btn}>Try again</button></Notice>}
+              {cert && (
+                <div className="flex flex-col gap-2 rounded-[10px] border p-3" style={{ borderColor: 'var(--warn)' }}>
+                  <p className="text-sm font-semibold" style={{ color: 'var(--warn)' }}>Required: compare this server&apos;s certificate</p>
+                  {why && <p className="text-sm" style={{ color: 'var(--text)' }}>{why}</p>}
+                  <div className="font-mono text-sm break-all" style={{ color: 'var(--remote)' }}>{cert.fingerprint}</div>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>For {cert.altNames.join(', ') || cert.subject} · issued by {cert.issuer} · valid until {cert.validTo}. In its Shell:</p>
+                  <Code lines={['openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pveproxy-ssl.pem 2>/dev/null || openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pve-ssl.pem']} />
+                  <label className="flex gap-2 items-start text-sm" style={{ color: 'var(--text)' }}>
+                    <input type="checkbox" checked={matches} onChange={e => setMatches(e.target.checked)} className="mt-1" />
+                    <span>I compared it: it matches the fingerprint that server shows. HyperProx will refuse the connection if it ever changes.</span>
+                  </label>
+                </div>
+              )}
             </Step>
 
             <Step n={2} title="Make an admin key on that server">
@@ -186,20 +203,9 @@ export default function AddServerPage() {
                 <textarea style={{ ...INPUT, height: 90, padding: 8, fontFamily: 'var(--font-mono)', fontSize: 12 }} value={nodeKey} onChange={e => setNodeKey(e.target.value)} /></details>
               <label className="flex gap-2 items-start text-sm" style={{ color: 'var(--text)' }}><input type="checkbox" className="mt-1" checked={monitoring} onChange={e => setMonitoring(e.target.checked)} /><span>Install monitoring on its nodes{preview ? `: ${preview.monitoring.join(' ')}` : ' (node_exporter only; nothing is upgraded or removed)'}</span></label>
               <label className="flex gap-2 items-start text-sm" style={{ color: 'var(--text)' }}><input type="checkbox" className="mt-1" checked={sending} onChange={e => setSending(e.target.checked)} /><span>Check that Send files can reach it</span></label>
-              {cert && (
-                <div className="flex flex-col gap-2 rounded-[10px] border p-3" style={{ borderColor: 'var(--warn)' }}>
-                  {why && <p className="text-sm" style={{ color: 'var(--text)' }}>{why}</p>}
-                  <div className="font-mono text-sm break-all" style={{ color: 'var(--remote)' }}>{cert.fingerprint}</div>
-                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>For {cert.altNames.join(', ') || cert.subject} · issued by {cert.issuer} · valid until {cert.validTo}. In its Shell:</p>
-                  <Code lines={['openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pveproxy-ssl.pem 2>/dev/null || openssl x509 -noout -fingerprint -sha256 -in /etc/pve/local/pve-ssl.pem']} />
-                  <label className="flex gap-2 items-start text-sm" style={{ color: 'var(--text)' }}>
-                    <input type="checkbox" checked={matches} onChange={e => setMatches(e.target.checked)} className="mt-1" />
-                    <span>I compared it: it matches the fingerprint that server shows. HyperProx will refuse the connection if it ever changes.</span>
-                  </label>
-                </div>
-              )}
               {preview?.connectingTo && <p className="text-sm font-semibold" style={{ color: 'var(--good)' }}>Connecting to {preview.connectingTo.device}{preview.connectingTo.owner ? ` owned by ${preview.connectingTo.owner}` : ''}.</p>}
               {err && <Notice kind="error">{err}</Notice>}
+              {!ready && busy === null && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Connect turns on when {[!name.trim() && 'the name', !address.trim() && 'the address', !tokenId.trim() && 'the token ID', !secret.trim() && 'the token secret', address.trim() && !preview && !previewErr && 'the address check finishes', previewErr && 'the address can be reached', cert && !matches && 'you have compared the certificate (step 1)'].filter(Boolean).join(', ') || 'everything above is filled in'}.</p>}
               <div><button disabled={!ready || busy !== null} onClick={connect} className={`${styles.btn} ${styles.btnPri}`}>{busy === 'connect' ? 'Connecting and setting up…' : 'Connect'}</button></div>
               {busy === 'connect' && <BusyNote>Checking the certificate, the token and each node. This can take a minute.</BusyNote>}
             </Step>

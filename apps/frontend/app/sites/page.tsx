@@ -48,6 +48,13 @@ const SITE_TABS = [
 type SiteTab = typeof SITE_TABS[number]['id']
 const isTab = (v: string | null): v is SiteTab => SITE_TABS.some(t => t.id === v)
 
+/** The public name of a site (its domain), when it has one. */
+function siteHost(s: { url?: string | null; domain?: string | null }): string | null {
+  if (s.domain) return s.domain
+  if (!s.url) return null
+  try { return new URL(s.url).host } catch { return null }
+}
+
 export default function SitesPage() {
   const [sites, setSites] = useState<Site[]>([])
   const [recipes, setRecipes] = useState<SiteRecipe[]>([])
@@ -94,16 +101,22 @@ export default function SitesPage() {
   const say = (id: string, text: string) => setNote(n => ({ ...n, [id]: text }))
 
   const health = async (s: Site) => {
-    setBusy(s.id + 'h')
+    setBusy(s.id + 'h'); say(s.id, '')
     const r = await apiJson<{ data: { checks: Array<{ url: string; ok: boolean; detail: string }> } }>(`/api/sites/${s.id}/health`)
     setBusy('')
-    say(s.id, r.ok ? r.body!.data.checks.map(c => `${c.ok ? '✓' : '✕'} ${c.url} ${c.detail}`).join('  ') : r.error ?? 'Could not check.')
+    if (!r.ok) { say(s.id, r.error ?? 'Could not check.'); return }
+    const checks = r.body!.data.checks
+    const bad = checks.filter(c => !c.ok).length
+    const when = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    const verdict = checks.length === 0 ? 'nothing to check' : bad === 0 ? 'all good' : `${bad} of ${checks.length} failing`
+    say(s.id, [`Checked ${when}: ${verdict}`, ...checks.map(c => `${c.ok ? '✓' : '✕'} ${c.url} ${c.detail}`)].join('\n'))
   }
   const pull = async (s: Site) => {
-    setBusy(s.id + 'p')
+    setBusy(s.id + 'p'); say(s.id, '')
     const r = await apiJson<{ data: { output: string } }>(`/api/sites/${s.id}/pull`, 'POST')
     setBusy('')
-    say(s.id, r.ok ? r.body!.data.output : r.error ?? 'The pull failed.')
+    const when = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    say(s.id, r.ok ? `Pulled ${when}:\n${r.body!.data.output}` : r.error ?? 'The pull failed.')
   }
 
   // The window opens on the click itself, so the browser does not block it; the sign-in is POSTed into it. The sign-in
@@ -185,13 +198,14 @@ export default function SitesPage() {
               <div className={styles.row} style={{ flexWrap: 'wrap' }}>
                 <h2 className="font-display" style={{ margin: 0, fontSize: 20, fontWeight: 600, color: 'var(--text-bright)' }}>{s.name}</h2>
                 <span className={styles.tag}>{r?.name ?? ADOPTED_LABEL[s.recipeId] ?? s.recipeId}</span>
+                {siteHost(s) && <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-muted)', overflowWrap: 'anywhere' }}>{siteHost(s)}</span>}
                 <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6 }}>
                   {s.container === 'gone' && <Pill tone="bad">Container gone</Pill>}
                   <Pill tone={s.url ? 'good' : 'accent'}>{s.url ? 'published' : 'local only'}</Pill>
                 </span>
               </div>
               {metrics[s.id] && <SiteSparkRow site={metrics[s.id]} />}
-              <Tiles label={`${s.name} facts`} items={[{ label: 'CT', value: s.vmid }, { label: 'node', value: s.node }, { label: 'address', value: s.ip ?? '—' }]} />
+              <Tiles label={`${s.name} facts`} items={[{ label: 'Container', value: s.vmid }, { label: 'node', value: s.node }, { label: 'address', value: s.ip ?? '—' }]} />
               {s.recipeId === 'ghost' && <GhostCard siteId={s.id} name={s.name} />}
               <div className={styles.row} style={{ flexWrap: 'wrap', gap: 8 }}>
                 {(s.url ?? s.localUrl) && <a className={`${styles.btn} ${styles.btnPri}`} href={s.url ?? s.localUrl!} target="_blank" rel="noreferrer">Open site</a>}
@@ -204,7 +218,7 @@ export default function SitesPage() {
                 <button type="button" className={styles.btn} style={{ marginLeft: 'auto', color: 'var(--crit)' }} onClick={() => setDeleting(s)}>{s.adopted ? 'Stop tracking' : 'Delete'}</button>
               </div>
               {s.container === 'gone' && (
-                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>CT {s.vmid} no longer exists on the cluster. Delete removes what is left of this site (its record, and its DNS record and proxy host if they are still there).</p>
+                <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>Container {s.vmid} no longer exists on the cluster. Delete removes what is left of this site (its record, and its DNS record and proxy host if they are still there).</p>
               )}
               {shown && (
                 <div className={styles.callout}>

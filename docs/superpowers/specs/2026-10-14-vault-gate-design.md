@@ -2,6 +2,8 @@
 
 Status: design, for review. Not yet planned or built.
 
+Note: this is a design, and parts of it are not built. `hyperprox update`, `hyperprox rollback`, `hyperprox uninstall` and `hyperprox --force-reset` do not exist yet; `bin/hyperprox` lists what does.
+
 ## Why
 
 HyperProx can see and change everything it manages: hypervisor, guests, network, DNS, proxy, certificates.

@@ -475,7 +475,7 @@ export function headlineOf(nodes: NodeLoad[], score: BalanceScore, goal: Balance
   const top = [...live].sort((a, b) => b[m].p95 - a[m].p95)
   const hi = top[0], lo = top[top.length - 1]
   const share = m === 'mem' ? hi.memShare : hi.cpuShare
-  return `Uneven: ${hi.node} carries ${pct(share)} of the ${m === 'mem' ? 'memory in use' : 'CPU work'} and runs at ${pct(hi[m].p95)} of its own; ${lo.node} at ${pct(lo[m].p95)}.`
+  return `Uneven by ${m === 'mem' ? 'memory' : 'CPU'}: ${hi.node} carries ${pct(share)} of the ${m === 'mem' ? 'memory in use' : 'CPU work'} and runs at ${pct(hi[m].p95)} of its own; ${lo.node} at ${pct(lo[m].p95)}.`
 }
 
 /** Hours, in the last `hours`, that the spread was above the line (and the hours of readings looked at). */

@@ -12,7 +12,7 @@ import { Icon, styles as s } from '@/components/visual/kit'
 /** Which icon a plug-in id gets in the switcher and the HUD. */
 export const PLUGIN_ICON: Record<string, string> = {
   'home-assistant': 'home', plex: 'play', arrstack: 'arr', unmanic: 'encode', mikrotik: 'router', meshcentral: 'mesh',
-  qnap: 'encode', pbs: 'lock', asus: 'router', nextcloud: 'cloud', homepage: 'home', haproxy: 'router', nginx: 'router', caddy: 'lock', envoy: 'mesh', pihole: 'lock', adguard: 'lock', '3proxy': 'proxy', k3s: 'mesh', 'apt-cacher-ng': 'arr', immich: 'cloud', openwebui: 'cloud',  ollama: "cloud", lldap: 'lock', authelia: 'lock', authentik: 'lock',
+  qnap: 'storage', pbs: 'lock', asus: 'router', nextcloud: 'cloud', homepage: 'home', haproxy: 'proxy', nginx: 'proxy', caddy: 'lock', envoy: 'mesh', pihole: 'lock', adguard: 'lock', '3proxy': 'proxy', k3s: 'mesh', 'apt-cacher-ng': 'arr', immich: 'cloud', openwebui: 'cloud',  ollama: "cloud", lldap: 'lock', authelia: 'lock', authentik: 'lock',
 }
 
 // ── plug-in switcher ─────────────────────────────────────────────────────────
@@ -64,11 +64,11 @@ export function PluginSwitcher({ current }: { current: string }) {
 }
 
 /** The old stat tiles and tables, folded away at the bottom of a page. */
-export function DetailsSection({ children, count }: { children: ReactNode; count: number }) {
+export function DetailsSection({ children, count }: { children: ReactNode; count?: number }) {
   return (
     <details className={s.panel}>
       <summary className={s.panelTitle} style={{ cursor: 'pointer', margin: 0, minHeight: 32, alignItems: 'center' }}>
-        Details <small>{count} table{count === 1 ? '' : 's'} · every row, filterable</small>
+        Details{count !== undefined && <small> {count} table{count === 1 ? '' : 's'} · every row</small>}
       </summary>
       <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 16 }}>{children}</div>
     </details>

@@ -15,23 +15,29 @@ import type { UpdatesAllPlan, UpdatesCard, UpdatesCardProgram, UpdatesPlan } fro
 import type { AppEntry } from './app-update'
 import { isNewer } from './app-update'
 
+/** An app entry, and whether its guest is excluded by the update policy (read for the card, never planned). */
+export type CardEntry = AppEntry & { excluded?: boolean }
+export const EXCLUDED_WORDS = 'Excluded by your update policy'
+
 /** The provider ids a plug-in declares. */
 export function providerIdsOf(regs: Array<{ pluginId: string; provider: { id: string } }>, pluginId: string): string[] {
   return regs.filter(r => r.pluginId === pluginId).map(r => r.provider.id)
 }
 
 /** The first thing that keeps this app from being updated from here, in words; null when nothing does. */
-export function blockedWhy(e: AppEntry): string | null {
+export function blockedWhy(e: CardEntry): string | null {
+  if (e.excluded) return EXCLUDED_WORDS
   if (e.app.mode === 'off') return `apps.${e.app.provider} is off in the update policy`
   const b = e.app.issues.find(i => i.blocking)
   return b ? b.message : null
 }
 
-export function programOf(e: AppEntry): UpdatesCardProgram {
+export function programOf(e: CardEntry): UpdatesCardProgram {
   return {
     kind: 'update', name: e.app.name, where: `${e.guestName} (${e.guestType === 'lxc' ? 'ct' : 'vm'} ${e.vmid})`,
     installed: e.app.installed, latest: e.app.latest, updateAvailable: e.updateAvailable, notes: e.app.notes, notesUrl: e.app.notesUrl ?? null,
     ref: { vmid: e.vmid, provider: e.app.provider, key: e.app.key }, blocked: e.updateAvailable ? blockedWhy(e) : null,
+    ...(e.excluded ? { excluded: true } : {}),
     ...(e.app.error ? { error: e.app.error } : {}),
   }
 }
@@ -44,17 +50,17 @@ export function shownOf(s: ShownUpdate): UpdatesCardProgram {
 }
 
 /** Entries that "Update all" would run: an update is waiting, the policy allows it, and nothing blocks it. */
-export function runnable(entries: AppEntry[]): AppEntry[] {
+export function runnable(entries: CardEntry[]): CardEntry[] {
   return entries.filter(e => e.updateAvailable && !blockedWhy(e) && e.app.approvalId)
 }
 
-export function buildCard(plugin: string, entries: AppEntry[], shown: ShownUpdate[], checkedAt: string | null): UpdatesCard {
+export function buildCard(plugin: string, entries: CardEntry[], shown: ShownUpdate[], checkedAt: string | null): UpdatesCard {
   const programs = [...entries.map(programOf), ...shown.map(shownOf)]
   const n = runnable(entries).length
   return { plugin, checkedAt, programs, updatable: n, updateAll: n > 1 }
 }
 
-export function buildAllPlanView(plugin: string, entries: AppEntry[], plan: UpdatesPlan & { planHash?: string }, select: string[], approve: string[]): UpdatesAllPlan {
+export function buildAllPlanView(plugin: string, entries: CardEntry[], plan: UpdatesPlan & { planHash?: string }, select: string[], approve: string[]): UpdatesAllPlan {
   const run = runnable(entries)
   const skipped = entries.filter(e => e.updateAvailable && !run.includes(e)).map(e => ({ name: e.app.name, why: blockedWhy(e) ?? 'No approval is available for it.' }))
   const guests = [...new Map(run.map(e => [e.vmid, e])).values()]

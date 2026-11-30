@@ -178,7 +178,7 @@ export function HostPalette({
                         <button
                           onClick={() => onRemove(host)}
                           title={`Remove ${host.name}`}
-                          className="mr-1 hidden h-5 w-5 flex-shrink-0 items-center justify-center rounded group-hover:flex hover:bg-hover"
+                          className="mr-1 hidden h-5 w-5 flex-shrink-0 items-center justify-center rounded group-hover:flex focus-visible:flex [@media(hover:none)]:flex hover:bg-hover"
                           style={{ color: 'var(--text-dim)' }}
                         >
                           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8}>

@@ -95,3 +95,9 @@
   .step::before { width: 28px; height: 28px; font-size: .8rem; }
   .step:not(:last-child)::after { left: 13px; top: 42px; }
 }
+
+/* Finger-sized tile buttons on touch screens. */
+@media (pointer: coarse) {
+  .mini { min-height: 44px; }
+  .tab { min-height: 44px; }
+}

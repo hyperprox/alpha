@@ -158,7 +158,9 @@
   .col { padding-top: calc(56px + env(safe-area-inset-top, 0px)); }
   .collapseBtn { display: none; }
   .top { position: static; background: transparent; }
-  .search { display: none; }
+  /* Just the magnifier on a phone: there is no / key to press. */
+  .search { min-width: 0; padding: 0 11px; }
+  .search .searchText, .search kbd { display: none; }
   /* The phone bar already carries the badge. */
   .tools .demo { display: none; }
 }
@@ -196,4 +198,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .rail, .live i { transition: none; animation: none; }
+}
+
+/* Sign out / Lock now in the session badge: a finger-sized target on touch screens. */
+@media (pointer: coarse) {
+  .sessionBtn { min-height: 44px; }
 }

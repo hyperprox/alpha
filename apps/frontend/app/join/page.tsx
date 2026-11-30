@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { apiJson } from '@/lib/api'
-import { BusyNote, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
+import { BusyNote, CopyButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
 import { ThemeToggle } from '@/components/layout/ThemeToggle'
 import { MIN_PASSWORD, joinToken } from '@/lib/users-view'
 import s from '../login/login.module.css'
@@ -114,6 +114,7 @@ export default function JoinPage() {
           {step === 'done' && (<>
             <p className={s.lead}>Your account is ready. Read this key fingerprint to whoever invited you: they confirm it matches, and then you can sign in.</p>
             <code className="block text-center text-base select-all" style={{ fontFamily: 'var(--font-mono)', letterSpacing: '0.05em' }}>{fingerprint}</code>
+            {fingerprint && <div className="flex justify-center"><CopyButton text={fingerprint} label="Copy fingerprint" /></div>}
             <a href="/login" className="text-sm" style={{ color: 'var(--accent)', textAlign: 'center' }}>Go to sign-in</a>
           </>)}
         </div>

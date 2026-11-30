@@ -4,6 +4,19 @@ import type { CertsPolicyStatus } from '@hyperprox/types'
 import { Badge, Icon, Notice, StagingBadge, fmtDateTime } from './ui'
 import { styles } from '@/components/visual/kit'
 
+/** Hours since the last probe when it is older than a day and a bit (a daily check should never be older), else null. */
+function staleHours(checkedAt: string | null | undefined): number | null {
+  if (!checkedAt) return null
+  const t = Date.parse(checkedAt)
+  if (!Number.isFinite(t)) return null
+  const h = (Date.now() - t) / 3_600_000
+  return h > 26 ? h : null
+}
+function staleText(h: number): string {
+  const d = Math.floor(h / 24)
+  return d >= 2 ? `${d} days` : `${Math.floor(h)} hours`
+}
+
 export function PolicyStrip({ policy, error, checkedAt, refreshing, onCheck }: {
   policy: CertsPolicyStatus | null
   error: string | null
@@ -30,6 +43,9 @@ export function PolicyStrip({ policy, error, checkedAt, refreshing, onCheck }: {
                 </span>
               )}
               {checkedAt && <span className="font-mono text-xs" style={{ color: 'var(--text-dim)' }}>last probed {fmtDateTime(checkedAt)}</span>}
+              {staleHours(checkedAt) !== null && (
+                <Badge tone="warn">Last checked {staleText(staleHours(checkedAt)!)} ago: the counts above may be out of date. Press Check now.</Badge>
+              )}
             </>
           ) : (
             <span className="text-sm" style={{ color: 'var(--text-muted)' }}>{error ? 'Policy status unavailable' : 'Reading policy...'}</span>

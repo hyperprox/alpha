@@ -68,7 +68,7 @@ export function MoveDialog({ sid, name, to, onClose, onDone }: { sid: string; na
               Bandwidth limit (MiB/s)
               <input inputMode="numeric" value={bw} onChange={e => setBw(e.target.value.replace(/[^\d]/g, ''))} aria-label="Bandwidth limit in MiB/s"
                 style={{ ...SELECT, width: 90 }} onBlur={() => { const n = Number(bw); if (n >= 1) void check(n * 1024) }} />
-              <span className="text-xs" style={{ color: 'var(--text-dim)' }}>Corosync shares this network: a lower limit is gentler on the cluster heartbeat.</span>
+              <span className="text-xs" style={{ color: 'var(--text-dim)' }}>The cluster heartbeat (corosync) shares this network: a lower limit is gentler on it.</span>
             </label>
           )}
         </>

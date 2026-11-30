@@ -28,7 +28,16 @@ export interface CopyView {
   preferred: boolean
   /** The suggestion: keep this one. Only a suggestion, nothing is removed without a person choosing it. */
   keep: boolean
+  /** Radarr or Sonarr has this very file (or, when they could not be read, we cannot tell: treated as owned). */
+  owned: boolean
+  /** A person may choose to remove it. Never the copy to keep, and never one an Arr owns. */
+  removable: boolean
+  /** Why not, in plain words, when it is not. */
+  why: string | null
 }
+
+/** What Radarr and Sonarr hold: every movie file path, every series folder, or that they could not be read. */
+export interface OwnerInfo { files: Set<string>; seriesPaths: string[]; unreadable: boolean }
 
 export type GroupedRow = LibraryRow & {
   /** Every library the title is in (a row filtered by library matches any of them). */
@@ -73,7 +82,7 @@ function signature(r: LibraryRow, m: ItemMeta | undefined): string {
 const patternsOf = (preferred: string | undefined): string[] =>
   (preferred ?? '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean)
 
-export function groupRows(rows: LibraryRow[], meta: Map<string, ItemMeta>, preferred?: string): GroupedRow[] {
+export function groupRows(rows: LibraryRow[], meta: Map<string, ItemMeta>, preferred?: string, owners?: OwnerInfo): GroupedRow[] {
   const pats = patternsOf(preferred)
   const out: GroupedRow[] = []
   for (const idxs of sameTitle(rows, meta)) {
@@ -92,13 +101,23 @@ export function groupRows(rows: LibraryRow[], meta: Map<string, ItemMeta>, prefe
         files: m?.files.map(f => f.path) ?? [], folder: m?.folder ?? null,
         sizeBytes: filesBytes ?? first.sizeBytes, via: first.via,
         preferred: pats.some(p => where.includes(p)), keep: false,
+        owned: !!owners && (owners.unreadable || (m?.files ?? []).some(f => owners.files.has(f.path) || owners.seriesPaths.some(sp => f.path.startsWith(`${sp}/`)))),
+        removable: false, why: null,
       }
     })
     // The suggestion: a folder the person prefers, else the copy the Arr manages, else the biggest.
     const arrPath = (c: CopyView) => { const m = meta.get(`${members[0].kind}:${c.ratingKey}`)?.managed?.path; return m && c.files.some(f => f.startsWith(m)) }
-    const rank = (c: CopyView) => (c.preferred ? 2 : 0) + (arrPath(c) ? 1 : 0)
+    const rank = (c: CopyView) => (c.preferred ? 2 : 0) + (c.owned || arrPath(c) ? 1 : 0)
     copies.sort((a, b) => rank(b) - rank(a) || (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))
     copies[0].keep = true
+    for (const c of copies) {
+      c.why = c.keep ? 'This is the copy suggested to keep.'
+        : owners?.unreadable ? 'Radarr or Sonarr did not answer, so it cannot be told whether they own this copy.'
+        : c.owned ? 'Radarr or Sonarr owns this copy. Remove the film there instead.'
+        : c.files.length !== 1 ? 'This copy is made of several files.'
+        : null
+      c.removable = c.why === null
+    }
 
     const keepRow = members.find(r => r.ratingKey === copies[0].ratingKey) ?? members[0]
     const row: GroupedRow = {
