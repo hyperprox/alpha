@@ -3,8 +3,7 @@
 // =============================================================================
 //  HyperProx — a local plug-in's page
 //
-//  The page itself lives in the git-ignored apps/frontend/local-plugins/<id> and is listed by
-//  scripts/local-plugins.js; this only finds it and loads it. Its API is /api/local/<id>, which is admin
+//  An extra page added to this install when it is built; this only finds it and loads it. Its API is /api/local/<id>, which is admin
 //  only (the page says so plainly when the signed-in person is not).
 // =============================================================================
 

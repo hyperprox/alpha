@@ -423,7 +423,7 @@ export const mikrotikPlugin: Plugin = {
       { key: 'url',      label: 'Router address', type: 'url',    required: true,
         hint: 'https://192.168.1.1 — enable the REST service under IP → Services → www-ssl.' },
       { key: 'username', label: 'Username',       type: 'text',   required: true,
-        hint: 'A read-only user is enough, and is what this plug-in expects.' },
+        hint: 'A read-only user is enough to look. To make changes (fixed addresses, port forwards, blocks) the user needs a group with the write policy.' },
       { key: 'password', label: 'Password',       type: 'secret', required: true },
       { key: 'wan',      label: 'WAN interface(s)', type: 'text', required: false,
         hint: 'Leave blank to detect it from the default route — set it only if that guesses wrong.' },
@@ -512,13 +512,6 @@ export const mikrotikPlugin: Plugin = {
         value: `${busiest.name !== '—' ? busiest.name : busiest.ip} · ${mbps(busiest.down)}↓ ${mbps(busiest.up)}↑ Mbps`,
       })
     }
-
-    // A few of them by name, so the tile answers "who" and not only "how many".
-    const named = liveAll
-      .map(a => ({ ip: a.address as string, name: nameByIp.get(a.address) }))
-      .filter(d => d.name)
-      .slice(0, 3)
-    for (const d of named) rows.push({ label: d.name!.slice(0, 18), value: d.ip })
 
     rows.push({ label: 'Router', value: `${resource['board-name'] ?? 'RouterOS'} · ${resource.version ?? ''}`.trim() })
     rows.push({ label: 'Load', value: `CPU ${cpu}% · up ${humaniseUptime(String(resource.uptime ?? ''))}`,

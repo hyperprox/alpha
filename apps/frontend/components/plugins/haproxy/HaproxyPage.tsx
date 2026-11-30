@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
+import { askConfirm } from '@/lib/confirm-bus'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { BusyNote, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
@@ -158,11 +159,13 @@ function LoadBalancer({ inst, algorithms, onRemoved }: { inst: Instance; algorit
   const [lb, setLb] = useState(false)
   const inFlight = useRef(false)
 
+  const [readAt, setReadAt] = useState<Date | null>(null)
   const load = useCallback(async () => {
     if (inFlight.current) return
     inFlight.current = true
     const r = await apiJson<{ data: { ok: boolean; reading?: Reading; error?: string } }>(`${API}/instances/${inst.id}/reading`)
     inFlight.current = false
+    if (r.ok) setReadAt(new Date())
     setData(r.ok ? r.body!.data : { ok: false, error: r.error ?? 'Could not read HAProxy.' })
   }, [inst.id])
 
@@ -184,14 +187,14 @@ function LoadBalancer({ inst, algorithms, onRemoved }: { inst: Instance; algorit
 
   const fix = (p: Problem, f: Problem['fixes'][number]) => {
     if (f.id === 'add-server') { const b = data?.reading?.backends.find(x => x.name === p.backend); if (b) setManage(b); return }
-    if (f.confirm && !window.confirm(f.confirm)) return
+    if (f.confirm && !(await askConfirm({ summary: f.confirm }))) return
     let server = p.server
     if (f.id === 'ready' && !server) server = data?.reading?.backends.find(x => x.name === p.backend)?.servers.find(s => s.state === 'maint' || s.state === 'drain')?.name
     void act(f.id, { backend: p.backend, ...(server ? { server } : {}) }, `${p.id}:${f.id}`)
   }
 
   const disconnect = async () => {
-    if (!window.confirm(`Disconnect ${inst.name} from HyperProx? HAProxy itself keeps running untouched, and HyperProx will not connect it again by itself.`)) return
+    if (!(await askConfirm({ summary: `Disconnect ${inst.name} from HyperProx? HAProxy itself keeps running untouched, and HyperProx will not connect it again by itself.` }))) return
     const r = await apiJson(`${API}/instances/${inst.id}`, 'DELETE')
     if (r.ok) onRemoved(); else setNote({ text: r.error ?? 'Could not disconnect.', ok: false })
   }
@@ -212,10 +215,10 @@ function LoadBalancer({ inst, algorithms, onRemoved }: { inst: Instance; algorit
                 <button type="button" className={vs.btn} onClick={() => void load()}><Icon name="check" size={14} /> Refresh</button>
                 {inst.saves && <button type="button" className={`${vs.btn} ${vs.btnPri}`} onClick={() => setLb(true)}>Proxy load balancing</button>}
                 <button type="button" className={vs.btn} onClick={() => void disconnect()}>Disconnect</button>
-                <small>live · every 10 s</small>
+                <small>live · every 10 s{readAt ? ` · read ${readAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}</small>
               </div>
             } />
-          {!inst.saves && <Notice kind="info">This HAProxy has no Data Plane API connected, so changes made here are runtime only: they last until it restarts. A HAProxy installed from the Catalogue can save changes too.</Notice>}
+          {!inst.saves && <Notice kind="info">This HAProxy has no Data Plane API connected, so changes made here are lost when it restarts. A HAProxy installed from the Catalogue can save changes too.</Notice>}
           {note && <p className="text-sm" role="status" style={{ color: note.ok ? 'var(--good)' : 'var(--warn-2)' }}>
             {note.scope && note.scope !== 'none' && <span className={h.scope} data-scope={note.scope}>{note.scope === 'runtime' ? 'Runtime only · ' : 'Saved · '}</span>}{note.text}</p>}
           <Panel title="Problems" sub={r.problems.length ? `${r.problems.length}` : undefined}>
@@ -249,7 +252,7 @@ function ServerSheet({ b, s, saves, busy, onClose, act }: { b: BackendView; s: S
   const base = { backend: b.name, server: s.name }
   const run = async (action: string, body: Record<string, unknown>, confirmId?: string) => {
     const c = confirmId ? confirmText(confirmId, b.name, s.name, persist) : null
-    if (c && !window.confirm(c)) return
+    if (c && !(await askConfirm({ summary: c }))) return
     if (await act(action, { ...base, ...body, persist }, action)) onClose()
   }
   return (
@@ -323,7 +326,7 @@ function BackendSheet({ b, saves, algorithms, busy, onClose, act }: { b: Backend
           </select>
           <small style={{ color: 'var(--text-soft)' }}>{algorithms[algo]}</small>
           <div className={h.row}><button type="button" className={`${vs.btn} ${vs.btnPri}`} disabled={busy !== null || algo === b.algorithm}
-            onClick={() => { const c = confirmText('balance', b.name, null, true); if (c && window.confirm(c)) void act('balance', { backend: b.name, algorithm: algo }).then(ok => ok && onClose()) }}>Use {algo} (saved)</button></div>
+            onClick={async () => { const c = confirmText('balance', b.name, null, true); if (c && await askConfirm({ summary: c })) void act('balance', { backend: b.name, algorithm: algo }).then(ok => ok && onClose()) }}>Use {algo} (saved)</button></div>
         </>) : <small style={{ color: 'var(--text-dim)' }}>Currently {b.algorithm ?? 'unknown'}. Changing it needs the Data Plane API (a Catalogue install has it): HAProxy cannot change it at runtime.</small>}
       </div>
       <div className={h.group}><span>Add a server</span>
@@ -414,7 +417,7 @@ function LoadBalanceModal({ inst, algorithms, onClose, onDone }: { inst: Instanc
   }, [job])
   const problems = lbProblems(f)
   const go = async () => {
-    if (!window.confirm(`Create the backend for ${f.name} across ${f.guests.length} guests${f.hostname ? ` for ${f.hostname}` : ''}? It is saved to HAProxy's configuration (checked with haproxy -c, then HAProxy reloads).`)) return
+    if (!(await askConfirm({ summary: `Create the backend for ${f.name} across ${f.guests.length} guests${f.hostname ? ` for ${f.hostname}` : ''}? It is saved to HAProxy's configuration (checked with haproxy -c, then HAProxy reloads).` }))) return
     setBusy(true); setErr(null)
     const body = lbBody(f)
     const r = await apiJson<{ data: { message: string; publishJob?: string; publishProblem?: string } }>(`${API}/instances/${inst.id}/load-balance`, 'POST', body)

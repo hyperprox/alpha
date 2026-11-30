@@ -23,7 +23,7 @@ import { useSession } from '@/lib/session'
 import { BusyNote, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } from '@/components/vault/ui'
 import { Feed, HudHeader, Icon, Panel, Tiles, styles as vs } from '@/components/visual/kit'
 import { DetailsSection, PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
-import { AutoConnectedNote } from '@/components/plugins/AutoConnect'
+import { AutoConnectPanel, AutoConnectedNote } from '@/components/plugins/AutoConnect'
 import k from './k3s.module.css'
 import { DrainSummary, NetworkView, NodeCard, ProblemCard, WorkloadTile } from './parts'
 import { ago, confirmText, healthWord, type Cluster, type DrainPlan, type Fix, type Reading, type Waiting } from './logic'
@@ -130,12 +130,12 @@ function ClusterView({ c, admin, onRemoved }: { c: Cluster; admin: boolean; onRe
           </div>
           {r.version.upgrade && (
             <p className={k.upgrade} role="status"><Icon name="warn" size={14} /> A newer stable K3s is out: <b>{r.version.upgrade}</b> (this cluster runs {r.version.current}).
-              Upgrade one node at a time: drain it, run K3s&apos;s install with the new version, uncordon it.</p>
+              Upgrade one node at a time: use its Drain button, run K3s&apos;s install with the new version on that machine, then use its Uncordon button.</p>
           )}
           {note && <p className="text-sm" role="status" style={{ color: note.ok ? 'var(--good)' : 'var(--warn-2)' }}>{note.text}</p>}
           {r.missing.length > 0 && <Notice kind="info">Not read this time: {r.missing.join(', ')}. (Node CPU and memory come from metrics-server, which takes a minute after a start.)</Notice>}
 
-          <Panel title="Pods in trouble" sub={r.problems.length ? 'each with what can fix it' : undefined}>
+          <Panel title="Pods in trouble" sub={r.problems.length ? (admin ? 'each with what can fix it' : 'an admin can fix these') : undefined}>
             {r.problems.length === 0 ? <p className="text-sm" style={{ color: 'var(--good)' }}>No pod is crashing, pending or restarting.</p> : (
               <div className={k.problems}>{r.problems.map(p => <ProblemCard key={`${p.namespace}/${p.name}`} p={p} admin={admin} busy={busy} onFix={f => void onFix(f)} />)}</div>
             )}
@@ -176,7 +176,7 @@ function ClusterView({ c, admin, onRemoved }: { c: Cluster; admin: boolean; onRe
           <DetailsSection count={3}>
             <section className="rounded-lg border p-3 text-sm" style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text-soft)' }}>
               <p>Reads use HyperProx&apos;s read-only account <code>hyperprox-reader</code> in kube-system (no secrets, no config maps). The buttons use a second account, <code>hyperprox-operator</code>, used for nothing else; admission policies in the cluster stop it from changing what a workload runs (only its restart time) and a node beyond cordoning. A roll back uses the admin login, after you confirm it.</p>
-              <p className="mt-2">The admin kubeconfig{c.hasJoinToken ? ' and the join token are' : ' is'} in the vault ({`plugin/k3s.${c.id}.admin`}), where an admin can reveal {c.hasJoinToken ? 'them' : 'it'}. The Kubernetes API stays on your network: HyperProx gives it no public name.</p>
+              <p className="mt-2">The admin kubeconfig{c.hasJoinToken ? ' and the join token are' : ' is'} in the vault, under this cluster's K3s entry, where an admin can reveal {c.hasJoinToken ? 'them' : 'it'}. The Kubernetes API stays on your network: HyperProx gives it no public name.</p>
               {c.url && <p className="mt-2 font-mono">{c.url} · CA {c.caFingerprint.slice(0, 29)}…</p>}
             </section>
             {admin && <RemoveCluster c={c} onRemoved={onRemoved} />}
@@ -314,6 +314,7 @@ export function K3sPage() {
         {admin && waiting.length > 0 && !adding && (
           <Notice kind="warn">{waiting.length === 1 ? waiting[0].message : `${waiting.length} Kubernetes APIs were found that HyperProx could not read a K3s login from (${waiting.map(w => w.label).join(', ')}). Use "Connect a cluster" with each one's kubeconfig.`}</Notice>
         )}
+        {admin && <AutoConnectPanel plugins={['k3s']} onChanged={() => void reload()} />}
         {adding && <ConnectForm waiting={waiting} onCancel={() => setAdding(false)} onSaved={() => { setAdding(false); void reload() }} />}
         {list && list.length === 0 && !adding && (
           <Notice kind="info">No K3s cluster yet. {admin ? 'Install one from the Catalogue (K3s), and it is connected here by itself; a K3s server HyperProx finds on your guests is connected by itself too.' : 'An admin can install one from the Catalogue.'}</Notice>

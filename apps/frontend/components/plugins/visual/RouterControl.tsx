@@ -96,7 +96,7 @@ export function FixedAddresses({ c, canAct, busy, onPlan }: { c: Control; canAct
   return (
     <Panel title="Fixed addresses" sub={`${c.leases.length} FIXED`} label="Fixed addresses">
       <p className={s.note}>A fixed address means the router always gives that device the same address, so port forwards and firewall rules keep pointing at the right thing.</p>
-      {loose.length === 0 ? <p className={s.empty}>Every device the router can see already has a fixed address.</p> : (
+      {loose.length === 0 ? <p className={s.empty}>{c.devices.length === 0 ? 'The router has not listed any devices yet.' : 'Every device the router can see already has a fixed address.'}</p> : (
         <ul style={list} aria-label="Devices whose address can change">
           {loose.map(d => (
             <li key={d.mac} style={li}>
@@ -255,7 +255,7 @@ export function ControlPanels(p: {
   /** An undo that needs the person to tick first (it would open a risky port, or point a forward at HyperProx again). */
   undoAsk?: { id: string; text: string } | null; onUndoConfirm?: (id: string) => void; onUndoCancel?: () => void
 }) {
-  const note = p.canAct && p.c.canWrite === false ? 'This router login can only read, so HyperProx cannot change anything. Give that router user a group with the write policy first.' : !p.canAct ? 'Only an admin can change the router.' : null
+  const note = p.canAct && p.c.canWrite === false ? 'This router login can only read, so HyperProx cannot change anything. In the router, put that user in a group that has the write policy (System, Users, Groups), then try again.' : !p.canAct ? 'Only an admin can change the router.' : null
   return (
     <>
       {note && <p className={s.note} style={{ color: 'var(--warn)' }}>{note}</p>}

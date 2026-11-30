@@ -15,7 +15,7 @@
 // =============================================================================
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { IN_PAGE } from '@/lib/confirm-bus'
+import { IN_PAGE, askConfirm } from '@/lib/confirm-bus'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { BusyNote, GhostButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
@@ -144,15 +144,19 @@ const JOB_WORD = { prune: 'Prune', gc: 'GC', verify: 'Verify', sync: 'Sync' } as
 function CoveragePanel({ server }: { server: Server }) {
   const [data, setData] = useState<{ ok: boolean; clusters?: Coverage[]; error?: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [at, setAt] = useState<Date | null>(null)
   const check = async () => {
     setBusy(true)
     const r = await apiJson<{ data: { ok: boolean; clusters?: Coverage[]; error?: string } }>(`${API}/instances/${server.id}/coverage`)
     setBusy(false)
+    setAt(new Date())
     setData(r.ok ? r.body!.data : { ok: false, error: r.error ?? 'The cross-check could not be made.' })
   }
+  // It is read-only, so it runs when the server opens instead of waiting for a click.
+  useEffect(() => { void check() }, [server.id]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Panel title="Cluster cross-check" sub="guests with no backup here" actions={<button type="button" className={vs.btn} disabled={busy} onClick={() => void check()}>{busy ? 'Checking…' : data ? 'Check again' : 'Check'}</button>}>
-      {!data && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Compares every guest of the clusters HyperProx manages that use this server as storage with the backup groups here. Read-only.</p>}
+    <Panel title="Cluster cross-check" sub={at ? `guests with no backup here · checked ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'guests with no backup here'} actions={<button type="button" className={vs.btn} disabled={busy} onClick={() => void check()}>{busy ? 'Checking…' : data ? 'Check again' : 'Check'}</button>}>
+      {!data && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>{busy ? 'Checking… ' : ''}Compares every guest of the clusters HyperProx manages that use this server as storage with the backup groups here. Read-only.</p>}
       {data && !data.ok && <Notice kind="error">{data.error}</Notice>}
       {data?.ok && !data.clusters?.length && <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No cluster HyperProx manages has this server as a storage.</p>}
       {data?.ok && data.clusters?.map(c => (
@@ -282,7 +286,7 @@ function ServerView({ s }: { s: Server }) {
           <CoveragePanel server={s} />
 
           <div onClickCapture={() => void openDetails()}>
-            <DetailsSection count={detail?.tables?.length ?? 4}>
+            <DetailsSection count={detail?.tables?.length}>
               {!detail && <BusyNote>Reading…</BusyNote>}
               {detail && !detail.ok && <Notice kind="error">{detail.error}</Notice>}
               {detail?.ok && (detail.tables ?? []).map((t: any) => (
@@ -377,7 +381,7 @@ function ServerForm({ s, onSaved, onCancel }: { s: Server | null; onSaved: () =>
 
   // For a server with management on that cannot be reached any more (turning management off needs the server).
   const forget = async () => {
-    if (!s?.manage || !window.confirm(`Forget ${s.name} here, without reaching it? Its manage token ${s.manage.tokenId} may stay on that server and could still delete backups there. Delete it by hand on that server if it comes back. Use this only if the server is gone.`)) return
+    if (!s?.manage || !(await askConfirm({ summary: `Forget ${s.name} here, without reaching it? Its manage token ${s.manage.tokenId} may stay on that server and could still delete backups there. Delete it by hand on that server if it comes back. Use this only if the server is gone.` }))) return
     const r = await apiJson<{ data: { message: string } }>(`${API}/instances/${s.id}/forget`, 'POST', {}, IN_PAGE)
     if (!r.ok) { setErr(r.error ?? 'Could not forget it'); return }
     window.alert(r.body!.data.message)
@@ -385,7 +389,7 @@ function ServerForm({ s, onSaved, onCancel }: { s: Server | null; onSaved: () =>
   }
 
   const remove = async () => {
-    if (!s || !window.confirm(`Remove ${s.name} from HyperProx? Its token is deleted from the vault. The backup server and its backups are not touched.`)) return
+    if (!s || !(await askConfirm({ summary: `Remove ${s.name} from HyperProx? Its token is deleted from the vault. The backup server and its backups are not touched.` }))) return
     const r = await apiJson(`${API}/instances/${s.id}`, 'DELETE', undefined, IN_PAGE)
     if (!r.ok) { setErr(r.error ?? 'Could not remove'); return }
     onSaved()
@@ -408,8 +412,12 @@ function ServerForm({ s, onSaved, onCancel }: { s: Server | null; onSaved: () =>
         </Notice>
       ) : (
       <Notice kind="info">
-        Give HyperProx its own read-only API token. In the backup server&apos;s shell (or its web interface: Configuration → Access Control) run:
-        <code className="mt-2 block whitespace-pre-wrap break-all font-mono text-[12px]">{TOKEN_STEPS.join('\n')}</code>
+        Signing in does all of this for you. Use a pasted token only if you would rather not give HyperProx a login, even once.
+        <details className="mt-2">
+          <summary className="cursor-pointer">Show the steps to do by hand</summary>
+          Give HyperProx its own read-only API token. In the backup server&apos;s shell (or its web interface: Configuration → Access Control) run:
+          <code className="mt-2 block whitespace-pre-wrap break-all font-mono text-[12px]">{TOKEN_STEPS.join('\n')}</code>
+        </details>
         The Audit role on / gives Datastore.Audit and Sys.Audit: HyperProx can read everything this page shows and change nothing.
         &quot;Verify now&quot; also needs Datastore.Verify on that datastore (the DatastoreReader role on /datastore/&lt;name&gt;); without it the server refuses, and the page says so. GC runs on the server&apos;s own schedule.
         Paste the token id (hyperprox@pbs!readonly) and the secret PBS showed once. HyperProx checks the connection, pins the server&apos;s certificate and keeps the token in the vault.

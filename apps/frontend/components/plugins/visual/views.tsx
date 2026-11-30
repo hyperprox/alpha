@@ -443,14 +443,11 @@ export function MeshView({ v }: { v: MeshVisual }) {
     )
   }
   return (
-    <section className={pg.ghost} aria-label="Connect MeshCentral">
-      <h2>Connect MeshCentral to see devices</h2>
+    <section className={pg.ghost} aria-label="MeshCentral">
+      <h2>MeshCentral is kept up to date here</h2>
       <p style={{ margin: 0 }}>
-        Today this plug-in keeps MeshCentral updated from the Updates page. Connected, this page shows every computer
-        MeshCentral manages as a tile (name, operating system, group, online ones glowing), each with a remote-desktop
-        button, which is coming next. To read the device list HyperProx needs:
+        This plug-in keeps MeshCentral updated from the Updates page. It does not list your devices.
       </p>
-      <ul>{v.needs.map(n => <li key={n}>{n}</li>)}</ul>
       {v.publicUrl && <p className={s.note} style={{ color: 'var(--text-muted)' }}>MeshCentral: <a href={v.publicUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--hx-accent)' }}>{v.publicUrl}</a></p>}
     </section>
   )
