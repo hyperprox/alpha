@@ -21,6 +21,18 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — Load balancing keeps headroom
+
+### New
+- Load balancing no longer suggests a move that would leave the node it goes to short of room. By default no move may take a node above 75% memory or 70% CPU, and a move that lands close to those limits has to gain twice as much to be worth it. Both limits are in Settings.
+- **Placement pins.** Under any guest on the Load balancing page you can choose Keep on this node, Never move, Avoid these nodes or Prefer these nodes, and the plan respects it and says "pinned by you".
+- Each node can now be marked Infrastructure (keep extra headroom) or Don't fill (never a destination), and can keep some memory for itself, which counts as in use.
+- A new **Moves not suggested** list under the plan shows each move that was looked at and the limit that stopped it, for example "would push this node's RAM to 82% (limit 75%)".
+
+### Improved
+- A move that would leave its destination busier than the node it came from is now explained in that list instead of silently skipped.
+    - Technical: new settings `destMemMax`, `destCpuMax`, `pins`, `nodeRoles`; `PUT/DELETE /api/placement/guests/:type/:vmid/pin` and `/api/placement/nodes/:node/role` (admin, audited); `BalancePlan.notSuggested`.
+
 ## 2026-11-30 — Change your mind about a download
 
 ### New
