@@ -61,6 +61,7 @@ import { homepageRoutes }       from './routes/homepage'
 import { webProxyRoutes }       from './routes/webproxy'
 import { fwdProxyRoutes }       from './routes/fwdproxy'
 import { aptCacheRoutes }       from './routes/aptcache'
+import { templatesRoutes }       from './routes/templates'
 import { immichRoutes }         from './routes/immich'
 import { openWebuiRoutes }      from './routes/openwebui'
 import { ollamaRoutes as ollamaPluginRoutes } from './routes/ollama-plugin'
@@ -237,6 +238,7 @@ async function main() {
   for (const kind of ['nginx', 'caddy', 'envoy'] as const) await server.register(webProxyRoutes(kind), { prefix: `/api/plugins/${kind}` })
   await server.register(fwdProxyRoutes,        { prefix: '/api/plugins/3proxy' })
   await server.register(aptCacheRoutes,        { prefix: '/api/plugins/apt-cacher-ng' })
+  await server.register(templatesRoutes,       { prefix: '/api/templates' })
   await server.register(immichRoutes,          { prefix: '/api/plugins/immich' })
   await server.register(openWebuiRoutes,       { prefix: '/api/plugins/openwebui' })
   await server.register(ollamaPluginRoutes,    { prefix: '/api/plugins/ollama' })

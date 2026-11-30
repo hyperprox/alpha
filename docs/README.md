@@ -15,6 +15,7 @@ Start with the [README](../README.md) for the pitch and the one-line install.
 - [Proxy and DNS](features/proxy-and-dns.md) (more in [Proxies](proxy.md)) · [Certificates](features/certificates.md) (more in [Certificates](certificates.md)) · [VPN](features/vpn.md) (more in [remote access](remote-access.md))
 - [Storage and monitoring](features/storage-and-monitoring.md) · [Monitoring, power and GPUs](features/monitoring.md) · [Notifications](notifications.md)
 - [Updates](features/updates.md) (more in [Updates, in depth](updates.md))
+- [Templates](features/templates.md) (container templates, ISO images, VM templates, cloud-init, create from template)
 - [AI assistant](features/ai-assistant.md)
 - [Websites](features/websites.md)
 - [Settings](features/settings.md)

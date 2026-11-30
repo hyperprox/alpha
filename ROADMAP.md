@@ -51,6 +51,7 @@ if something changed since the preview, and is read back afterwards.
 
 - Every VM and container in one list with power actions, snapshots and migration within a cluster.
 - Create a container from any template or a VM from any ISO on any node. Delete is confirmed on the page.
+- **Templates** (`lib/templates`, 2026-11-30): browse and download container templates and ISO images (by address, with a checksum), turn a stopped VM into a template, clone it (linked or full), build a cloud-init template from an official Debian or Ubuntu image, and create containers and VMs from any template with a checked plan, a suggested node, ID and address, a login kept in the vault, and optional HA and backup job.
 - **Guest config editor** (`lib/guest-config`): cores, memory, swap, start-up order, tags, DNS, network
   cards, disks and mount points. Each change is previewed, refused if the guest changed meanwhile, and
   read back.
@@ -394,10 +395,7 @@ session.** Today consoles, templates, Ceph maintenance and backups still send yo
 
 Also not built, and wanted:
 
-- **Templates and cloning**: convert a guest to a template, full or linked clones, bulk clones with a
-  naming pattern and sequential addresses, a cloud-init editor for VMs, and provisioning profiles (a named
-  bundle of cores, memory, storage, network and features) so "a standard Docker container here" stops being
-  a checklist someone remembers.
+- **Bulk clones and provisioning profiles**: many clones at once with a naming pattern and sequential addresses, and a named bundle of cores, memory, storage, network and features so "a standard Docker container here" stops being a checklist someone remembers.
 - **Configuration export**: a point-in-time export of HyperProx's configuration, with secrets encrypted by a
   passphrase, that a fresh install can restore.
 - **The rest of the vault design**: temporary users, owner recovery, and the audit timeline
