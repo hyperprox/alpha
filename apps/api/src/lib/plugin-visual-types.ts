@@ -146,4 +146,52 @@ export interface MeshVisual {
   devices?:  Array<{ id: string; name: string; os: string | null; online: boolean; group: string | null }>
 }
 
-export type PluginVisual = PlexVisual | ArrVisual | UnmanicVisual | RouterVisual | MeshVisual
+export interface JellyfinSessionVisual {
+  /** The show for an episode, else the title. */
+  title:     string
+  episode:   string | null
+  /** "S2 · E5" for an episode. */
+  number:    string | null
+  year:      number | null
+  mediaType: string
+  user:      string
+  player:    string
+  /** "direct play", "direct stream" (container remux) or "transcode". */
+  mode:      string
+  /** "playing" or "paused". */
+  state:     string
+  /** 0 to 100. */
+  progress:  number
+  /** This stream's bitrate in megabits per second (0 when Jellyfin does not say). */
+  mbps:      number
+  /** Why it transcodes, in words ("the video codec is not supported"). Empty unless it transcodes. */
+  reasons:   string[]
+  /** "NVENC", "VAAPI" ... when the transcode uses hardware, else null. */
+  hardware:  string | null
+}
+
+export interface JellyfinProblem {
+  /** Stable key the fix button names: 'scan-stuck', 'transcode-failing', 'update'. 'unreachable' has no key to press here. */
+  id:      'scan-stuck' | 'transcode-failing' | 'update' | 'unreachable'
+  level:   'error' | 'warning' | 'notice'
+  message: string
+  /** What the button does, in words. Absent when nothing can be pressed. */
+  fix?:    { id: 'rescan' | 'restart' | 'update'; label: string }
+  /** A page of HyperProx to read next (GPU sharing). */
+  link?:   { label: string; href: string }
+}
+
+export interface JellyfinVisual {
+  kind:      'jellyfin'
+  sessions:  JellyfinSessionVisual[]
+  counts:    { streams: number; transcodes: number; direct: number }
+  bandwidth: { totalMbps: number }
+  /** Each library, its type and how many items it holds. */
+  libraries: Array<{ name: string; type: string; count: number; paths: string[] }>
+  /** Newest first. `at` is milliseconds since the epoch, or null. */
+  recent:    Array<{ at: number | null; user: string; title: string; what: string }>
+  server?:   { version: string; name: string }
+  problems:  JellyfinProblem[]
+}
+
+export type PluginVisual = PlexVisual | ArrVisual | UnmanicVisual | RouterVisual | MeshVisual | JellyfinVisual

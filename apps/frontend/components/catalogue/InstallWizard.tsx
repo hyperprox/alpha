@@ -16,6 +16,7 @@ import { alpha } from '@/lib/theme'
 import { ArrPicker, type ArrNames, type ArrVpn } from './ArrPicker'
 import { GhostButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
 import { PbsLocation } from './PbsLocation'
+import { MediaFolders, type MediaFolderChoice } from './MediaFolders'
 import { PublishBlock, type PublishChoice } from './PublishBlock'
 import { UsbPicker } from './UsbPicker'
 import { BalanceOnInstall } from '@/components/plugins/haproxy/BalanceOnInstall'
@@ -153,6 +154,11 @@ export function InstallWizard({ recipe, onClose, onStarted, initialOptions }: {
   const isHaproxy = recipe.id === 'haproxy'
   const [balance, setBalance] = useState<LbForm | null>(null)
   const balanceOk = !isHaproxy || balance === null || lbProblems(balance).length === 0
+
+  // The Media folders step: recipes that finish with libraries made from the chosen folders.
+  const takesFolders = recipe.id === 'jellyfin'
+  const [mediaFolders, setMediaFolders] = useState<MediaFolderChoice[]>([])
+  const [mediaBlocked, setMediaBlocked] = useState(false)
 
   const isArr = recipe.id === 'arr-stack'
   const [arrOpts, setArrOpts] = useState<Record<string, string>>(() => Object.fromEntries((recipe.options ?? []).map(o => [o.key, o.default ?? ''])))
@@ -330,6 +336,7 @@ export function InstallWizard({ recipe, onClose, onStarted, initialOptions }: {
       if (mode === 'static' && (!ip || (identity?.ip?.problems.length ?? 0) > 0)) return false
       if (unknowns.length && !addressAck) return false
       if (!overrideOk) return false
+      if (takesFolders && mediaBlocked) return false
       return true
     }
     return true
@@ -345,6 +352,7 @@ export function InstallWizard({ recipe, onClose, onStarted, initialOptions }: {
       ...(overrideNeed ? { namingConfirm } : {}),
       ...((recipe.pointNetwork || recipe.publishable) && publish ? { publish } : {}),
       ...(options.length ? { options: opts } : {}),
+      ...(takesFolders && mediaFolders.length ? { mediaFolders } : {}),
       ...(isHaproxy && balance ? { balance: lbBody(balance) } : {}),
       // The VPN login goes to the vault at the preview, never into the plan; names only when some are given.
       ...(isTc ? { options: tcOpts } : {}),
@@ -617,6 +625,7 @@ export function InstallWizard({ recipe, onClose, onStarted, initialOptions }: {
                   )
                 })}
               </div>
+              {takesFolders && selected?.verdict.eligible && <MediaFolders recipeId={recipe.id} node={selected.node} value={mediaFolders} onChange={setMediaFolders} onProblems={setMediaBlocked} />}
               {isTc && selected?.verdict.eligible && <NodeHardware node={selected.node} choice={tcOpts.TC_ACCEL} />}
               {recipe.id === 'immich' && selected?.verdict.eligible && <NodeHardware node={selected.node} choice={opts.IMMICH_ACCEL || 'cpu'} />}
               {recipe.id === 'home-assistant' && selected?.verdict.eligible && <UsbPicker node={selected.node} value={opts.HA_USB ?? ''} onChange={v => setOpts(o => ({ ...o, HA_USB: v }))} />}
