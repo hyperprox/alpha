@@ -30,6 +30,17 @@ export function PrimaryButton(p: React.ButtonHTMLAttributes<HTMLButtonElement>) 
   )
 }
 
+/** The red button for a destructive action: white on the warning colour, readable in both themes. */
+export function DangerButton(p: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      {...p}
+      className={`${v.btn} ${v.pri} ${p.className ?? ''}`}
+      style={{ height: 42, background: 'var(--crit)', color: 'var(--accent-ink)', ...p.style }}
+    />
+  )
+}
+
 export function GhostButton(p: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button
@@ -73,6 +84,13 @@ export function BusyNote({ children }: { children: React.ReactNode }) {
 export const Z_DIALOG = 50
 export const Z_RECONFIRM = 70
 
+/** True when a text box inside the dialog has something typed: a stray tap outside must not throw that away. */
+function hasTypedText(root: HTMLElement | null): boolean {
+  if (!root) return false
+  const boxes = root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])')
+  return Array.from(boxes).some(b => b.value.trim() !== '')
+}
+
 export function Modal({ title, onClose, children, footer, top }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode
   /** A confirmation or the master-password prompt: drawn on document.body above every other dialog, whichever was rendered first. */
   top?: boolean }) {
@@ -81,7 +99,7 @@ export function Modal({ title, onClose, children, footer, top }: { title: string
   useFocusTrap(box, onClose)
   const frame = (
     <div className="fixed inset-0 flex items-end sm:items-center justify-center p-4" style={{ zIndex: top ? Z_RECONFIRM : Z_DIALOG, background: 'var(--scrim)', backdropFilter: 'blur(4px)' }}
-         onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+         onMouseDown={e => { if (e.target === e.currentTarget && !hasTypedText(box.current)) onClose() }}>
       <div ref={box} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={v.dialog}>
         <div className={v.head}>
           <h2 className={v.title}>{title}</h2>
@@ -114,7 +132,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
   }
   return (
     <button type="button" onClick={copy} className={v.copy}
-            style={{ height: 32, color: done ? 'var(--good)' : 'var(--text-soft)', borderColor: done ? 'var(--good)' : undefined }}>
+            style={{ minHeight: 32, color: done ? 'var(--good)' : 'var(--text-soft)', borderColor: done ? 'var(--good)' : undefined }}>
       {done ? 'Copied' : label}
     </button>
   )
