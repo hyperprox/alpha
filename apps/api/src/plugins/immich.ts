@@ -36,7 +36,9 @@ export function tileOf(o: ImmichOverview): PluginTileData {
       { label: 'Users', value: String(o.users.length) },
       { label: 'Version', value: o.version ?? 'unknown', ...(o.update.available ? { tone: 'warn' as const } : {}) },
       { label: 'Update', value: o.update.available ? `${o.update.latest} available` : 'up to date', tone: o.update.available ? 'warn' as const : 'good' as const },
-      { label: 'Jobs', value: busy ? `${plural(busy, 'job')} running` : 'idle', tone: bad ? 'bad' as const : warn ? 'warn' as const : 'good' as const },
+      o.problems.length
+        ? { label: 'Problem', value: [...o.problems].sort((a, b) => (a.severity === 'bad' ? 0 : 1) - (b.severity === 'bad' ? 0 : 1))[0].title, tone: bad ? 'bad' as const : 'warn' as const }
+        : { label: 'Jobs', value: busy ? `${plural(busy, 'job')} running` : 'idle', tone: 'good' as const },
     ],
     tone: bad ? 'bad' : warn ? 'warn' : 'good',
   }

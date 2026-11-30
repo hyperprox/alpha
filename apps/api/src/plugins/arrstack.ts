@@ -456,10 +456,9 @@ export const arrstackPlugin: Plugin = {
     if (Array.isArray(indexers)) {
       const on = indexers.filter((i: any) => i.enable).length
       const off = indexers.length - on
-      rows.push({ label: 'Indexers', value: off ? `${on} on · ${off} off` : `${on} searching`, tone: on ? (off ? 'warn' : 'good') : 'bad' })
+      rows.push({ label: 'Indexers', value: off ? `${on} on · ${off} off` : `${on} searching`, tone: on ? 'good' : 'bad' })
     }
     for (const k of down) rows.push({ label: k === 'sonarr' ? 'Sonarr' : k === 'radarr' ? 'Radarr' : 'Lidarr', value: 'unreachable', tone: 'bad' })
-    rows.push({ label: 'Counted as', value: `${q.services.lidarr.configured ? 'shows, films and artists' : 'shows and films'}, not episodes or torrents` })
 
     return {
       headline: down.length === configured.length && configured.length ? 'Not reachable' : sm.text,

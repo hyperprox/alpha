@@ -43,9 +43,16 @@ export function tileOf(rows: CardRow[]): PluginTileData {
   if (!rows.length) throw notYet()
   const lines = rows.map(lineOf)
   const bad = lines.filter(l => l.tone !== 'good')
+  // One cache: the rows say what is behind the headline (hit ratio, disk), not the headline again.
+  const r1 = rows.length === 1 && rows[0].ok && rows[0].reading?.active ? rows[0].reading : null
+  const detail = r1 ? [
+    { label: 'From cache', value: `${pct(r1.byteHitRatio)} in ${r1.hours} h`, tone: 'good' as const },
+    { label: 'Saved', value: size(r1.totals.hitBytes), tone: 'good' as const },
+    ...(r1.disk && r1.disk.sizeKb ? [{ label: 'Disk used', value: pct(r1.disk.usedKb / r1.disk.sizeKb), tone: (r1.disk.usedKb / r1.disk.sizeKb >= 0.9 ? 'warn' : 'good') as 'good' | 'warn' }] : []),
+  ] : null
   return {
     headline: bad.length ? (rows.length === 1 ? bad[0].value : `${bad[0].label}: ${bad[0].value}`) : rows.length === 1 ? lines[0].value : `${rows.length} caches running`,
-    rows: lines,
+    rows: detail ?? lines,
     tone: lines.some(l => l.tone === 'bad') ? 'bad' : bad.length ? 'warn' : 'good',
   }
 }
