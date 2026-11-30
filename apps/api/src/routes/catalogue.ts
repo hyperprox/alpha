@@ -11,6 +11,7 @@ import { sendFailure } from '../lib/failure'
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import { pickMediaServer, serversFromSettings } from '../lib/arr/media-server'
 import { CATALOGUE, CATEGORY_LABELS, findRecipe } from '../lib/catalogue'
+import { standardRoutes } from './catalogue-standard'
 import {
   getInstallJob, readAdminCredential, previewInstall, applyPreview, removeFailedInstall, getPreview, cleanupCandidates, runningInstalls,
   wizardView, identityView, placementFor, spreadNodes, nextIdOf, checkIdentity, readVmidRule, saveVmidRule, WizardRefusal, finishSeerr, seerrWaiting,
@@ -119,6 +120,9 @@ export function buildCatalogueRoutes(overrides: Partial<CatalogueRouteDeps> = {}
     ...overrides,
   }
   return async (fastify) => {
+
+  // The Catalogue standard: the seven points for an installed app, and "Set this up" for each missing one.
+  await fastify.register(standardRoutes(deps.detected), { prefix: '/standard' })
 
   // GET / — what can be installed, and what is already here
   fastify.get('/', async (_req, reply) => {
@@ -355,13 +359,15 @@ export function buildCatalogueRoutes(overrides: Partial<CatalogueRouteDeps> = {}
       ...(b.balance && typeof b.balance === 'object' && !Array.isArray(b.balance) ? { balance: b.balance } : {}),
       // Ghost's SMTP password: straight to the vault by the preview, never kept in the plan.
       ...(typeof b.ghostSmtpPassword === 'string' && b.ghostSmtpPassword ? { ghostSmtpPassword: b.ghostSmtpPassword } : {}),
+      // The Catalogue standard's switches (backup, monitoring, update policy, plug-in); only booleans are read.
+      ...(b.standard && typeof b.standard === 'object' && !Array.isArray(b.standard) ? { standard: b.standard } : {}),
     }
     if (!findRecipe(input.recipeId)) return reply.status(404).send({ success: false, error: 'No such recipe' })
     try {
       const r = await previewInstall(input, owner, deps.wizard)
       if (!r.preview) return reply.status(422).send({ success: false, error: 'The plan cannot be used as it is.', problems: r.errors, warnings: r.warnings, unknowns: r.unknowns ?? [] })
       const p = r.preview
-      return reply.send({ success: true, data: { previewId: p.id, plan: p.plan, checks: p.checks, warnings: p.warnings, expiresAt: p.expiresAt } })
+      return reply.send({ success: true, data: { previewId: p.id, plan: p.plan, checks: p.checks, warnings: p.warnings, expiresAt: p.expiresAt, standard: r.standard ?? [] } })
     } catch (e) { return refusal(reply, e) }
   })
 

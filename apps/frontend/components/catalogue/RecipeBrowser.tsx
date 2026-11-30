@@ -14,6 +14,7 @@ import { Pill, styles } from '@/components/visual/kit'
 import { groupByCategory, matchesFilter, requirementsLine } from './browse'
 import type { WizardRecipe } from './InstallWizard'
 import { AppUpdates } from './AppUpdates'
+import { InstalledStandard } from './StandardChecklist'
 import Link from 'next/link'
 import { allLinks, cardSummary, pluginHref, quickLinks, type AppInfo } from './app-info'
 
@@ -202,6 +203,13 @@ export function RecipeBrowser(p: {
               </ul>
             )}
             {hereOf(current).some(x => x.guest) && <AppUpdates recipe={current} vmids={[...new Set(hereOf(current).flatMap(x => (x.guest ? [x.guest.vmid] : [])))]} />}
+            {/* The seven-point standard for each guest this app runs in, with "Set this up" for every missing point. */}
+            {[...new Set(hereOf(current).flatMap(x => (x.guest ? [x.guest.vmid] : [])))].map(v => (
+              <div key={v} aria-label={`Standard for guest ${v}`}>
+                {hereOf(current).filter(x => x.guest).length > 1 && <p className="font-mono" style={{ margin: '0 0 4px', fontSize: 11, color: 'var(--text-dim)' }}>Guest {v}</p>}
+                <InstalledStandard recipe={current} vmid={v} />
+              </div>
+            ))}
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               {act(current)}{p.extra?.(current)}
               {current.installedAt && <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>installed {fmtInstalled(current.installedAt)}</span>}

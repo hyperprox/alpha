@@ -18,6 +18,7 @@ import { GhostButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/v
 import { PbsLocation } from './PbsLocation'
 import { MediaFolders, type MediaFolderChoice } from './MediaFolders'
 import { PublishBlock, type PublishChoice } from './PublishBlock'
+import { PlanStandard, STD_DEFAULTS, type StdChoices, type StdPlanItem } from './StandardChecklist'
 import { UsbPicker } from './UsbPicker'
 import { BalanceOnInstall } from '@/components/plugins/haproxy/BalanceOnInstall'
 import { lbBody, lbProblems, type LbForm } from '@/components/plugins/haproxy/logic'
@@ -93,6 +94,8 @@ interface Identity {
 }
 interface PreviewData {
   previewId: string; checks: string[]; warnings: string[]; expiresAt: number
+  /** The seven points of the Catalogue standard and what this install does about each. */
+  standard?: StdPlanItem[]
   plan: Record<string, string | number | boolean | Record<string, string>>
 }
 
@@ -215,6 +218,8 @@ export function InstallWizard({ recipe, onClose, onStarted, initialOptions }: {
 
   // Step 5: the held plan.
   const [preview, setPreview] = useState<PreviewData | null>(null)
+  // The Catalogue standard's optional steps (backup, monitoring, update policy, plug-in): all on unless switched off in the review.
+  const [std, setStd] = useState<StdChoices>(STD_DEFAULTS)
   const [problems, setProblems] = useState<string[]>([])
   const [warnings, setWarnings] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -342,9 +347,10 @@ export function InstallWizard({ recipe, onClose, onStarted, initialOptions }: {
     return true
   })()
 
-  const makePreview = async () => {
+  const makePreview = async (stdChoices: StdChoices = std) => {
     setBusy(true); setError(''); setProblems([]); setWarnings([]); setPreview(null)
     const r = await apiJson<{ data: PreviewData }>('/api/catalogue/wizard/preview', 'POST', {
+      standard: stdChoices,
       recipeId: recipe.id, node, vmid, hostname, cores, memoryMb, swapMb, diskGb, storage, bridge,
       ip: mode === 'dhcp' ? 'dhcp' : ip, ...(mode === 'static' && gateway ? { gateway } : {}), ...(dns ? { dns } : {}),
       ...(mode === 'static' && ackedKeys?.length ? { addressAck: ackedKeys } : {}),
@@ -807,6 +813,10 @@ export function InstallWizard({ recipe, onClose, onStarted, initialOptions }: {
                       <p className="font-mono text-[10px] uppercase tracking-[0.14em] mb-1" style={{ color: 'var(--good)' }}>Checked</p>
                       <ul className="space-y-0.5">{preview.checks.map((c, i) => <li key={i} className="text-[13px]" style={{ color: 'var(--text-muted)' }}>✓ {c}</li>)}</ul>
                     </div>
+                  )}
+                  {preview.standard && preview.standard.length > 0 && (
+                    <PlanStandard items={preview.standard} choices={std} disabled={busy}
+                      onChoices={c => { setStd(c); void makePreview(c) }} />
                   )}
                 </>
               )}

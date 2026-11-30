@@ -76,6 +76,7 @@ import { acceptedWarningsRoutes } from './routes/accepted-warnings'
 import { auditRoutes } from './routes/audit'
 import { catalogueRoutes } from './routes/catalogue'
 import { mediaFolderRoutes } from "./routes/media-folders"
+import { startProbes as startAppChecks } from './lib/catalogue-standard/monitor'
 import { siteRoutes } from './routes/sites'
 // Site metrics (lib/site-metrics): routes under /api/site-metrics and the five-minute collector.
 import { registerSiteMetrics } from './lib/site-metrics'
@@ -272,6 +273,8 @@ async function main() {
   await server.register(mediaFolderRoutes(),   { prefix: "/api/catalogue" })
   await server.register(siteRoutes,           { prefix: '/api/sites' })
   await registerSiteMetrics(server)
+  // The Catalogue standard's app checks (one minute each), published as hyperprox_app_up for Prometheus.
+  if (process.env.SITE_METRICS !== 'off') { const stop = startAppChecks(m => server.log.info(m)); server.addHook('onClose', async () => stop()) }
   await server.register(updatesRoutes,        { prefix: '/api/updates' })
   await server.register(updatesWsRoutes,      { prefix: '/ws/updates' })
   await server.register(selfUpdateRoutes,     { prefix: '/api/self-update' })

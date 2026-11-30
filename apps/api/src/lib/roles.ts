@@ -181,6 +181,9 @@ const SITE_METRICS_RECONFIRM: Array<[string, RegExp]> = [
   ['DELETE', /^\/api\/site-metrics\/adopt\/[^/]+$/],
   ['POST',   /^\/api\/site-metrics\/sites\/[^/]+\/log-format\/apply$/],
 ]
+// The Catalogue standard (routes/catalogue-standard.ts): admin for every method; a fix changes the cluster, so it is confirmed too.
+const CATALOGUE_STANDARD = /^\/api\/catalogue\/standard(\/|$)/
+const CATALOGUE_STANDARD_FIX = /^\/api\/catalogue\/standard\/guest\/[^/]+\/fix$/
 const CATALOGUE_RECONFIRM = /^\/api\/catalogue\/wizard\/(apply|jobs\/[^/]+\/(cleanup|finish-seerr))$/
 // Guest config editor (routes/guest-config.ts): reads are viewer like any GET, previews admin by the default
 // rule. Applying a preview writes a cluster-replicated guest config, so it is confirmed on the page; showing one
@@ -493,7 +496,7 @@ export function requiredRole(method: string, path: string): Role | null {
   if (TOKENS.test(p)) return 'admin'
   if (PROXY.test(p)) return (m === 'GET' || m === 'HEAD') && PROXY_READ.test(p) ? 'viewer' : 'admin'
   if (LOCAL.test(p)) return 'admin'
-  if (CATALOGUE_WIZARD.test(p)) return 'admin'
+  if (CATALOGUE_WIZARD.test(p) || CATALOGUE_STANDARD.test(p)) return 'admin'
   if (HOMEPAGE.test(p)) return 'admin'
   if (HAPROXY.test(p)) return 'admin'
   if (FWDPROXY.test(p)) return 'admin'
@@ -617,7 +620,7 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
   if (SETUP_CHECKLIST.test(p)) return true
   // A new Grafana admin password goes straight into the vault, but it is still a credential being replaced.
   if (m === 'POST' && p === '/api/monitoring/grafana-admin/reset') return true
-  if (m === 'POST' && CATALOGUE_RECONFIRM.test(p)) return true
+  if (m === 'POST' && (CATALOGUE_RECONFIRM.test(p) || CATALOGUE_STANDARD_FIX.test(p))) return true
   // Naming & addresses decides which network every new guest lands on.
   if (m === 'PUT' && p === '/api/catalogue/wizard/naming') return true
   if (m === "PUT" && p === "/api/catalogue/wizard/media-folders") return true

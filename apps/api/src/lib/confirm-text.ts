@@ -246,6 +246,13 @@ const RULES: Rule[] = [
   ['POST', /^\/api\/catalogue\/wizard\/apply$/, () => 'Install this app? HyperProx creates the container and sets it up.'],
   ['POST', /^\/api\/catalogue\/wizard\/jobs\/[^/]+\/cleanup$/, () => 'Clean up this failed install? The container it created is destroyed.'],
   ['POST', /^\/api\/catalogue\/wizard\/jobs\/[^/]+\/finish-seerr$/, () => 'Finish setting up Seerr with these choices?'],
+  ['POST', /^\/api\/catalogue\/standard\/guest\/(\d+)\/fix$/, (m, _p, body) => {
+    const what: Record<string, string> = {
+      backup: 'add it to a backup job (or make one)', monitoring: 'check it every minute and alert when it stops answering',
+      updates: 'put it under the update policy', plugin: 'connect its plug-in', address: 'make a DNS record, a proxy host and a certificate for it',
+    }
+    return `Set up guest ${m[1]}: ${what[str(body?.point, 20)] ?? 'bring it up to the Catalogue standard'}?`
+  }],
   ['PUT', /^\/api\/catalogue\/wizard\/naming$/, () => 'Save the naming and address settings? Every new guest follows them.'],
   ['POST', /^\/api\/sites\/[^/]+\/delete$/, () => 'Delete this website? Its DNS, proxy hosts and anything else you chose go with it.'],
   // ── Plug-ins ──

@@ -1,0 +1,11 @@
+groups:
+  - name: hyperprox-catalogue-apps
+    rules:
+      - alert: CatalogueAppDown
+        expr: hyperprox_app_up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.app }} (guest {{ $labels.vmid }}) is not answering"
+          description: "HyperProx's check of {{ $labels.app }} has failed for five minutes."

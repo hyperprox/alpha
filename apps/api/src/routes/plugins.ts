@@ -16,6 +16,7 @@ import {
   runPluginRescueScan, runPluginRescueRun, PluginSettingsError, PluginNotConfigured,
 } from '../lib/plugin-host'
 import { siteMetricsExposition } from '../lib/site-metrics'
+import { exposition as appChecksExposition } from '../lib/catalogue-standard/monitor'
 import { apiTokenStore } from '../lib/api-tokens'
 import { sendFailure, sendRefusal } from '../lib/failure'
 import { deleteProviderCredentials } from '../lib/credentials'
@@ -64,7 +65,7 @@ export const pluginRoutes: FastifyPluginAsync = async (fastify) => {
     }))
 
     // Websites (lib/site-metrics): up, visitors, requests, p95 and certificate days, labelled by site name only.
-    return reply.type('text/plain; version=0.0.4').send(renderExposition(samples, up) + await siteMetricsExposition())
+    return reply.type('text/plain; version=0.0.4').send(renderExposition(samples, up) + await siteMetricsExposition() + await appChecksExposition())
   })
 
 

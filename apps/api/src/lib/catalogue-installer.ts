@@ -80,6 +80,9 @@ import { InstanceStore as HaInstanceStore } from './ha-control/instances'
 import { deleteCredential } from './credentials'
 import { isPrivateV4 as aptCachePrivate } from './aptcache/net'
 import { DEFAULT_CACHE_GB } from './aptcache/recipe'
+import { checkChoices, planStandard, type PlanItem, type StandardChoices } from './catalogue-standard/plan'
+import { runStandardSteps, standardSteps, type StepLike } from './catalogue-standard/steps'
+import type { FixDeps as StandardFixDeps } from './catalogue-standard/fix'
 import {
   planPublish, runPublish, cleanupPublish, recordSite, realPublishDeps, PUBLISH_STEPS,
   type PublishDeps, type PublishPlan, type PublishLedger, type PublishInput,
@@ -229,6 +232,8 @@ export interface InstallDeps {
   knownOllama?: () => Promise<string | null>
   /** The plug-in settings in the vault, for undoing the connection an install made (default: the credential store). */
   pluginCreds?: PluginCreds
+  /** The Catalogue standard's reach (backup jobs, app checks, the update policy, plug-ins); tests pass fakes. */
+  standard?: (by: string) => StandardFixDeps
 }
 
 export interface PluginCreds {
@@ -287,6 +292,9 @@ function realHaproxySetupDeps(): HaproxySetupDeps {
 }
 
 const realDeps = (): InstallDeps => ({
+  // The Catalogue standard's reach, loaded on first use (it reaches the update policy, the plug-ins and Prometheus).
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  standard:   by => (require('./catalogue-standard/deps') as typeof import('./catalogue-standard/deps')).realStandardDeps(by, async () => ({ apps: {}, builtAt: 0, probed: 0, errors: [] })),
   ha:         realHaDeps,
   knownOllama: () => getCredential('ai', 'ollama', 'url').catch(() => null),
   client:     pve(),
@@ -604,7 +612,7 @@ async function runJob(
   job: InstallJob, recipe: CatalogueRecipe, deps: InstallDeps,
   container: () => Promise<{ distro: Distro; ip?: string }>,
   onSettled: () => Promise<void> | void = () => {},
-  ctx: { options?: Record<string, string>; publish?: PublishPlan; arrPublish?: ArrPublishPlan[]; balance?: InstallBalance } = {},
+  ctx: { options?: Record<string, string>; publish?: PublishPlan; arrPublish?: ArrPublishPlan[]; balance?: InstallBalance; standard?: StandardChoices } = {},
 ): Promise<void> {
   const options = ctx.options ?? {}
   const tc = isTranscode(recipe) ? kindOf(recipe.id) : null
@@ -963,6 +971,7 @@ async function runJob(
     const running = job.steps.find(s => s.status === 'running')
     if (running) { running.status = 'failed'; running.detail = e.message }
   } finally {
+    await standardAfter(job, recipe, ctx.standard, deps, 'lxc')
     job.finishedAt = Date.now()
     try { await persistJob(job) }
     catch (e: any) {
@@ -1075,13 +1084,17 @@ export interface InstallPlan {
   offerOllama?: boolean
   /** The media folders chosen in the wizard's Media folders step, checked: mounted into the container and given to the app. */
   mediaFolders?: MediaFolder[]
+  /** The Catalogue standard's optional steps (backup, monitoring, update policy, plug-in), as the plan showed them. */
+  standard?: StandardChoices
   unprivileged: true
 }
 
-export type WizardInput = Omit<InstallPlan, 'template' | 'downloadTemplate' | 'unprivileged' | 'publish' | 'options' | 'arrPublish' | 'balance' | 'mediaFolders'> & {
+export type WizardInput = Omit<InstallPlan, 'template' | 'downloadTemplate' | 'unprivileged' | 'publish' | 'options' | 'arrPublish' | 'balance' | 'mediaFolders' | 'standard'> & {
   options?: Record<string, unknown>
   /** The Media folders step: [{ path, kind, readOnly }]. Checked into `mediaFolders` by the preview. */
   mediaFolders?: unknown
+  /** The Catalogue standard's switches: { backup, monitoring, updates, plugin } (booleans; all on when absent). */
+  standard?: unknown
   /** An Arr Stack's VPN login. Never kept in the plan: the preview puts it in the vault. */
   arrVpn?: Record<string, unknown>
   /** An Arr Stack's public names: one zone, one proxy, a name per app. Checked into `arrPublish` by the preview. */
@@ -1628,8 +1641,9 @@ export class WizardRefusal extends Error {
 /** Check a plan against the cluster now and hold it, server-side, under an id. Nothing is created. */
 export async function previewInstall(
   input: WizardInput & { addressAck?: string[] }, owner: string, over: Partial<WizardDeps> = {},
-): Promise<{ preview?: Preview; errors: string[]; warnings: string[]; checks: string[]; unknowns?: string[] }> {
+): Promise<{ preview?: Preview; errors: string[]; warnings: string[]; checks: string[]; unknowns?: string[]; standard?: PlanItem[] }> {
   const deps = wizardDeps(over)
+  const standardChoices = checkChoices(input.standard)
   const recipe = findRecipe(input.recipeId)
   if (!recipe) return { errors: [`No recipe called ${input.recipeId}.`], warnings: [], checks: [] }
   if (!owner) return { errors: ['Sign in to install.'], warnings: [], checks: [] }
@@ -1775,10 +1789,13 @@ export async function previewInstall(
       template: t.template, ...(t.download ? { downloadTemplate: true } : {}), unprivileged: true,
       ...(offerOllama ? { offerOllama: true } : {}),
       ...(mediaFolders?.length ? { mediaFolders } : {}),
+      standard: standardChoices,
     },
   }
   await store.put({ id: preview.id, kind: 'preview', owner, data: preview, expiresAt: new Date(preview.expiresAt) })
-  return { preview, ...r }
+  // The seven points of the Catalogue standard, with what this install will do about each.
+  const standard = planStandard(recipe, { publish: !!publish, mediaFolders: false, bindMounts: false }, standardChoices)
+  return { preview, ...r, standard }
 }
 
 /** A fresh read for preview and apply: never cached, and the ping is always sent for a static address. */
@@ -1915,7 +1932,7 @@ export async function applyPreview(id: string, owner: string, over: Partial<Wiza
       const distro = distroOf(plan.template)
       if (!distro) throw new Error(`${plan.template} is neither Debian nor Ubuntu.`)
       return { distro, ...(plan.ip !== 'dhcp' ? { ip: parseCidr(plan.ip)!.ip } : {}) }
-    }, settle, { options: plan.options ?? {}, publish: plan.publish, arrPublish: plan.arrPublish, balance: plan.balance })
+    }, settle, { options: plan.options ?? {}, publish: plan.publish, arrPublish: plan.arrPublish, balance: plan.balance, standard: plan.standard })
     return job
   } finally {
     APPLYING.delete(id)
@@ -2440,6 +2457,7 @@ async function runVmJob(job: InstallJob, recipe: CatalogueRecipe, deps: WizardDe
     const running = job.steps.find(x => x.status === 'running')
     if (running) { running.status = 'failed'; running.detail = e.message }
   } finally {
+    await standardAfter(job, recipe, plan.standard, deps, 'qemu')
     job.finishedAt = Date.now()
     try { await persistJob(job) }
     catch (e: any) {
@@ -2526,4 +2544,30 @@ async function mediaApply(plan: InstallPlan, recipe: CatalogueRecipe, deps: Wiza
     await deps.nodeRun(plan.node, `pct exec ${plan.vmid} -- bash -s <<'HPX_EOF'\n${grp}HPX_EOF\n`, 60_000).catch(() => null)
   }
   return { detail: `${mp.mounts.length} media folder${mp.mounts.length === 1 ? '' : 's'} mounted${mp.mounts.some(m => m.shared) ? '' : ' (this container cannot be migrated)'}`, libraries: appLibraries(recipe.id, mp.mounts) }
+}
+
+// ---------------------------------------------------------------------------
+//  The Catalogue standard's steps (lib/catalogue-standard)
+// ---------------------------------------------------------------------------
+
+/**
+ * After a finished install: the optional points the plan left on (update policy, monitoring, backup, plug-in) run as steps
+ * of the same job. The job reads "running" while they do, so the page keeps showing them. A failure never undoes the
+ * install: the step says why, and the app's Catalogue page offers "Set this up".
+ */
+async function standardAfter(job: InstallJob, recipe: CatalogueRecipe, choices: StandardChoices | undefined, deps: InstallDeps, type: 'lxc' | 'qemu'): Promise<void> {
+  if (!choices || job.status !== 'completed' || !job.vmid || !job.node) return
+  // Only where the caller gave it (production does, in realDeps): a test of the install never reaches the real cluster.
+  if (!deps.standard) return
+  try {
+    for (const s of standardSteps(recipe, choices)) if (!job.steps.some(x => x.id === s.id)) job.steps.push(s as InstallStep)
+    const sd = deps.standard(job.owner || 'hyperprox')
+    job.status = 'running'
+    await runStandardSteps(recipe, { vmid: job.vmid, node: job.node, type, ip: job.ip ? job.ip.split('/')[0] : null, ...(job.hostname ? { hostname: job.hostname } : {}) },
+      choices, job.steps as StepLike[], sd, () => { void persistJob(job).catch(e => persistFailed(job, e)) })
+  } catch (e: any) {
+    installerLog.warn({ err: e, jobId: job.jobId }, 'the Catalogue standard steps could not run')
+  } finally {
+    if (job.status === 'running') job.status = 'completed'
+  }
 }

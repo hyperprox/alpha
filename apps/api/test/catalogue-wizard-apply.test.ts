@@ -22,7 +22,7 @@ test("preview: holds the full plan server-side, with the template resolved, and 
   assert.deepEqual(r.preview!.plan, {
     recipeId: "uptime-kuma", node: "node-a", vmid: 102, hostname: "uptime-kuma", cores: 1, memoryMb: 512, swapMb: 512,
     diskGb: 8, storage: "pool", bridge: "vmbr0", ip: "192.0.2.50/24", gateway: "192.0.2.1", dns: "192.0.2.53",
-    template: TMPL, unprivileged: true,
+    template: TMPL, unprivileged: true, standard: { backup: true, monitoring: true, updates: true, plugin: true },
   })
   assert.ok(r.checks.some(c => /ID 102 is not used/.test(c)))
   assert.ok(r.checks.some(c => /Nothing answered a ping/.test(c)))

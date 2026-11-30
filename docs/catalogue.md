@@ -281,7 +281,7 @@ Vaultwarden is a small server that works with the Bitwarden apps and browser ext
 - Installs Docker in it and runs the app from /opt/app/docker-compose.yml.
 - Waits for the app to answer on port 80 before it says the install is done.
 - Generates the admin password (or token), shows it once and keeps it in the vault.
-- Gives no public name; to publish it, add a proxy host on the Proxy page yourself.
+- Optionally makes a public name: a DNS record, a proxy host and a certificate, with the same helpers as the Websites wizard.
 - Runs the official image from /opt/app on port 80, data in /opt/app/data.
 - Turns sign-ups off, so a published server is not open to anyone who finds it.
 - Generates the /admin token, shows it once and keeps it in the vault; you invite each user from /admin.
@@ -306,7 +306,7 @@ Gitea hosts your Git repositories with issues, pull requests and a web interface
 - Installs Docker in it and runs the app from /opt/app/docker-compose.yml.
 - Waits for the app to answer on port 3000 before it says the install is done.
 - The first sign-in is the app’s own setup page, where you create the account; HyperProx stores no login.
-- Gives no public name; to publish it, add a proxy host on the Proxy page yourself.
+- Optionally makes a public name: a DNS record, a proxy host and a certificate, with the same helpers as the Websites wizard.
 - Runs the official image from /opt/app on port 3000, data in /opt/app/data.
 - You finish setup on its first-run page; the AI wizard can also deploy it.
 
@@ -330,7 +330,7 @@ Uptime Kuma checks your websites and services on a timer and alerts you when one
 - Installs Docker in it and runs the app from /opt/app/docker-compose.yml.
 - Waits for the app to answer on port 3001 before it says the install is done.
 - The first sign-in is the app’s own setup page, where you create the account; HyperProx stores no login.
-- Gives no public name; to publish it, add a proxy host on the Proxy page yourself.
+- Optionally makes a public name: a DNS record, a proxy host and a certificate, with the same helpers as the Websites wizard.
 - Runs the official image from /opt/app on port 3001, data in /opt/app/data.
 - You create the account on its first-run page; the AI wizard can also deploy it with a public name.
 
@@ -353,7 +353,7 @@ Homepage shows your services as tiles with live widgets. HyperProx installs it a
 - Makes an unprivileged container (1 core, 512 MB RAM, 8 GB disk, 512 MB swap) on the node you choose, numbered for you. It starts on boot.
 - Installs Docker in it and runs the app from /opt/app/docker-compose.yml.
 - Waits for the app to answer on port 3000 before it says the install is done.
-- Gives no public name; to publish it, add a proxy host on the Proxy page yourself.
+- Optionally makes a public name: a DNS record, a proxy host and a certificate, with the same helpers as the Websites wizard.
 - Runs the official image from /opt/app on port 3000 with its config in /opt/app/config.
 - Sets the allowed host to the container’s address (current images answer nothing else) and creates an empty private key file for widget keys, mode 0600.
 
@@ -377,7 +377,7 @@ Grafana draws charts and dashboards from your monitoring data. HyperProx install
 - Installs Docker in it and runs the app from /opt/app/docker-compose.yml.
 - Waits for the app to answer on port 3000 before it says the install is done.
 - Generates the admin password (or token), shows it once and keeps it in the vault.
-- Gives no public name; to publish it, add a proxy host on the Proxy page yourself.
+- Optionally makes a public name: a DNS record, a proxy host and a certificate, with the same helpers as the Websites wizard.
 - Runs the official image from /opt/app on port 3000, data in /opt/app/data.
 - The admin password is a generated one passed to Grafana as its admin password.
 

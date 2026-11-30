@@ -47,7 +47,7 @@ test("the setup list follows what the recipe does", () => {
   assert.match(find("home-assistant"), /virtual machine/)
   assert.match(find("immich"), /public name/)
   assert.match(find("nginx"), /Proxy page/)
-  assert.match(find("gitea"), /Gives no public name/)
+  assert.match(find("tautulli"), /Gives no public name/)
   assert.match(find("wordpress"), /database passwords/)
 })
 

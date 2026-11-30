@@ -17,7 +17,7 @@ import { parseDocument, isMap, isSeq, isScalar, YAMLMap, YAMLSeq, Scalar, type D
 import { parsePolicy, policyPath, nodePolicy, type Policy } from './policy'
 
 export type PolicyOp =
-  | { kind: 'guest'; vmid: number; include?: boolean; note?: string | null; updateWhileStopped?: boolean; neverStart?: boolean }
+  | { kind: 'guest'; vmid: number; include?: boolean; note?: string | null; updateWhileStopped?: boolean; neverStart?: boolean; docker?: 'none' | 'auto' | 'manual'; composeDirs?: string[] }
   | { kind: 'node'; node: string; upgrade?: 'upgrade' | 'dist-upgrade'; addHold?: string; removeHold?: string; requirePin?: string | null; protected?: boolean }
   | { kind: 'warnings'; accepted: string[] }
   | { kind: 'schedule'; enabled?: boolean; cron?: string; windowHours?: number }
@@ -174,7 +174,9 @@ export function checkOp(raw: any): PolicyOp {
     if (!Number.isInteger(raw.vmid) || raw.vmid < 100) bad('vmid must be a guest id')
     bool(raw.include, 'include'); bool(raw.updateWhileStopped, 'updateWhileStopped'); bool(raw.neverStart, 'neverStart')
     if (raw.note !== undefined && raw.note !== null && (typeof raw.note !== 'string' || raw.note.length > 300)) bad('The note is at most 300 characters')
-    return { kind: 'guest', vmid: raw.vmid, include: raw.include, note: raw.note, updateWhileStopped: raw.updateWhileStopped, neverStart: raw.neverStart }
+    if (raw.docker !== undefined && !['none', 'auto', 'manual'].includes(raw.docker)) bad('docker is none, auto or manual')
+    if (raw.composeDirs !== undefined && (!Array.isArray(raw.composeDirs) || raw.composeDirs.length > 20 || !raw.composeDirs.every((x: unknown) => typeof x === 'string' && /^\/[A-Za-z0-9._/-]{1,200}$/.test(x) && !x.includes('..')))) bad('composeDirs is a list of absolute folders')
+    return { kind: 'guest', vmid: raw.vmid, include: raw.include, note: raw.note, updateWhileStopped: raw.updateWhileStopped, neverStart: raw.neverStart, docker: raw.docker, composeDirs: raw.composeDirs }
   }
   if (raw.kind === 'node') {
     if (typeof raw.node !== 'string' || !NODE_NAME.test(raw.node)) bad('node must be a node name')
@@ -210,11 +212,13 @@ export function applyOp(doc: Document, op: PolicyOp): void {
       if (op.include && at >= 0) seq.items.splice(at, 1)
       if (!op.include && at < 0) seq.items.push(doc.createNode(op.vmid) as any)
     }
-    if (op.updateWhileStopped !== undefined || op.neverStart !== undefined || op.note !== undefined) {
+    if (op.updateWhileStopped !== undefined || op.neverStart !== undefined || op.note !== undefined || op.docker !== undefined || op.composeDirs !== undefined) {
       const { m } = guestSection(doc, op.vmid)
       if (op.neverStart !== undefined) { if (op.neverStart) setKey(m, 'never_start', true, doc); else delKey(m, 'never_start') }
       if (op.updateWhileStopped !== undefined) { if (op.updateWhileStopped) setKey(m, 'update_while_stopped', true, doc); else delKey(m, 'update_while_stopped') }
       if (op.note !== undefined) { if (op.note) setKey(m, 'note', op.note, doc); else delKey(m, 'note') }
+      if (op.docker !== undefined) setKey(m, 'docker', op.docker, doc)
+      if (op.composeDirs !== undefined) setKey(m, 'compose_dirs', op.composeDirs, doc)
       // Never start wins: an update-while-stopped switch left on beside it would be a lie.
       if (op.neverStart) delKey(m, 'update_while_stopped')
       if (!m.items.length) delKey(mapAt(doc, ['guests'], false)!, String(op.vmid))

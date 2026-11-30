@@ -81,7 +81,7 @@ export class FakePve {
 export function deps(f: FakePve, over: Partial<WizardDeps> = {}): Partial<WizardDeps> {
   let rule: any = { kind: "next-free" }
   return {
-    client: f.client, credential: async () => ({ id: "login" }) as any, wait: async () => {}, probe: async () => 200,
+    standard: undefined, client: f.client, credential: async () => ({ id: "login" }) as any, wait: async () => {}, probe: async () => 200,
     exec: async () => ({ code: 0, output: "", timedOut: false }) as any,
     vaultOpen: async () => true, saveSecrets: async () => {}, readSecrets: async () => ({}), deleteSecrets: async () => {},
     ping: async () => false, readRule: async () => rule, saveRule: async r => { rule = r }, now: Date.now,
