@@ -7,10 +7,13 @@
 import { useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { apiJson } from '@/lib/api'
-import { BusyNote, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
+import { BusyNote, CopyButton, INPUT, LABEL, Notice, PrimaryButton } from '@/components/vault/ui'
 import { ThemeToggle } from '@/components/layout/ThemeToggle'
 import { MIN_PASSWORD, joinToken } from '@/lib/users-view'
 import s from '../login/login.module.css'
+
+/** Session-storage key for the fingerprint, from the start of the link only (never the whole token). */
+const fpKey = (t: string | null) => `hpx-join-fp:${(t ?? '').slice(0, 10)}`
 
 type Step = 'loading' | 'invalid' | 'password' | 'totp' | 'done'
 
@@ -41,6 +44,11 @@ export default function JoinPage() {
     const t = joinToken(window.location.hash)
     setToken(t)
     if (!t) { setStep('invalid'); return }
+    // The fingerprint is read out once; if this tab was closed and the link opened again, show it again.
+    try {
+      const kept = sessionStorage.getItem(fpKey(t))
+      if (kept) { setFingerprint(kept); setStep('done'); return }
+    } catch { /* no session storage: the normal flow */ }
     void apiJson<{ data: { email: string; role: string; step: 'password' | 'totp' } }>('/api/auth/join/check', 'POST', { token: t }).then(r => {
       if (!r.ok || !r.body) { setStep('invalid'); setError(r.error ?? ''); return }
       setEmail(r.body.data.email); setRole(r.body.data.role)
@@ -71,6 +79,7 @@ export default function JoinPage() {
     setBusy(false)
     if (!r.ok && r.code === 'restart_join') { setStep('password'); setUri(''); setCode(''); setError(r.error ?? 'Start again.'); return }
     if (!r.ok) { setError(r.error ?? 'Could not confirm the code'); return }
+    try { sessionStorage.setItem(fpKey(token), fingerprint) } catch { /* the page still shows it */ }
     setStep('done')
   }
 
@@ -114,6 +123,7 @@ export default function JoinPage() {
           {step === 'done' && (<>
             <p className={s.lead}>Your account is ready. Read this key fingerprint to whoever invited you: they confirm it matches, and then you can sign in.</p>
             <code className="block text-center text-base select-all" style={{ fontFamily: 'var(--font-mono)', letterSpacing: '0.05em' }}>{fingerprint}</code>
+            <div className="flex justify-center"><CopyButton text={fingerprint} label="Copy fingerprint" /></div>
             <a href="/login" className="text-sm" style={{ color: 'var(--accent)', textAlign: 'center' }}>Go to sign-in</a>
           </>)}
         </div>

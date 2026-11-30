@@ -287,16 +287,24 @@ function LoginForm() {
   const [status, setStatus] = useState<AuthStatus | null>(null)
   const [failed, setFailed] = useState(false)
   const [prefill, setPrefill] = useState<string | null>(null)
+  // Bumped by the Try again button, and every five seconds while the API does not answer.
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
     apiJson<AuthStatus>('/api/auth/status').then(r => {
       if (r.body && 'bootstrapped' in r.body) {
         // Already unlocked with a live session of ours: nothing to do here.
         if (!r.body.locked && r.body.user) { goNext(next); return }
+        setFailed(false)
         setStatus(r.body)
-      } else setFailed(true)
+      } else {
+        setFailed(true)
+        timer = setTimeout(() => setAttempt(n => n + 1), 5000)
+      }
     })
-  }, [next])
+    return () => clearTimeout(timer)
+  }, [next, attempt])
 
   return (
     <div className={s.stack}>
@@ -310,7 +318,12 @@ function LoginForm() {
       {status && !status.reachable && (
         <Notice kind="error">The vault is unreachable. Sign-in will fail until it is running again.</Notice>
       )}
-      {failed && <Notice kind="error">Could not reach the API.</Notice>}
+      {failed && !status && (
+        <Notice kind="error">
+          Could not reach HyperProx. It may be restarting; this page tries again every few seconds.{' '}
+          <button type="button" className="underline" onClick={() => setAttempt(n => n + 1)}>Try again now</button>
+        </Notice>
+      )}
       {status && (status.bootstrapped || prefill !== null
         ? <SignIn next={next} demo={!!status.demo} initialEmail={prefill ?? ''} notice={prefill !== null ? 'Your owner account is created. Sign in with your next 2FA code to finish.' : undefined} />
         : <Bootstrap next={next} onSignInRequired={setPrefill} />)}
