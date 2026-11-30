@@ -64,7 +64,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: '/plugins', label: 'Plug-ins', keywords: 'integrations', icon: I('M12 2 2 7l10 5 10-5zM2 17l10 5 10-5M2 12l10 5 10-5') },
       { href: '/catalogue', label: 'Catalogue', keywords: 'install apps', icon: I('M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5 12 12l9-4.5M12 12v9') },
-      { href: '/terminal', label: 'Deck', keywords: 'terminal shell ssh console', icon: I('M3 4h18v16H3zM7 9l3 3-3 3M13 15h4') },
+      { href: '/terminal', label: 'Terminal', keywords: 'deck terminal shell ssh console', icon: I('M3 4h18v16H3zM7 9l3 3-3 3M13 15h4') },
       { href: '/ai', label: 'AI assistant', keywords: 'chat ask', icon: I('M12 3v3M12 18v3M3 12h3M18 12h3M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z') },
     ],
   },
