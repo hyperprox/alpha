@@ -21,6 +21,17 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-01 — A standard for every Catalogue app, and media libraries that are ready
+
+### New
+- Every Catalogue app is held to seven points: a web address with a proxy host and certificate, its login in the vault, a backup, monitoring with an alert, a place under the update policy, a plug-in panel, and, for media apps, your media library. The install review shows what will be done about each, and the backup, monitoring, update and plug-in steps can each be switched off.
+- Open an app in the Catalogue to see which points hold and which are missing. Each missing one that HyperProx can set up has a **Set this up** button, so apps you installed earlier can be brought up to the standard too.
+  - Technical: `lib/catalogue-standard`; backups go in a job HyperProx made (snapshot, suspend for a container with a bind mount, stop for a machine with a device), monitoring is `hyperprox_app_up` with the `CatalogueAppDown` rule.
+- The media folders you pick now become libraries in the app: Jellyfin, Plex (movies, shows and music), Unmanic, Tdarr (with processing left off until you turn it on), the Arr Stack's root folders, and Immich's photo libraries. Each is read back from the app.
+- Hardware transcoding for Jellyfin on Intel or AMD graphics is an option in the install (the default is none). It says that the card is shared, and an existing guest's graphics settings are never touched. The Catalogue can also list each node's graphics and what already uses them.
+- For apps where you make the first account yourself (Nextcloud, Gitea, Uptime Kuma, Tautulli, Nginx Proxy Manager), **Set this up** keeps that login in the vault. A new Nextcloud trusts its public name, and giving an installed one a name adds it to Nextcloud's trusted domains.
+- Tautulli running as a Home Assistant add-on is found by reading Home Assistant's add-on list (nothing in Home Assistant is changed) and offered to the Plex plug-in.
+
 ## 2026-12-01 — Templates move into the Catalogue, Storage and Guests
 
 ### Changed
