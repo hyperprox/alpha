@@ -16,11 +16,12 @@ import { PluginNotConfigured } from '../lib/plugin-host'
 import type { Plugin, PluginContext, PluginDetail, PluginTileData } from '../lib/plugin-host'
 import { DNS_KINDS, KIND_NAME, type DnsKind, type TileRow } from '../lib/dns-blocker/types'
 import '../lib/dns-blocker'
+import { article } from '../lib/article'
 
 const num = (n: number) => n.toLocaleString('en')
 
 export function tileOf(kind: DnsKind, rows: TileRow[]): PluginTileData {
-  if (!rows.length) throw new PluginNotConfigured(`Not configured yet: HyperProx connects a ${KIND_NAME[kind]} it finds by itself; none found so far.`)
+  if (!rows.length) throw new PluginNotConfigured(`Not configured yet: HyperProx connects ${article(KIND_NAME[kind])} ${KIND_NAME[kind]} it finds by itself; none found so far.`)
   const lines = rows.map(x => {
     const r = x.reading
     if (!r) return { label: x.name, value: x.error ?? 'not reachable', tone: 'bad' as const }
@@ -71,7 +72,7 @@ function makePlugin(kind: DnsKind): Plugin {
       settings: [],
       refreshSeconds: 60,
     },
-    needsWhat: `a ${name} on the cluster (connected by itself once found)`,
+    needsWhat: `${article(name)} ${name} on the cluster (connected by itself once found)`,
 
     async load(ctx: PluginContext): Promise<PluginTileData> {
       return tileOf(kind, await ctx.get('/readings'))
@@ -79,7 +80,7 @@ function makePlugin(kind: DnsKind): Plugin {
 
     async detail(ctx: PluginContext): Promise<PluginDetail> {
       const rows: TileRow[] = await ctx.get('/readings')
-      if (!Array.isArray(rows) || !rows.length) throw new PluginNotConfigured(`Not configured yet: HyperProx connects a ${name} it finds by itself; none found so far.`)
+      if (!Array.isArray(rows) || !rows.length) throw new PluginNotConfigured(`Not configured yet: HyperProx connects ${article(name)} ${name} it finds by itself; none found so far.`)
       return detailOf(kind, rows)
     },
 

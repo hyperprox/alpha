@@ -10,8 +10,8 @@
 // =============================================================================
 
 import { failureText } from '@/lib/api'
-import { useCallback, useEffect, useState } from 'react'
-import { autoConnectWord, isNotConfigured, type AutoConnectSummary } from '@/lib/plugin-status'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AUTO_CONNECT_PLUGINS, autoConnectWord, isNotConfigured, type AutoConnectSummary } from '@/lib/plugin-status'
 import Link from 'next/link'
 import { Page, HudHeader, Panel, styles } from '@/components/visual/kit'
 import { PlexSignIn } from '@/components/plugins/plex/SignIn'
@@ -59,6 +59,14 @@ const TONE: Record<string, string> = {
   good: 'var(--good)', warn: 'var(--warn)', bad: 'var(--crit)', idle: 'var(--text-dim)',
 }
 
+/** "read just now", "read 4 min ago", "read 2 h ago". */
+function readAgo(at: number): string {
+  const m = Math.floor((Date.now() - at) / 60_000)
+  if (m < 1) return 'read just now'
+  if (m < 60) return `read ${m} min ago`
+  return `read ${Math.floor(m / 60)} h ago`
+}
+
 function Label({ children }: { children: React.ReactNode }) {
   return (
     <span className="mb-1.5 block font-mono text-[11px] uppercase tracking-[0.14em]" style={{ color: 'var(--text-muted)' }}>
@@ -71,7 +79,7 @@ function Label({ children }: { children: React.ReactNode }) {
 //  Live output, rendered exactly as a pane tile would render it
 // ---------------------------------------------------------------------------
 
-function Preview({ data, loading }: { data?: TileData; loading: boolean }) {
+function Preview({ data, loading, configured = true }: { data?: TileData; loading: boolean; configured?: boolean }) {
   if (loading) {
     return (
       <div className="flex h-[132px] items-center justify-center rounded border font-mono text-[11px]"
@@ -85,7 +93,7 @@ function Preview({ data, loading }: { data?: TileData; loading: boolean }) {
     return (
       <div className="flex h-[132px] items-center justify-center rounded border border-dashed font-mono text-[11px]"
         style={{ borderColor: 'var(--border-strong)', background: 'var(--ground)', color: 'var(--text-dimmer)' }}>
-        no reading yet
+        {configured ? 'no reading yet' : 'not set up'}
       </div>
     )
   }
@@ -164,7 +172,7 @@ function LidarrTest({ plugin }: { plugin: PluginCard }) {
 
 function SettingsDialog({ plugin, onSave, onClose, known, onSignedIn, onDisconnect }: {
   plugin: PluginCard
-  onSave: (values: Record<string, string>) => void
+  onSave: (values: Record<string, string>) => Promise<string | null | void> | void
   onClose: () => void
   /** Disconnect: forget every setting (null when it worked, else the error). */
   onDisconnect?: () => Promise<string | null>
@@ -176,11 +184,19 @@ function SettingsDialog({ plugin, onSave, onClose, known, onSignedIn, onDisconne
   const [values, setValues] = useState<Record<string, string>>(
     Object.fromEntries(plugin.settings.map(s => [s.key, s.type === 'secret' ? '' : s.value])),
   )
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6" style={{ background: 'var(--scrim)', backdropFilter: 'blur(4px)' }}>
       <form
-        onSubmit={e => { e.preventDefault(); onSave(values) }}
+        onSubmit={async e => {
+          e.preventDefault()
+          setSaving(true); setErr(null)
+          const problem = await onSave(values)
+          setSaving(false)
+          if (problem) setErr(problem)
+        }}
         className="w-full max-w-md rounded-xl border overflow-y-auto"
         style={{ background: 'linear-gradient(135deg, var(--surface), var(--surface-hi))', borderColor: 'var(--border-strong)', boxShadow: 'var(--shadow)', maxHeight: 'calc(100dvh - 48px)' }}
       >
@@ -235,13 +251,16 @@ function SettingsDialog({ plugin, onSave, onClose, known, onSignedIn, onDisconne
           ))}
         </div>
 
+        {err && (
+          <div role="alert" className="border-t px-6 py-3 text-[13px]" style={{ borderColor: BORDER, color: 'var(--crit)', overflowWrap: 'anywhere' }}>{err}</div>
+        )}
         {plugin.id === 'arrstack' && <LidarrTest plugin={plugin} />}
         {onDisconnect && <DisconnectPlugin plugin={plugin} onDisconnect={onDisconnect} />}
         <div className="flex justify-end gap-2 border-t px-6 py-4" style={{ borderColor: BORDER }}>
           <button type="button" onClick={onClose}
             className={styles.btn}>Cancel</button>
           <button type="submit"
-            className={`${styles.btn} ${styles.btnPri}`}>Save and test</button>
+            disabled={saving} className={`${styles.btn} ${styles.btnPri}`}>{saving ? 'Saving…' : 'Save and test'}</button>
         </div>
       </form>
     </div>
@@ -295,6 +314,8 @@ export default function PluginsPage() {
 
   const [plugins, setPlugins] = useState<PluginCard[]>([])
   const [data,    setData]    = useState<Record<string, TileData>>({})
+  const [readAt,  setReadAt]  = useState<Record<string, number>>({})
+  const [tick,    setTick]    = useState(0)
   const [busy,    setBusy]    = useState<Record<string, boolean>>({})
   const [editing, setEditing] = useState<PluginCard | null>(null)
   const [notice,  setNotice]  = useState<string | null>(null)
@@ -309,16 +330,19 @@ export default function PluginsPage() {
   }, [])
   useEffect(() => { void loadAuto() }, [loadAuto])
 
-  const readOne = useCallback(async (id: string) => {
-    setBusy(b => ({ ...b, [id]: true }))
+  const readOne = useCallback(async (id: string, quiet = false): Promise<TileData> => {
+    if (!quiet) setBusy(b => ({ ...b, [id]: true }))
+    let out: TileData
     try {
       const res = await fetch(`/api/plugins/${id}/data`).then(r => r.json())
-      setData(d => ({ ...d, [id]: res.success ? res.data : { ok: false, error: res.error } }))
+      out = res.success ? res.data : { ok: false, error: res.error }
     } catch (e: any) {
-      setData(d => ({ ...d, [id]: { ok: false, error: failureText(e) } }))
-    } finally {
-      setBusy(b => ({ ...b, [id]: false }))
+      out = { ok: false, error: failureText(e) }
     }
+    setData(d => ({ ...d, [id]: out }))
+    setReadAt(t => ({ ...t, [id]: Date.now() }))
+    if (!quiet) setBusy(b => ({ ...b, [id]: false }))
+    return out
   }, [])
 
   const load = useCallback(async () => {
@@ -335,6 +359,18 @@ export default function PluginsPage() {
   }, [readOne])
 
   useEffect(() => { load() }, [load])
+
+  // Re-read quietly once a minute while the tab is showing, and keep the "read … ago" words moving.
+  const pluginsRef = useRef<PluginCard[]>([])
+  pluginsRef.current = plugins
+  useEffect(() => {
+    const t = setInterval(() => {
+      if (document.hidden) return
+      setTick(n => n + 1)
+      for (const p of pluginsRef.current) if (p.configured) void readOne(p.id, true)
+    }, 60_000)
+    return () => clearInterval(t)
+  }, [readOne])
 
   const scan = async () => {
     setScanning(true)
@@ -386,18 +422,21 @@ export default function PluginsPage() {
 
   const configuredCount = plugins.filter(p => p.configured).length
 
-  const save = async (values: Record<string, string>, plugin?: PluginCard) => {
+  // Returns the problem to show inside the dialog (it stays open with what was typed), or null once saved.
+  const save = async (values: Record<string, string>, plugin?: PluginCard): Promise<string | null> => {
     const p = plugin ?? editing!
-    setEditing(null)
     const res = await fetch(`/api/plugins/${p.id}/settings`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values),
-    }).then(r => r.json())
+    }).then(r => r.json()).catch(e => ({ success: false, error: failureText(e) }))
     // Settings hold where a stored credential is sent, so saving is confirmed first (the shared dialog).
-    if (!res.success) return setNotice(res.error)
+    if (!res.success) return res.error ?? 'It could not be saved.'
     await load()
-    readOne(p.id)
+    const out = await readOne(p.id)
+    if (!out.ok && !isNotConfigured(out.error, out.code)) return `Saved, but the test failed: ${out.error ?? 'no answer'}`
+    setEditing(null)
+    return null
   }
 
   // Disconnect (the plug-in's settings): confirmed first, then the list read afresh.
@@ -417,7 +456,7 @@ export default function PluginsPage() {
         chips={[
           { label: 'Plug-ins', value: plugins.length },
           { label: 'Configured', value: configuredCount, tone: configuredCount ? 'good' : 'dim' },
-          { label: 'Need setup', value: plugins.length - configuredCount, tone: plugins.length - configuredCount ? 'warn' : 'dim' },
+          { label: 'Not connected', value: plugins.length - configuredCount, tone: 'dim' },
         ]}
         actions={
           <button onClick={scan} disabled={scanning} className={styles.btn}>
@@ -438,7 +477,7 @@ export default function PluginsPage() {
       )}
 
         <RemovedGuestsNotice/>
-        <div id="auto-connect"><AutoConnectPanel plugins={['unmanic', 'arrstack', 'plex', 'homepage', 'nextcloud', 'nginx', 'caddy', 'envoy', 'pihole', 'adguard']} onChanged={() => { void load(); void loadAuto() }} /></div>
+        <div id="auto-connect"><AutoConnectPanel plugins={AUTO_CONNECT_PLUGINS} onChanged={() => { void load(); void loadAuto() }} /></div>
 
         {findings && findings.length > 0 && (
           <Panel title="Found on your cluster" sub={`${findings.length}`}
@@ -507,7 +546,6 @@ export default function PluginsPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <h2 className="truncate font-display text-[20px] font-semibold leading-tight" style={{ color: 'var(--text-bright)' }}>{p.name}</h2>
-                      <span className={styles.tag}>{p.kind}</span>
                     </div>
                     <p className="mt-1 text-sm leading-snug" style={{ color: 'var(--text-muted)' }}>{p.description}</p>
                   </div>
@@ -516,10 +554,10 @@ export default function PluginsPage() {
                 <div className="px-5">
                   {p.configured && p.hasDetail ? (
                     <Link href={`/plugins/${p.id}`} className="block transition-opacity hover:opacity-90">
-                      <Preview data={d} loading={!!busy[p.id]} />
+                      <Preview data={d} loading={!!busy[p.id]} configured={p.configured} />
                     </Link>
                   ) : (
-                    <Preview data={d} loading={!!busy[p.id]} />
+                    <Preview data={d} loading={!!busy[p.id]} configured={p.configured} />
                   )}
                 </div>
 
@@ -530,6 +568,10 @@ export default function PluginsPage() {
                       : d && !d.ok ? (isNotConfigured(d.error, d.code) ? 'not set up' : 'unreachable')
                       : d ? 'connected' : 'idle'}
                   </span>
+
+                  {p.configured && readAt[p.id] && (
+                    <span key={tick} className="font-mono text-[11px]" style={{ color: 'var(--text-dimmer)' }}>{readAgo(readAt[p.id])}</span>
+                  )}
 
                   <div className="ml-auto flex items-center gap-2">
                     {p.configured && p.hasDetail && (
@@ -546,6 +588,12 @@ export default function PluginsPage() {
                     )}
                     {autoWord?.pick ? (
                       <a href="#auto-connect" className={`${styles.btn} ${styles.btnPri}`} style={{ textDecoration: 'none' }}>Pick one</a>
+                    ) : !autoWord && p.settings.length === 0 ? (
+                      !(p.configured && p.hasDetail) && (
+                        <Link href={`/plugins/${p.id}`} className={`${styles.btn} ${styles.btnPri}`} style={{ textDecoration: 'none' }}>
+                          {p.configured ? 'Open' : 'Add one'}
+                        </Link>
+                      )
                     ) : !autoWord && (
                       <button onClick={() => setEditing(p)}
                         className={`${styles.btn} ${styles.btnPri}`}>
@@ -599,7 +647,7 @@ export default function PluginsPage() {
         )}
 
       {editing && (
-        <SettingsDialog plugin={editing} onSave={v => void save(v)} onClose={() => setEditing(null)} onDisconnect={() => disconnect(editing)}
+        <SettingsDialog plugin={editing} onSave={v => save(v)} onClose={() => setEditing(null)} onDisconnect={() => disconnect(editing)}
           known={findings?.find(f => f.pluginId === 'plex' && f.setting === 'plex_url')?.address ?? null}
           onSignedIn={async r => {
             setEditing(null)

@@ -9,7 +9,7 @@
 // =============================================================================
 
 import { PluginNotConfigured } from '../lib/plugin-host'
-import type { Plugin, PluginContext, PluginTileData } from '../lib/plugin-host'
+import type { Plugin, PluginContext, PluginDetail, PluginTileData } from '../lib/plugin-host'
 
 type Row = { id: string; name: string; url: string | null; autoSync: boolean; entries: number; lastSync: { at: number; ok: boolean; message: string } | null }
 
@@ -45,4 +45,14 @@ export const homepagePlugin: Plugin = {
   // Loaded when asked, so the plug-in list does not pull in the executor and inventory at import time.
   async isConfigured() { return (await (await import('../lib/homepage')).homepageService().instances()).length > 0 },
   async load(ctx: PluginContext): Promise<PluginTileData> { return tileOf(await ctx.get('/readings')) },
+  // The page itself (/plugins/homepage) is its own screen; this small summary is what marks the plug-in as having one,
+  // so its card links there and the switcher and the dashboard list it.
+  async detail(ctx: PluginContext): Promise<PluginDetail> {
+    const rows: Row[] = await ctx.get('/readings')
+    if (!Array.isArray(rows) || !rows.length) throw new PluginNotConfigured('Not configured yet: HyperProx connects a Homepage it finds by itself; none found so far.')
+    return {
+      stats: rows.map(r => ({ label: r.name, value: `${r.entries} entr${r.entries === 1 ? 'y' : 'ies'}`, hint: r.autoSync ? 'auto-sync on' : undefined })),
+      tables: [],
+    }
+  },
 }
