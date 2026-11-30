@@ -17,4 +17,6 @@ awk '/^rollback\(\)/,/^}/' "$f" | grep -q 'NL_TRY' || fail "rollback does not re
 awk '/^made_anything\(\)/,/^}/' "$f" | grep -q 'NL_TRY' || fail "made_anything ignores the node-login key"
 # --no-node-login is honoured: the work sits behind the answer
 grep -q 'if \[ "\$A_NODE_LOGIN" = yes \]; then' "$f" || fail "the node-login work is not behind the answer"
+# the Proxmox exporter is not created until it has a token (it only logged 401 errors without one)
+awk '/^  pve-exporter:/,/^  ollama:/' docker-compose.yml | grep -q 'profiles: \[pve-metrics\]' || fail "pve-exporter is not in its own profile"
 echo "ok: bootstrap node-login step"
