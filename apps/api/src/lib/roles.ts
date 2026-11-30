@@ -252,7 +252,14 @@ const PLEX_SIGNIN_RECONFIRM = /^\/api\/plugins\/plex\/signin(\/[^/]+\/connect)?$
 const PBS_RECONFIRM = /^\/api\/plugins\/pbs\/instances(\/(?!probe-certificate$)[^/]+(\/(actions\/verify|forget))?)?$/
 // Backup management (opt-in, lib/pbs/manage.ts): turning it on or off, previews, applies and clean-up. All admin and
 // re-confirmed, which keeps API tokens out; the snapshot list of one group is a read (viewer).
-const PBS_MANAGE_RECONFIRM = /^\/api\/plugins\/pbs\/instances\/[^/]+\/manage(\/(preview|apply|gc))?$/
+const PBS_MANAGE_RECONFIRM = /^\/api\/plugins\/pbs\/instances\/[^/]+\/manage(\/(preview|apply|gc|protect|retention))?$/
+// Backups from the cluster side (routes/pbs-backups.ts, lib/pbs/guest-backups): changing a backup job, a restore, a test
+// restore, a schedule and a download are admin and confirmed in the page (which keeps API tokens out). The previews, the
+// coverage, the options and the job list are reads of the cluster (operator); listing a backup's files and a job's
+// output are admin reads, as they name paths and carry restore output.
+const PBS_BACKUPS_RECONFIRM = /^\/api\/plugins\/pbs\/instances\/[^/]+\/backups\/(jobs\/(add|remove|create|fix-dead)|restore\/(new|over)|test|test\/schedule|files\/download)$/
+const PBS_BACKUPS_ADMIN_READ = /^\/api\/plugins\/pbs\/(instances\/[^/]+\/backups\/(files|jobs-run(\/[^/]+)?|test\/schedule)|backups\/download\/[0-9a-f]+)$/
+const PBS_BACKUPS_OPERATOR_READ = /^\/api\/plugins\/pbs\/(backup-status|instances\/[^/]+\/backups(\/restore\/options)?)$/
 // Nextcloud (routes/nextcloud.ts). The instance list and a reading are viewer (trimmed by the route below admin). The
 // guest list, the 2FA user list and a job's progress are admin, though reads (they name guests, users and paths). Every
 // write is admin, the default for a POST/PUT/DELETE: detection and the update check only read, a snooze changes only
@@ -515,6 +522,8 @@ export function requiredRole(method: string, path: string): Role | null {
   if (MIKROTIK_LAN_GUARD.test(p)) return 'admin'
   if (MIKROTIK_CONTROL.test(p)) return 'admin'
   if ((m === 'GET' || m === 'HEAD') && NEXTCLOUD_ADMIN_READ.test(p)) return 'admin'
+  if ((m === 'GET' || m === 'HEAD') && PBS_BACKUPS_ADMIN_READ.test(p)) return 'admin'
+  if ((m === 'GET' || m === 'HEAD') && PBS_BACKUPS_OPERATOR_READ.test(p)) return 'operator'
   if ((m === 'GET' || m === 'HEAD') && DNS_ADMIN_READ.test(p)) return 'admin'
   if ((m === 'GET' || m === 'HEAD') && K3S_ADMIN_READ.test(p)) return 'admin'
   if (HA.test(p)) return (m === 'GET' || m === 'HEAD') && HA_READ.test(p) ? 'viewer' : 'admin'
@@ -638,6 +647,7 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
   if (ASUS_RECONFIRM.test(p)) return true
   if (PBS_RECONFIRM.test(p)) return true
   if (PBS_MANAGE_RECONFIRM.test(p)) return true
+  if ((m === 'POST' || m === 'PUT') && PBS_BACKUPS_RECONFIRM.test(p)) return true
   if (NEXTCLOUD_RECONFIRM.test(p)) return true
   if (K3S_RECONFIRM.test(p)) return true
   if (HOMEPAGE_RECONFIRM.test(p)) return true

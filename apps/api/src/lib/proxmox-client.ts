@@ -189,6 +189,24 @@ export class ProxmoxClient {
   }
 
   /**
+   * A GET whose answer is a file, handed back as a stream (a single-file restore download). The caller pipes it on and
+   * must read or destroy it. A non-2xx answer rejects with Proxmox's status; the same pinned connection as every call.
+   */
+  rawGet(path: string, timeoutMs = 120_000): Promise<import('node:http').IncomingMessage> {
+    return new Promise((resolve, reject) => {
+      try { assertSafeApiPath(path) } catch (e) { return reject(e as Error) }
+      const url = new URL(`${this.baseUrl}${path}`)
+      const req = https.request({ hostname: url.hostname.replace(/^\[|\]$/g, ''), port: url.port, path: url.pathname + url.search, method: 'GET', agent: this.agent, headers: { Authorization: this.authHeader } }, res => {
+        if ((res.statusCode ?? 0) < 200 || (res.statusCode ?? 0) >= 300) { res.resume(); return reject(new Error(`Proxmox GET ${path.split('?')[0]}: HTTP ${res.statusCode}`)) }
+        resolve(res)
+      })
+      req.setTimeout(timeoutMs, () => req.destroy(new Error(`Proxmox GET ${path.split('?')[0]}: no answer within ${Math.round(timeoutMs / 1000)}s`)))
+      req.on('error', reject)
+      req.end()
+    })
+  }
+
+  /**
    * Whether Proxmox answers with this token. `error` is a sentence for a person, `code` says which kind of failure
    * (proxmox_auth: the token was refused; proxmox_unreachable: no answer); the raw reason is `detail`, for the log.
    */

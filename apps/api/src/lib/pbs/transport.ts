@@ -84,9 +84,12 @@ export interface PbsTransportOptions {
 }
 
 /** Encode query or form values; booleans as PBS takes them. */
-export function encodeParams(p: Record<string, string | number | boolean | undefined> = {}): string {
+export function encodeParams(p: Record<string, string | number | boolean | string[] | undefined> = {}): string {
   const q = new URLSearchParams()
-  for (const [k, v] of Object.entries(p)) if (v !== undefined) q.set(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v))
+  for (const [k, v] of Object.entries(p)) {
+    if (v === undefined) continue
+    if (Array.isArray(v)) { for (const x of v) q.append(k, String(x)) } else q.set(k, typeof v === 'boolean' ? (v ? '1' : '0') : String(v))
+  }
   return q.toString()
 }
 
@@ -110,7 +113,7 @@ export class PbsTransport {
   }
 
   /** One API call; resolves with the answer's `data`. `path` is under /api2/json. */
-  async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, params?: Record<string, string | number | boolean | undefined>, timeoutMs = 15_000): Promise<any> {
+  async call(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, params?: Record<string, string | number | boolean | string[] | undefined>, timeoutMs = 15_000): Promise<any> {
     const qs = encodeParams(params)
     const u = new URL(`api2/json${path.startsWith('/') ? path : `/${path}`}${(method === 'GET' || method === 'DELETE') && qs ? `?${qs}` : ''}`, this.base)
     let address: string

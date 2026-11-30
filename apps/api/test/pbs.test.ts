@@ -646,7 +646,7 @@ test('manage: the manage token is used only by the delete, prune and clean-up ca
 
 test('manage: protected snapshots are never deleted and show as kept', async () => {
   const w = await managed()
-  const g = await w.svc.manager.preview(w.id, admin, { action: 'delete-group', store: 'tank', group: { type: 'vm', id: '200' } })
+  const g = await w.svc.manager.preview(w.id, admin, { action: 'delete-group', store: 'tank', group: { type: 'vm', id: '200' }, confirmId: '200' })
   assert.deepEqual(g.remove.map(s => s.time), [T0 - 3 * 86400, T0 - 86400])
   assert.deepEqual(g.kept.map(s => [s.time, s.why]), [[T0 - 2 * 86400, 'protected']])
   assert.deepEqual(g.acks, [], 'a protected snapshot stays, so this is not the last one')
@@ -701,7 +701,7 @@ test('manage: guards: admin only, never an API token, a running backup blocks, p
     await assert.rejects(w.svc.manager.gc(w.id, a, 'tank'), (e: any) => e.code === (a.token ? 'token_forbidden' : 'forbidden'))
     await assert.rejects(w.svc.manager.disable(w.id, a, {}), (e: any) => e.code === (a.token ? 'token_forbidden' : 'forbidden'))
   }
-  const p = await w.svc.manager.preview(w.id, admin, { action: 'delete-group', store: 'tank', group: { type: 'vm', id: '200' } })
+  const p = await w.svc.manager.preview(w.id, admin, { action: 'delete-group', store: 'tank', group: { type: 'vm', id: '200' }, confirmId: '200' })
   await assert.rejects(w.svc.manager.apply(w.id, { ...admin, email: 'other@example.com' }, p.id, []), (e: any) => e.code === 'not_found', 'another admin cannot apply it')
   await w.svc.manager.apply(w.id, admin, p.id, [])
   await assert.rejects(w.svc.manager.apply(w.id, admin, p.id, []), (e: any) => e.code === 'used')
@@ -830,7 +830,7 @@ test('fstab: after a container is deleted, its mount is cleaned up without touch
 
 test('delete-group: the exact set of snapshots must match at apply, not only the count', async () => {
   const w = await managed()
-  const p = await w.svc.manager.preview(w.id, admin, { action: 'delete-group', store: 'tank', group: { type: 'ct', id: '101' } })
+  const p = await w.svc.manager.preview(w.id, admin, { action: 'delete-group', store: 'tank', group: { type: 'ct', id: '101' }, confirmId: '101' })
   // Same count, different snapshot: one went, another arrived.
   const ct = w.snaps().find(s => s.type === 'ct')!
   ct.time = T0 - 60

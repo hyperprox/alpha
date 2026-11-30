@@ -30,6 +30,7 @@ export interface ManagePreview {
 }
 
 const at = (t: number) => new Date(t * 1000).toLocaleString()
+const freed = (items: Item[]): string => { const b = items.reduce((a, s) => a + (s.size ?? 0), 0); return b <= 0 ? '' : b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1)} GiB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MiB` }
 const size = (b: number | null) => (b === null ? '' : b >= 1024 ** 3 ? ` · ${(b / 1024 ** 3).toFixed(1)} GiB` : ` · ${Math.round(b / 1024 ** 2)} MiB`)
 
 /**
@@ -67,6 +68,7 @@ export function PreviewModal({ serverId, p, onClose, onDone }: { serverId: strin
       <div className="flex flex-col gap-3">
         {p.keep && <p className="text-sm" style={{ color: 'var(--text-soft)' }}>Keep settings from {p.keep.from}: {Object.entries(p.keep.settings).map(([k, v]) => `${k.replace('keep-', '')} ${v}`).join(', ')}. This is PBS&apos;s own dry-run: exactly this goes.</p>}
         <p className="font-semibold" style={{ color: p.remove.length ? 'var(--crit)' : 'var(--text-soft)' }}>{p.remove.length ? `${p.remove.length} snapshot${p.remove.length === 1 ? '' : 's'} will be deleted for good` : 'Nothing would be removed.'}</p>
+        <p className="text-sm" style={{ color: 'var(--text-soft)' }} aria-label="Summary">Keeps {p.kept.length}, removes {p.remove.length}{freed(p.remove) ? `, frees up to ≈ ${freed(p.remove)}` : ''}. The space comes back after the next clean-up (GC), and less of it if other backups share the same data.</p>
         {p.remove.length > 0 && (
           <ul className="max-h-56 overflow-y-auto text-sm" style={{ color: 'var(--text)' }} aria-label="Deleted">
             {p.remove.map(s => <li key={`${s.type}/${s.id}/${s.time}`} className="font-mono text-[12px]">✕ {s.type}/{s.id} · {at(s.time)}{size(s.size)}</li>)}
@@ -97,7 +99,12 @@ export function GroupSheet({ serverId, store, ns, type, id, onClose, onPreview }
   const [list, setList] = useState<Array<{ time: number; size: number | null; verify: string; protected: boolean }> | null>(null)
   const [pick, setPick] = useState<number[]>([])
   const [err, setErr] = useState<string | null>(null)
+  const [typed, setTyped] = useState<string | null>(null)
   const { call, modal } = useManageCall()
+  const unprotect = async (time: number, protect: boolean) => {
+    const r = await apiJson(`${API}/instances/${serverId}/manage/protect`, 'POST', { store, ns, type, id, time, protect })
+    if (r.ok) setList(l => l && l.map(s => (s.time === time ? { ...s, protected: protect } : s))); else setErr(r.error ?? 'It did not change.')
+  }
   useEffect(() => {
     void apiJson<{ data: any[] }>(`${API}/instances/${serverId}/snapshots?${new URLSearchParams({ store, ns, type, id })}`).then(r => (r.ok ? setList(r.body!.data) : setErr(r.error ?? 'Could not read the snapshots.')))
   }, [serverId, store, ns, type, id])
@@ -113,6 +120,7 @@ export function GroupSheet({ serverId, store, ns, type, id, onClose, onPreview }
               <label className="flex items-center gap-2 text-sm" style={{ color: s.protected ? 'var(--text-dimmer)' : 'var(--text)' }}>
                 <input type="checkbox" disabled={s.protected} checked={pick.includes(s.time)} onChange={e => setPick(x => (e.target.checked ? [...x, s.time] : x.filter(t => t !== s.time)))} />
                 <span className="font-mono text-[12px]">{at(s.time)}{size(s.size)} · verify {s.verify}{s.protected ? ' · protected' : ''}</span>
+                {s.protected && <button type="button" className={vs.btn} onClick={() => void unprotect(s.time, false)}>Unprotect…</button>}
               </label>
             </li>
           ))}
@@ -121,8 +129,15 @@ export function GroupSheet({ serverId, store, ns, type, id, onClose, onPreview }
       <div className={vs.sheetRow}>
         <button type="button" className={vs.btn} onClick={onClose}>Close</button>
         <button type="button" className={vs.btn} disabled={!pick.length} onClick={() => preview({ action: 'delete-snapshots', items: pick.map(time => ({ type, id, time })) })}>Delete selected…</button>
-        <button type="button" className={vs.btn} onClick={() => preview({ action: 'delete-group', group: { type, id } })}>Delete whole group…</button>
+        <button type="button" className={vs.btn} onClick={() => setTyped('')}>Delete whole group…</button>
       </div>
+      {typed !== null && (
+        <div className="mt-2 flex flex-col gap-2 rounded-md border p-3" style={{ borderColor: 'var(--crit)' }}>
+          <small style={{ color: 'var(--text-soft)' }}>This lists every backup of {type}/{id}{list ? ` (${list.length}, up to ≈ ${freed(list.map(s => ({ ...s, type, id } as Item)))})` : ''} and asks once more before deleting. Protected ones stay.</small>
+          <label><span style={LABEL}>Type the guest&apos;s ID ({id}) to continue</span><input style={INPUT} value={typed} onChange={e => setTyped(e.target.value)} /></label>
+          <div><button type="button" className={vs.btn} disabled={typed !== id} onClick={() => preview({ action: 'delete-group', group: { type, id }, confirmId: typed })}>Show what goes</button></div>
+        </div>
+      )}
       {modal}
     </Sheet>
   )

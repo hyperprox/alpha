@@ -312,7 +312,7 @@ export class PbsManager {
   }
 
   /** Make a preview. Nothing is removed. */
-  async preview(id: string, actor: Actor, req: { action?: unknown; store?: unknown; ns?: unknown; items?: unknown; group?: unknown; job?: unknown }): Promise<ManagePreview> {
+  async preview(id: string, actor: Actor, req: { action?: unknown; store?: unknown; ns?: unknown; items?: unknown; group?: unknown; job?: unknown; confirmId?: unknown }): Promise<ManagePreview> {
     this.guard(actor)
     this.limit(actor, 'preview')
     const action = req.action as ManageAction
@@ -338,6 +338,8 @@ export class PbsManager {
     } else if (action === 'delete-group') {
       const g = req.group as any
       if (!TYPE_RE.test(String(g?.type)) || !ID_RE.test(String(g?.id))) throw new ManageRefusal('bad_input', 'Name the group, such as vm/100.')
+      // The guest's ID, typed: deleting every backup of a guest is the one delete that cannot be half-undone.
+      if (String((req as any).confirmId ?? '') !== String(g.id)) throw new ManageRefusal('confirm', `Type the guest's ID (${g.id}) to delete all of its backups.`, 428)
       const snaps = all.filter(s => s.type === g.type && s.id === g.id)
       if (!snaps.length) throw new ManageRefusal('bad_input', `${g.type}/${g.id} has no snapshots here.`, 404)
       remove = snaps.filter(s => !s.protected)
@@ -470,6 +472,78 @@ export class PbsManager {
     const state: 'running' | 'ok' | 'failed' = st?.status === 'running' ? 'running' : st?.exitstatus === 'OK' || /^WARNINGS?:/i.test(String(st?.exitstatus ?? '')) ? 'ok' : 'failed'
     await this.audit(id, actor, { action: 'gc', store: s, upid, result: state === 'failed' ? 'failed' : 'done' })
     return { upid, state, message: state === 'running' ? `Clean-up of ${s} is running. It frees the space of deleted snapshots; on a large datastore it takes a while.` : state === 'ok' ? `Clean-up of ${s} finished.` : `Clean-up of ${s} stopped with an error: ${String(st?.exitstatus ?? '').slice(0, 160)}` }
+  }
+
+
+  /**
+   * Protect or unprotect one snapshot. A protected snapshot is never deleted or pruned, so unprotecting is its own
+   * confirmed action: it is the step that makes a snapshot removable. Read back.
+   */
+  async setProtected(id: string, actor: Actor, r: { store?: unknown; ns?: unknown; type?: unknown; id?: unknown; time?: unknown; protect?: unknown }): Promise<{ protected: boolean; message: string }> {
+    this.guard(actor)
+    this.limit(actor, 'apply')
+    const store = typeof r.store === 'string' && STORE_RE.test(r.store) ? r.store : ''
+    const ns = typeof r.ns === 'string' && NS_RE.test(r.ns) ? r.ns : ''
+    const type = String(r.type), bid = String(r.id), time = Number(r.time)
+    if (!store || !TYPE_RE.test(type) || !ID_RE.test(bid) || !Number.isInteger(time)) throw new ManageRefusal('bad_input', 'Name the snapshot.')
+    const want = r.protect === true
+    const { read, manage } = await this.both(id, store)
+    const all = await this.snapshots(read, store, ns, { type, id: bid })
+    const hit = all.find(s => s.time === time)
+    if (!hit) throw new ManageRefusal('bad_input', 'That snapshot is not on the server (any more).', 404)
+    if (hit.protected === want) return { protected: want, message: `It was already ${want ? 'protected' : 'unprotected'}.` }
+    const busy = await this.running(read, store)
+    if (busy.has(`${type}/${bid}`)) throw new ManageRefusal('backup_running', `A backup of ${type}/${bid} is running now. Try again when it has finished.`, 409)
+    await manage.call('PUT', `/admin/datastore/${enc(store)}/protected`, { 'backup-type': type, 'backup-id': bid, 'backup-time': time, ...(ns ? { ns } : {}), protected: want })
+    const after = (await this.snapshots(read, store, ns, { type, id: bid })).find(s => s.time === time)
+    const ok = !!after && after.protected === want
+    await this.audit(id, actor, { action: want ? 'protect' : 'unprotect', store, ns, item: `${type}/${bid}/${time}`, result: ok ? 'done' : 'readback_mismatch' })
+    if (!ok) throw new ManageRefusal('readback', 'The server does not show the change after it was made. Check the server.', 502)
+    return { protected: want, message: want ? 'Protected: it is never deleted or pruned until unprotected.' : 'Unprotected: it can now be deleted or pruned.' }
+  }
+
+  /** The prune jobs of one datastore, with their keep settings, for editing. A read. */
+  async retentionJobs(id: string, store: string): Promise<Array<{ id: string; ns: string; schedule: string; keep: Record<string, number> }>> {
+    const c = await this.d.store.connection(id)
+    if (!c) throw new ManageRefusal('no_instance', 'No such backup server.', 404)
+    if (!STORE_RE.test(store)) throw new ManageRefusal('bad_input', 'Name the datastore.')
+    const jobs = (await this.read(c).call('GET', '/admin/prune')) as any[]
+    return (jobs ?? []).filter(j => j?.store === store).map(j => ({ id: String(j.id).slice(0, 64), ns: String(j.ns ?? ''), schedule: String(j.schedule ?? ''), keep: keepFrom(j) }))
+  }
+
+  /**
+   * Edit the keep settings of a prune job (or make one when the datastore has none). This changes what the server's
+   * own prune job removes on ITS schedule, so it is confirmed like a delete and read back.
+   */
+  async setRetention(id: string, actor: Actor, r: { store?: unknown; ns?: unknown; job?: unknown; keep?: unknown; schedule?: unknown }): Promise<{ job: string; keep: Record<string, number>; message: string }> {
+    this.guard(actor)
+    this.limit(actor, 'apply')
+    const store = typeof r.store === 'string' && STORE_RE.test(r.store) ? r.store : ''
+    const ns = typeof r.ns === 'string' && NS_RE.test(r.ns) ? r.ns : ''
+    if (!store) throw new ManageRefusal('bad_input', 'Name the datastore.')
+    const keep = keepFrom(r.keep)
+    if (!Object.keys(keep).length) throw new ManageRefusal('bad_input', 'Keep at least something: a prune job with no keep settings would remove nothing, or everything.')
+    const { read, manage } = await this.both(id, store)
+    const jobs = ((await read.call('GET', '/admin/prune')) as any[]).filter(j => j?.store === store)
+    const jobId = typeof r.job === 'string' ? r.job.slice(0, 64) : ''
+    const mine = jobId ? jobs.find(j => j.id === jobId) : undefined
+    if (jobId && !mine) throw new ManageRefusal('bad_input', `No prune job ${jobId} on ${store}.`, 404)
+    const clear = KEEP_KEYS.filter(k => !(k in keep))
+    let name = jobId
+    if (mine) {
+      await manage.call('PUT', `/config/prune/${enc(jobId)}`, { ...keep, ...(clear.length && KEEP_KEYS.some(k => mine[k] !== undefined && clear.includes(k)) ? { delete: clear.filter(k => mine[k] !== undefined) } : {}) })
+    } else {
+      const schedule = typeof r.schedule === 'string' && /^[A-Za-z0-9 :*,./\-~]{1,80}$/.test(r.schedule) ? r.schedule : 'daily'
+      name = `hyperprox-${store}${ns ? `-${ns.replace(/\//g, '-')}` : ''}`.slice(0, 32)
+      if (jobs.some(j => j.id === name)) throw new ManageRefusal('exists', `A prune job ${name} exists; choose it to edit.`, 409)
+      await manage.call('POST', '/config/prune', { id: name, store, schedule, ...(ns ? { ns } : {}), ...keep, disable: false })
+    }
+    const back = ((await read.call('GET', '/admin/prune')) as any[]).find(j => j?.id === name && j?.store === store)
+    const got = keepFrom(back)
+    const ok = KEEP_KEYS.every(k => (got[k] ?? 0) === (keep[k] ?? 0))
+    await this.audit(id, actor, { action: 'retention', store, ns, job: name, keep, result: ok ? 'done' : 'readback_mismatch' })
+    if (!ok) throw new ManageRefusal('readback', 'The server does not show the keep settings after they were set. Check the prune job.', 502)
+    return { job: name, keep: got, message: `Prune job ${name} on ${store} now keeps ${Object.entries(got).map(([k, v]) => `${k.replace('keep-', '')} ${v}`).join(', ')}. It applies at that job's next run; deleted snapshots' space returns after a clean-up (GC).` }
   }
 
   /**

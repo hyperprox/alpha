@@ -7,7 +7,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { Notice } from '@/components/vault/ui'
-import { GuestTable } from '@/components/guest-config/GuestList'
+import { GuestTable, type BackupColumn } from '@/components/guest-config/GuestList'
+import { BackupJobDialog, useBackupStatus } from '@/components/plugins/pbs/BackupChip'
 import { GuestDrawer } from '@/components/guest-config/GuestDrawer'
 import { DevicesPanel } from '@/components/guest-config/DevicesPanel'
 import { CreateGuestModal } from '@/components/guest-config/CreateGuest'
@@ -58,6 +59,12 @@ export default function InfrastructurePage() {
   const home = clusters?.find(c => c.kind === 'home') ?? null
   const [backup, setBackup] = useState<GuestRow | null>(null)
   const [deleting, setDeleting] = useState<GuestRow | null>(null)
+  // Backups: each guest's chip, a selection for a bulk add, and the add / remove dialog (the same API and rules as the backup server's page).
+  const bk = useBackupStatus()
+  const [picked, setPicked] = useState<Set<number>>(new Set())
+  const [bkDlg, setBkDlg] = useState<{ guests: GuestRow[]; mode: 'add' | 'remove' } | null>(null)
+  const bkServer = bk.map ? Object.values(bk.map)[0]?.server : undefined
+  const backups: BackupColumn | undefined = home && bk.map ? { map: bk.map, clusterId: home.id, selected: picked, toggle: r => setPicked(s => { const n = new Set(s); n.has(r.vmid) ? n.delete(r.vmid) : n.add(r.vmid); return n }), onJobs: (r, mode) => setBkDlg({ guests: [r], mode }) } : undefined
 
   useEffect(() => { try { setGroup(localStorage.getItem('infra.group') === '1') } catch { /* private mode */ } }, [])
   const toggleGroup = () => setGroup(g => { try { localStorage.setItem('infra.group', g ? '0' : '1') } catch { /* ignore */ } return !g })
@@ -127,6 +134,7 @@ export default function InfrastructurePage() {
 
   return (
     <Page>
+      {bkDlg && home && bkServer && <BackupJobDialog clusterId={home.id} server={bkServer} guests={bkDlg.guests.map(g => ({ type: g.type, vmid: g.vmid, name: g.name }))} mode={bkDlg.mode} onClose={() => setBkDlg(null)} onDone={() => { setPicked(new Set()); void bk.reload() }} />}
       {backup && home && <ActionDialog g={backup} act={{ kind: 'backup' }} clusterId={home.id} clusterName={home.name} kind="home" onClose={() => setBackup(null)} onDone={backupDone} />}
       {deleting && home && <ActionDialog g={deleting} act={{ kind: 'delete' }} clusterId={home.id} clusterName={home.name} kind="home" onClose={() => setDeleting(null)} onDone={() => { setSelected(null); void fetchData(); void haBadges.reload() }} />}
       {create && <CreateGuestModal type={create} nodes={nodes} viewedNode={node === 'all' ? null : node} onClose={() => { setCreate(null); void fetchData() }} />}
@@ -187,13 +195,14 @@ export default function InfrastructurePage() {
             </div>
           </div>
           {msg && <div className="mb-3"><Notice kind="info">{msg}</Notice></div>}
+          {backups && canAdmin && picked.size > 0 && <div className="mb-3 flex flex-wrap items-center gap-2 text-sm" style={{ color: 'var(--text)' }}><b>{picked.size} selected</b><button type="button" className={styles.btn} onClick={() => setBkDlg({ guests: rows.filter(r => picked.has(r.vmid)), mode: 'add' })}>Add to backups…</button><button type="button" className={styles.btn} onClick={() => setPicked(new Set())}>Clear</button></div>}
           {err && <div className="mb-3"><Notice kind="error">{err}</Notice></div>}
           {loading ? <p className={styles.empty} role="status">Loading infrastructure…</p> : (
             <div className="space-y-6">
               {groups.map(gr => (
                 <section key={gr.node ?? 'all'} className="space-y-2">
                   {gr.node && <h3 className="font-display font-semibold" style={{ fontSize: 16, color: 'var(--text-bright)' }}>{gr.node} <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{gr.rows.length}</span></h3>}
-                  <GuestTable rows={gr.rows} canOperate={canOperate} canAdmin={canAdmin} onOpen={r => setSelected({ type: r.type, vmid: r.vmid })} onPower={power} onRefresh={() => { void fetchData(); void haBadges.reload() }} onBackup={home ? setBackup : undefined} ha={haBadges.get} />
+                  <GuestTable rows={gr.rows} canOperate={canOperate} canAdmin={canAdmin} onOpen={r => setSelected({ type: r.type, vmid: r.vmid })} onPower={power} onRefresh={() => { void fetchData(); void haBadges.reload() }} onBackup={home ? setBackup : undefined} ha={haBadges.get} backups={backups} />
                 </section>
               ))}
               {filtered.length === 0 && <p className={styles.empty}>No guests match.</p>}

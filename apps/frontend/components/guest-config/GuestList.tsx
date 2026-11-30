@@ -11,6 +11,10 @@ import { PreviewDialog } from './PreviewDialog'
 import { VENDOR_LABEL, type GuestRow, type VpnStatus } from './types'
 import { styles } from '@/components/visual/kit'
 import { HaBadge, sidOf, type HaBadgeInfo } from '@/components/ha'
+import { BackupChip, type BackupMap } from '@/components/plugins/pbs/BackupChip'
+
+/** Backups on the list: each guest's status chip, a selection for a bulk add, and the add / remove entry (admin, when a backup server is connected). */
+export interface BackupColumn { map: BackupMap | null; clusterId: string; selected: Set<number>; toggle: (r: GuestRow) => void; onJobs: (r: GuestRow, mode: 'add' | 'remove') => void }
 
 export const STATUS_COLOR: Record<string, string> = { running: 'var(--good)', stopped: 'var(--text-dimmer)', paused: 'var(--warn-2)', suspended: 'var(--violet-2)' }
 
@@ -71,7 +75,7 @@ function HaCell({ row, ha }: { row: GuestRow; ha?: (sid: string) => HaBadgeInfo 
 
 function pct(a: number, b: number) { return b ? Math.round(a / b * 100) : 0 }
 
-function RowMenu({ row, canOperate, canAdmin, onPower, onOpen, onRefresh, onBackup }: { row: GuestRow; canOperate: boolean; canAdmin: boolean; onPower: (row: GuestRow, a: string) => void; onOpen: () => void; onRefresh: () => void; onBackup?: (row: GuestRow) => void }) {
+function RowMenu({ row, canOperate, canAdmin, onPower, onOpen, onRefresh, onBackup, backups }: { backups?: BackupColumn; row: GuestRow; canOperate: boolean; canAdmin: boolean; onPower: (row: GuestRow, a: string) => void; onOpen: () => void; onRefresh: () => void; onBackup?: (row: GuestRow) => void }) {
   const [open, setOpen] = useState(false)
   const [change, setChange] = useState<null | { change: any; title: string }>(null)
   const btn = useRef<HTMLButtonElement>(null)
@@ -101,6 +105,7 @@ function RowMenu({ row, canOperate, canAdmin, onPower, onOpen, onRefresh, onBack
   if (canOperate && !row.ha.managed) items.push(...(running ? [['Shut down', () => onPower(row, 'shutdown')], ['Reboot', () => onPower(row, 'reboot')]] as Array<[string, () => void]> : [['Start', () => onPower(row, 'start')]] as Array<[string, () => void]>))
   if (canAdmin && row.ha.managed) items.push(running ? ['Stop (HA)', () => onPower(row, 'ha:stopped')] : ['Start (HA)', () => onPower(row, 'ha:started')])
   if (canAdmin && onBackup) items.push(['Back up now…', () => onBackup(row)])
+  if (canAdmin && backups?.map) { const b = backups.map[`${backups.clusterId}:${row.vmid}`]; if (b && !b.template) items.push(b.backedUp ? ['Remove from backups…', () => backups.onJobs(row, 'remove')] : ['Add to backups…', () => backups.onJobs(row, 'add')]) }
   if (canAdmin && row.type === 'lxc' && row.gpu.toggle === 'on') items.push(['GPU access: turn off', () => setChange({ change: { kind: 'gpu-off' }, title: `Turn GPU access off for ${row.name}` })])
   if (canAdmin && row.type === 'lxc' && row.gpu.toggle === 'off') items.push(['GPU access: turn back on', () => setChange({ change: { kind: 'gpu-on' }, title: `Turn GPU access back on for ${row.name}` })])
   return (
@@ -119,7 +124,8 @@ function RowMenu({ row, canOperate, canAdmin, onPower, onOpen, onRefresh, onBack
   )
 }
 
-export function GuestTable({ rows, canOperate, canAdmin, onOpen, onPower, onRefresh, onBackup, ha }: {
+export function GuestTable({ rows, canOperate, canAdmin, onOpen, onPower, onRefresh, onBackup, ha, backups }: {
+  backups?: BackupColumn
   rows: GuestRow[]; canOperate: boolean; canAdmin: boolean
   /** HA badges, read once per list (useHaBadges). */
   ha?: (sid: string) => HaBadgeInfo | undefined
@@ -134,8 +140,8 @@ export function GuestTable({ rows, canOperate, canAdmin, onOpen, onPower, onRefr
         <table className={styles.table}>
           <thead>
             <tr>
-              <th>Guest</th><th>Node</th><th>CPU</th><th>RAM</th><th>Disk</th>
-              <th>Uptime</th><th>IP</th><th>Tags</th><th>HA</th><th><span className="sr-only">Actions</span></th>
+              {backups?.map && canAdmin && <th><span className="sr-only">Select</span></th>}<th>Guest</th><th>Node</th><th>CPU</th><th>RAM</th><th>Disk</th>
+              <th>Uptime</th><th>IP</th><th>Tags</th><th>HA</th>{backups?.map && <th>Backup</th>}<th><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
@@ -143,6 +149,7 @@ export function GuestTable({ rows, canOperate, canAdmin, onOpen, onPower, onRefr
               const running = r.status === 'running'
               return (
                 <tr key={`${r.type}${r.vmid}`} onClick={() => onOpen(r)} className="cursor-pointer">
+                  {backups?.map && canAdmin && <td onClick={e => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.name}`} checked={backups.selected.has(r.vmid)} onChange={() => backups.toggle(r)} /></td>}
                   <td>
                     <div className="flex items-center gap-2 min-w-0"><StatusDot status={r.status} /><span className="font-mono text-[10px] uppercase" style={{ color: STATUS_COLOR[r.status] ?? 'var(--text-muted)' }}>{r.status}</span><TypeBadge type={r.type} />
                       <span className="font-medium truncate" style={{ color: 'var(--text-bright)', maxWidth: 220 }}>{r.name}</span>
@@ -156,7 +163,8 @@ export function GuestTable({ rows, canOperate, canAdmin, onOpen, onPower, onRefr
                   <td className="font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>{r.ip ?? '—'}</td>
                   <td><Tags row={r} /></td>
                   <td><HaCell row={r} ha={ha} /></td>
-                  <td><RowMenu row={r} canOperate={canOperate} canAdmin={canAdmin} onPower={onPower} onOpen={() => onOpen(r)} onRefresh={onRefresh} onBackup={onBackup} /></td>
+                  {backups?.map && <td><BackupChip info={backups.map[`${backups.clusterId}:${r.vmid}`]} /></td>}
+                  <td><RowMenu row={r} canOperate={canOperate} canAdmin={canAdmin} onPower={onPower} onOpen={() => onOpen(r)} onRefresh={onRefresh} onBackup={onBackup} backups={backups} /></td>
                 </tr>
               )
             })}
@@ -173,10 +181,10 @@ export function GuestTable({ rows, canOperate, canAdmin, onOpen, onPower, onRefr
               <div className="flex items-center gap-2 min-w-0">
                 <StatusDot status={r.status} /><span className="font-mono text-[10px] uppercase" style={{ color: STATUS_COLOR[r.status] ?? 'var(--text-muted)' }}>{r.status}</span><TypeBadge type={r.type} />
                 <span className="font-medium truncate flex-1" style={{ color: 'var(--text-bright)' }}>{r.name}</span>
-                <RowMenu row={r} canOperate={canOperate} canAdmin={canAdmin} onPower={onPower} onOpen={() => onOpen(r)} onRefresh={onRefresh} onBackup={onBackup} />
+                <RowMenu row={r} canOperate={canOperate} canAdmin={canAdmin} onPower={onPower} onOpen={() => onOpen(r)} onRefresh={onRefresh} onBackup={onBackup} backups={backups} />
               </div>
               <div className="font-mono text-[11px] flex flex-wrap gap-x-3" style={{ color: 'var(--text-dimmer)' }}>
-                <span>#{r.vmid}</span><span>{r.node}</span>{r.ip && <span>{r.ip}</span>}{r.uptime > 0 && <span>{formatUptime(r.uptime)}</span>}<HaCell row={r} ha={ha} />
+                <span>#{r.vmid}</span><span>{r.node}</span>{r.ip && <span>{r.ip}</span>}{r.uptime > 0 && <span>{formatUptime(r.uptime)}</span>}<HaCell row={r} ha={ha} />{backups?.map && <BackupChip info={backups.map[`${backups.clusterId}:${r.vmid}`]} />}
               </div>
               {running && (
                 <div className="grid grid-cols-3 gap-2 font-mono text-[10px]" style={{ color: 'var(--text-dimmer)' }}>

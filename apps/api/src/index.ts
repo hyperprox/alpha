@@ -55,6 +55,7 @@ import { arrVpnRoutes } from './routes/arr-vpn'
 import { arrRouterRoutes } from './routes/arr-router'
 import { plexSigninRoutes }     from './routes/plex-signin'
 import { pbsRoutes }            from './routes/pbs'
+import { pbsBackupsRoutes }     from './routes/pbs-backups'
 import { nextcloudRoutes }      from './routes/nextcloud'
 import { haproxyRoutes }        from './routes/haproxy'
 import { k3sRoutes }            from './routes/k3s'
@@ -247,6 +248,7 @@ async function main() {
   await server.register(arrRouterRoutes,       { prefix: '/api/plugins/arrstack' })
   await server.register(plexSigninRoutes,      { prefix: '/api/plugins/plex/signin' })
   await server.register(pbsRoutes,             { prefix: '/api/plugins/pbs' })
+  await server.register(pbsBackupsRoutes,      { prefix: '/api/plugins/pbs' })
   await server.register(nextcloudRoutes,       { prefix: '/api/plugins/nextcloud' })
   await server.register(haproxyRoutes,         { prefix: '/api/plugins/haproxy' })
   await server.register(k3sRoutes,             { prefix: '/api/plugins/k3s' })

@@ -26,6 +26,7 @@ import { FindServer, urlFromLink } from '@/components/plugins/visual/find-server
 import { DetailsSection, PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import p from './pbs.module.css'
 import { AddToJobButtons, AllowVerify, BackupNowButton, backupTarget, taskLogUrl, useCoverage, type CoverageState } from './PbsFixes'
+import { BackupsPanel } from './PbsBackups'
 import { GroupSheet, ManageSettings, MANAGE_WARNING, PreviewModal, StoreManageButtons, type ManagePreview } from './PbsManage'
 
 const API = '/api/plugins/pbs'
@@ -198,6 +199,7 @@ function ServerView({ s, onSettings }: { s: Server; onSettings?: () => void }) {
   const cov = useCoverage(s.id)
   const logUrl = admin ? taskLogUrl(s.url) : null
   const managed = (store: string) => admin && !!s.manage?.stores.includes(store)
+  const managedStores = admin ? (s.manage?.stores ?? []) : []
   const inFlight = useRef(false)
 
   const load = useCallback(async (fresh = false) => {
@@ -300,6 +302,8 @@ function ServerView({ s, onSettings }: { s: Server; onSettings?: () => void }) {
               <Feed label="Failed tasks" items={r.failedTasks.map(t => ({ key: t.upid || `${t.type}${t.start}`, tone: 'bad', title: t.type, detail: t.status, meta: `${t.target ?? ''} · ${when(t.start)}`, ...(logUrl ? { href: logUrl, hrefLabel: 'Open the task log' } : {}) }))} />
             )}
           </Panel>
+
+          {atLeast(role, 'operator') && <BackupsPanel serverId={s.id} groups={r.groups} manageStores={managedStores} onPreview={setPreview} onChanged={() => void load(true)} />}
 
           <CoveragePanel cov={cov} admin={admin} onDone={() => void load(true)} />
 
