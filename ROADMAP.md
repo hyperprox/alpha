@@ -320,8 +320,8 @@ answering questions about backup runs, and the Proxmox Backup Server plug-in (se
 
 ### Audit and access control
 
-**Built:** actions are written to an audit log, and four roles apply to everything. **Not built:** a page to
-read the audit log, a timeline that joins it with the vault's event log, roles scoped to a cluster, node or
+**Built:** actions are written to an audit log, a read-only page shows the last 200 rows (Settings, Audit log, for
+owners and admins), and four roles apply to everything. **Not built:** a timeline that joins it with the vault's event log, roles scoped to a cluster, node or
 guest, and temporary users.
 
 ### Smart suggestions
