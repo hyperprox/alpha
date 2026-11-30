@@ -46,6 +46,7 @@ export default function InfrastructurePage() {
   const [node, setNode] = useState('all')
   const [onlyGpu, setOnlyGpu] = useState(false)
   const [onlyHa, setOnlyHa] = useState(false)
+  const [onlyTpl, setOnlyTpl] = useState(false)
   const [search, setSearch] = useState('')
   const [group, setGroup] = useState(false)
   const [selected, setSelected] = useState<{ type: string; vmid: number } | null>(null)
@@ -92,14 +93,14 @@ export default function InfrastructurePage() {
 
   const q = search.trim().toLowerCase()
   const filtered = useMemo(() => rows
-    .filter(r => !r.template)
+    .filter(r => onlyTpl ? r.template : !r.template)
     .filter(r => status === 'all' || (status === 'running' ? r.status === 'running' : r.status !== 'running'))
     .filter(r => type === 'all' || r.type === type)
     .filter(r => node === 'all' || r.node === node)
     .filter(r => !onlyGpu || r.gpu.vendors.length > 0 || r.gpu.toggle === 'off')
     .filter(r => !onlyHa || r.ha.managed)
     .filter(r => !q || r.name.toLowerCase().includes(q) || String(r.vmid).includes(q) || (r.ip ?? '').includes(q) || r.tags.some(t => t.includes(q)))
-    .sort((a, b) => a.vmid - b.vmid), [rows, status, type, node, onlyGpu, onlyHa, q])
+    .sort((a, b) => a.vmid - b.vmid), [rows, status, type, node, onlyGpu, onlyHa, onlyTpl, q])
 
   const groups = useMemo(() => {
     if (!group) return [{ node: null as string | null, rows: filtered }]
@@ -181,6 +182,7 @@ export default function InfrastructurePage() {
               {(['all', 'lxc', 'qemu'] as const).map(ty => <Chip key={ty} active={type === ty} onClick={() => setType(ty)}>{ty === 'all' ? 'Any type' : ty === 'lxc' ? 'Containers' : 'VMs'}</Chip>)}
               <Chip active={onlyGpu} onClick={() => setOnlyGpu(x => !x)}>GPU</Chip>
               <Chip active={onlyHa} onClick={() => setOnlyHa(x => !x)}>HA</Chip>
+              <Chip active={onlyTpl} onClick={() => setOnlyTpl(x => !x)} title="VM templates: open one to clone it">Templates</Chip>
               <Chip active={group} onClick={toggleGroup} title="Group the list by node">By node</Chip>
             </div>
           </div>

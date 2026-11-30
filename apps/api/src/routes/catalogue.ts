@@ -35,6 +35,7 @@ import { pbsSetupNodeRunner } from '../lib/pbs/setup-deps'
 import { pbsService } from '../lib/pbs'
 import { qnapService } from '../lib/qnap'
 import { RECIPE_ID as PBS_RECIPE_ID } from '../lib/pbs/catalogue'
+import { requestsCache } from '../lib/plugin-requests'
 
 function pve(): ProxmoxClient {
   return new ProxmoxClient(
@@ -173,6 +174,9 @@ export function buildCatalogueRoutes(overrides: Partial<CatalogueRouteDeps> = {}
   })
 
   // GET /detected — where each catalogue app is already running (admin: it names guests and addresses)
+  // What people have asked for (open plugin-request issues on GitHub), cached; the Catalogue shows the votes.
+  fastify.get('/plugin-requests', async () => ({ success: true, data: await requestsCache.get() }))
+
   fastify.get<{ Querystring: { refresh?: string } }>('/detected', async (req, reply) => {
     const role = (req.session?.role ?? 'viewer') as Role
     if (!hasRole(role, 'admin')) return reply.status(403).send({ ok: false, code: 'forbidden', error: 'This needs the admin role', required: 'admin' })

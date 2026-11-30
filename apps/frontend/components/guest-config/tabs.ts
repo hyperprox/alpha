@@ -14,9 +14,9 @@ export const GUEST_TABS: TabDef[] = [
   { id: 'config', label: 'Config' },
   { id: 'network', label: 'Network' },
   { id: 'devices', label: 'GPU & devices' },
-  { id: 'ha', label: 'High availability' },
+  { id: 'ha', label: 'High availability', when: g => !g.template },
   { id: 'snapshots', label: 'Snapshots' },
-  { id: 'console', label: 'Console', when: (_g, c) => c.canOperate },
+  { id: 'console', label: 'Console', when: (g, c) => c.canOperate && !g.template },
   { id: 'history', label: 'History' },
   { id: 'vpn', label: 'VPN' },
 ]

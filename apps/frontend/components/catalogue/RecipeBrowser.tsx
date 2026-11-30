@@ -44,6 +44,8 @@ export function RecipeBrowser(p: {
   where: (x: BrowseRunning) => string
   canInstall: boolean; installing: boolean
   onInstall: (r: BrowseRecipe) => void
+  /** Rendered beside the Install button (the Catalogue's Request a plug-in). */
+  extra?: (r: BrowseRecipe) => React.ReactNode
 }) {
   const [open, setOpen] = useState<string | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -144,7 +146,7 @@ export function RecipeBrowser(p: {
                     {quickLinks(r.info).map(l => <span key={l.label}> · <a className="cat-link" href={l.url} target="_blank" rel="noreferrer noopener" onClick={e => e.stopPropagation()}>{l.label}</a></span>)}
                   </span>
                   <span className="cat-act">
-                    {act(r)}
+                    {act(r)}{p.extra?.(r)}
                   </span>
                 </li>
               )
@@ -201,7 +203,7 @@ export function RecipeBrowser(p: {
             )}
             {hereOf(current).some(x => x.guest) && <AppUpdates recipe={current} vmids={[...new Set(hereOf(current).flatMap(x => (x.guest ? [x.guest.vmid] : [])))]} />}
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-              {act(current)}
+              {act(current)}{p.extra?.(current)}
               {current.installedAt && <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>installed {fmtInstalled(current.installedAt)}</span>}
               {!p.canInstall && <span style={{ fontSize: 13, color: 'var(--warn)' }}>needs a node login</span>}
             </div>

@@ -6,6 +6,8 @@ export interface Tile {
   template: string; name: string; family: string; version: string; section: 'system' | 'turnkey' | 'mail'; category: string
   headline: string; description: string; arch: string; infopage?: string; initials: string; hue: number
   downloadedOn: Array<{ storage: string; node: string; size: number }>
+  /** TurnKey only: the HyperProx plug-in that fits this appliance, or the generic panel. */
+  fit?: { href: string; label: string; status: 'now' | 'later'; generic: boolean }
 }
 export interface Category { id: string; label: string; count: number }
 export interface VmTemplate { vmid: number; name: string; node: string; cloudInit: boolean; cores: number; memoryMb: number; disks: string[]; clones: number[]; storage: string[] }

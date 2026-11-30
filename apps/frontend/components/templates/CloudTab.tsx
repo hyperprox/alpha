@@ -53,7 +53,7 @@ export function CloudTab({ canWrite, onDeploy }: { canWrite: boolean; onDeploy: 
   if (!d) return <p className={s.note}>Reading…</p>
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      <p className={s.note}>Quick start: HyperProx downloads an official cloud image (Proxmox checks it against the publisher's checksum), builds a VM with cloud-init, and turns it into a template. Then deploy copies in a few clicks. {d.templates > 0 && <>You already have {d.templates} cloud-init template{d.templates === 1 ? '' : 's'}: <button type="button" className={styles.btn} onClick={onDeploy}>Open VM templates</button></>}</p>
+      <p className={s.note}>Quick start: HyperProx downloads an official cloud image (Proxmox checks it against the publisher's checksum), builds a VM with cloud-init, and turns it into a template. Then Your templates, further down, clones it in a few clicks. {d.templates > 0 && <>You already have {d.templates} cloud-init template{d.templates === 1 ? '' : 's'}: <button type="button" className={styles.btn} onClick={onDeploy}>Show them</button></>}</p>
       {d.importTargets.length === 0 && <p className={s.warn}>No storage accepts disk images to import. In Proxmox, open Datacenter, Storage, pick a file-based storage (a directory or share) and tick "Import" under Content.</p>}
       <ul className={s.grid} style={{ margin: 0, padding: 0 }}>
         {d.images.map(i => (
@@ -86,7 +86,7 @@ export function CloudTab({ canWrite, onDeploy }: { canWrite: boolean; onDeploy: 
             {problems.length > 0 && <ul className={s.bad} role="alert" style={{ margin: 0, paddingLeft: 24 }}>{problems.map(p => <li key={p}>{p}</li>)}</ul>}
             <div className={s.chips}><button type="button" className={styles.btn} onClick={() => setPlan(null)}>Back</button><button type="button" className={`${styles.btn} ${styles.btnPri}`} onClick={build} disabled={busy}>Build</button></div>
           </>)}
-          {job && <><JobView id={job} /><div className={s.chips}><button type="button" className={styles.btn} onClick={() => { setImg(null); setJob('') }}>Close</button><button type="button" className={`${styles.btn} ${styles.btnPri}`} onClick={onDeploy}>Go to VM templates</button></div></>}
+          {job && <><JobView id={job} /><div className={s.chips}><button type="button" className={styles.btn} onClick={() => { setImg(null); setJob('') }}>Close</button><button type="button" className={`${styles.btn} ${styles.btnPri}`} onClick={onDeploy}>Go to Your templates</button></div></>}
         </section>
       )}
     </div>

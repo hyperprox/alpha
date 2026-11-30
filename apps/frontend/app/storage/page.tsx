@@ -1,6 +1,8 @@
 'use client'
 
-import { apiJson, failureText } from '@/lib/api'
+import { apiJson, failureText, atLeast } from '@/lib/api'
+import { useSession } from '@/lib/session'
+import { TemplatesIsos } from '@/components/storage/TemplatesIsos'
 import { useEffect, useState, useCallback } from 'react'
 import { formatBytes } from '@/lib/utils'
 import { alpha } from '@/lib/theme'
@@ -249,7 +251,10 @@ export default function StoragePage() {
   const [overview,  setOverview]  = useState<Overview | null>(null)
   const [loading,   setLoading]   = useState(true)
   const [error,     setError]     = useState<string | null>(null)
-  const [tab,       setTab]       = useState<'volumes' | 'space' | 'ceph-pools' | 'osds' | 'vms'>('volumes')
+  const { role } = useSession()
+  const [tab,       setTab]       = useState<'volumes' | 'space' | 'ceph-pools' | 'osds' | 'vms' | 'templates'>('volumes')
+  // An old link (/templates?tab=iso) lands here as ?tab=templates.
+  useEffect(() => { try { if (new URLSearchParams(window.location.search).get('tab') === 'templates' && atLeast(role, 'admin')) setTab('templates') } catch { /* no window */ } }, [role])
   const [lastSync,  setLastSync]  = useState<Date | null>(null)
   const [vmBreakdown, setVmBreakdown] = useState<any[]>([])
   const [vmLoading,   setVmLoading]   = useState(false)
@@ -317,6 +322,7 @@ export default function StoragePage() {
     { key: 'ceph-pools', label: `Ceph pools (${poolCount})` },
     { key: 'osds',       label: `OSDs (${overview.osds?.length ?? 0})` },
     { key: 'vms',        label: 'VM disks' },
+    ...(atLeast(role, 'admin') ? [{ key: 'templates' as const, label: 'Templates & ISOs' }] : []),
   ] as const
 
   return (
@@ -351,6 +357,7 @@ export default function StoragePage() {
       {emptier.dialog}
       {tab === 'ceph-pools' && <CephPools pools={overview.pools ?? []} ceph={overview.ceph} />}
       {tab === 'osds' && <OSDMap osds={overview.osds ?? []} />}
+      {tab === 'templates' && <TemplatesIsos canWrite />}
 
       {tab === 'vms' && (
         vmLoading ? <p className={styles.empty} role="status">Loading…</p> : vmError ? (

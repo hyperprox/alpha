@@ -18,9 +18,13 @@ import { busyJobs, endLongJob, registerLongJob } from '../lib/long-jobs'
 import { vaultWritable, setCredentials, deleteProviderCredentials } from '../lib/credentials'
 import { proposeFor, readLiveAddresses, notePartial, wizardView, detectFromView } from '../lib/catalogue-installer'
 import { recommend, scoreNodes } from '../lib/wizard-placement'
-import { CLOUD_IMAGES, CATEGORY_LABELS, searchTiles } from '../lib/templates/model'
+import { CLOUD_IMAGES, CATEGORY_LABELS, searchTiles, validateSourcesChange } from '../lib/templates/model'
+import { readSources, saveSources } from '../lib/templates/sources'
 import * as svc from '../lib/templates/service'
 import * as wiz from '../lib/templates/wizard'
+import * as tk from '../lib/turnkey/service'
+import { SERVICE_NAME, fitFor } from '../lib/turnkey/model'
+import { productionExecutor } from '../lib/updates/executor'
 
 function pve(): ProxmoxClient {
   return new ProxmoxClient(process.env.PROXMOX_HOST!, Number(process.env.PROXMOX_PORT ?? 8006), `${process.env.PROXMOX_USER}!${process.env.PROXMOX_TOKEN_ID}`, process.env.PROXMOX_TOKEN_SECRET!)
@@ -53,7 +57,7 @@ export function realDeps(): wiz.TplDeps {
 const NODE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,62}$/
 const STORE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
-export function buildTemplatesRoutes(over: Partial<{ deps: () => wiz.TplDeps; whoami: (req: any) => string }> = {}): FastifyPluginAsync {
+export function buildTemplatesRoutes(over: Partial<{ deps: () => wiz.TplDeps; whoami: (req: any) => string; tk: () => tk.TkExec }> = {}): FastifyPluginAsync {
   const deps = over.deps ?? realDeps
   const whoami = over.whoami ?? (() => ownerOf(currentContext()))
   return async (fastify) => {
@@ -79,7 +83,7 @@ export function buildTemplatesRoutes(over: Partial<{ deps: () => wiz.TplDeps; wh
         const [tiles, have] = await Promise.all([svc.availableCt(d.pve, node), svc.listVolumes(d.pve, 'vztmpl')])
         const on = new Map<string, Array<{ storage: string; node: string; size: number }>>()
         for (const v of have.volumes) { const l = on.get(v.name) ?? []; l.push({ storage: v.storage, node: v.node, size: v.size }); on.set(v.name, l) }
-        const shown = searchTiles(tiles, String(req.query.q ?? '')).map(t => ({ ...t, downloadedOn: on.get(t.template) ?? [] }))
+        const shown = searchTiles(tiles, String(req.query.q ?? '')).map(t => ({ ...t, downloadedOn: on.get(t.template) ?? [], ...(t.section === 'turnkey' ? { fit: fitFor(t.template) } : {}) }))
         const cats = [...new Set(shown.map(t => t.category))].map(id => ({ id, label: CATEGORY_LABELS[id] ?? id, count: shown.filter(t => t.category === id).length }))
         return { success: true, data: { node, tiles: shown, categories: cats, targets: have.targets, downloaded: have.volumes } }
       } catch (e) { return fail(reply, e) }
@@ -152,6 +156,57 @@ export function buildTemplatesRoutes(over: Partial<{ deps: () => wiz.TplDeps; wh
       } catch (e) { return fail(reply, e, 'It could not be made a template.') }
     })
 
+
+    // ── catalogue sources ──
+    fastify.get('/sources', async (_req, reply) => {
+      try { return { success: true, data: { sources: await readSources() } } } catch (e) { return fail(reply, e) }
+    })
+    fastify.post<{ Body: unknown }>('/sources', async (req, reply) => {
+      const v = validateSourcesChange(req.body)
+      if (!v.value) return bad(reply, v.errors.join(' '))
+      try {
+        const sources = await saveSources(v.value, whoami(req) || 'unknown')
+        await audit(req, 'templates.sources', 'catalogue-sources', { sources })
+        return { success: true, data: { sources } }
+      } catch (e) { return fail(reply, e, 'The sources could not be saved.') }
+    })
+
+    // ── container templates on disk, per storage (the Storage page's Templates & ISOs tab) ──
+    fastify.get('/vztmpl', async (_req, reply) => {
+      try { return { success: true, data: await svc.listVolumes(deps().pve, 'vztmpl') } } catch (e) { return fail(reply, e) }
+    })
+
+    // ── TurnKey appliances: the generic panel (containers tagged turnkey) ──
+    const tkExec = () => (over.tk ?? (() => productionExecutor()))()
+    const vmidOf = (reply: FastifyReply, v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 100 || n > 999_999_999) { bad(reply, 'Pick an appliance.'); return null } return n }
+    const tkFail = (reply: FastifyReply, e: any) => {
+      if (e instanceof tk.TurnkeyRefusal) return sendRefusal(reply, e.status, e.code, e.message)
+      if (e?.name === 'GuestExcludedRefusal' || e?.name === 'ExclusionsUnknownRefusal') return sendRefusal(reply, e.status ?? 409, e.code ?? 'excluded', e.message)
+      return fail(reply, e)
+    }
+    fastify.get('/turnkey', async (_req, reply) => {
+      try { return { success: true, data: { appliances: await tk.appliances(tkExec()) } } } catch (e) { return tkFail(reply, e) }
+    })
+    fastify.get<{ Params: { vmid: string } }>('/turnkey/:vmid', async (req, reply) => {
+      const vmid = vmidOf(reply, req.params.vmid); if (vmid === null) return
+      try { return { success: true, data: await tk.reading(tkExec(), vmid) } } catch (e) { return tkFail(reply, e) }
+    })
+    fastify.post<{ Params: { vmid: string }; Body: { unit?: string } }>('/turnkey/:vmid/restart', async (req, reply) => {
+      const vmid = vmidOf(reply, req.params.vmid); if (vmid === null) return
+      const unit = String(req.body?.unit ?? '')
+      if (!SERVICE_NAME.test(unit)) return bad(reply, 'Pick a service.')
+      try {
+        await audit(req, 'templates.turnkey.restart', `ct:${vmid}`, { unit })
+        return { success: true, data: { detail: await tk.restartService(tkExec(), vmid, unit) } }
+      } catch (e) { return tkFail(reply, e) }
+    })
+    fastify.post<{ Params: { vmid: string } }>('/turnkey/:vmid/security-updates', async (req, reply) => {
+      const vmid = vmidOf(reply, req.params.vmid); if (vmid === null) return
+      try {
+        await audit(req, 'templates.turnkey.security-updates', `ct:${vmid}`, {})
+        return { success: true, data: { detail: await tk.applySecurityUpdates(tkExec(), vmid) } }
+      } catch (e) { return tkFail(reply, e) }
+    })
     // ── the wizard ──
     // What the wizard offers for a source: nodes with the placement advisor's verdict, the proposed ID and address.
     fastify.get<{ Querystring: { kind?: string; node?: string; cores?: string; memoryMb?: string; diskGb?: string; storage?: string } }>('/create/options', async (req, reply) => {

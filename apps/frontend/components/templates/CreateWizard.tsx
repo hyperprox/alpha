@@ -23,7 +23,7 @@ interface Options {
   vaultOpen: boolean
 }
 
-export function CreateWizard({ kind, source, sourceName, onClose }: { kind: 'ct' | 'vm'; source: string; sourceName: string; onClose: (created?: boolean) => void }) {
+export function CreateWizard({ kind, source, sourceName, fit, onClose }: { kind: 'ct' | 'vm'; source: string; sourceName: string; fit?: { href: string; label: string; status: 'now' | 'later'; generic: boolean }; onClose: (created?: boolean) => void }) {
   const [opt, setOpt] = useState<Options | null>(null)
   const [err, setErr] = useState('')
   const [f, setF] = useState({
@@ -150,6 +150,7 @@ export function CreateWizard({ kind, source, sourceName, onClose }: { kind: 'ct'
         </div>
       )}
       {step === 'run' && jobId && <JobView id={jobId} onEnd={j => setEnded(j.status === 'done' ? 'done' : 'failed')} />}
+      {step === 'run' && ended === 'done' && fit && fit.status === 'now' && <p className={s.good} role="status" style={{ marginTop: 12 }}>{fit.generic ? 'This appliance has no plug-in of its own: ' : 'HyperProx has a plug-in for this app: '}<a href={fit.href} style={{ color: 'var(--accent)' }}>open the {fit.label}</a>. {fit.generic ? 'It reads the appliance and gives each problem a fix button.' : 'It connects by itself once the app answers.'}</p>}
     </ModalFrame>
   )
 }

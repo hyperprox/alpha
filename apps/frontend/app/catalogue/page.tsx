@@ -24,6 +24,9 @@ import { RunningInstalls } from '@/components/catalogue/RunningInstalls'
 import { RunSteps, HORIZONTAL_MAX } from '@/components/visual/RunSteps'
 import { NodeLoginAction } from '@/components/vault/NodeLoginAction'
 import { pointNetworkSteps } from '@/components/plugins/dns-blocker/logic'
+import { TemplateSections } from '@/components/catalogue/TemplateSections'
+import { RequestButton } from '@/components/catalogue/RequestButton'
+import { byDemand, requestFor, usePluginRequests } from '@/lib/plugin-requests'
 
 const ACCENT = 'var(--accent)'
 const BORDER = 'var(--border)'
@@ -79,6 +82,7 @@ export default function CataloguePage() {
   const [category, setCategory] = useState<string>('all')
   const [query, setQuery] = useState('')
   const [cleaning, setCleaning] = useState(false)
+  const requests = usePluginRequests()
   // Arr Stacks whose Seerr waits for a Plex server, and the one being finished.
   const [seerrJobs, setSeerrJobs] = useState<Array<{ jobId: string; vmid?: number; node?: string; ip?: string }>>([])
   const [finishing, setFinishing] = useState<string | null>(null)
@@ -179,7 +183,8 @@ export default function CataloguePage() {
   const loginCount = nodes.filter(n => n.hasLogin).length
   const configured = recipes.filter(r => r.installedAt || (running?.[r.id]?.length ?? 0) > 0).length
   const unfinished = leftovers.filter(l => l.jobId !== job?.jobId)
-  const shown = recipes.filter(r => matchesSearch(r, query))
+  // Most requested first inside each category (see Request a plug-in).
+  const shown = byDemand(recipes.filter(r => matchesSearch(r, query)), r => (r.info?.plugin ? 0 : requestFor(requests?.requests ?? [], r.id, r.name)?.votes ?? 0))
 
   return (
     <Page>
@@ -195,7 +200,6 @@ export default function CataloguePage() {
         actions={<div className={styles.row} style={{ gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className={styles.btn} onClick={() => void detect(true)} disabled={detectState === 'loading'}>{detectState === 'loading' ? 'Looking for running apps…' : 'Look again'}</button>
           <Link href="/settings/naming" className={styles.btn} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Naming &amp; addresses →</Link>
-          <Link href="/templates" className={styles.btn} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Templates →</Link>
         </div>}>
         <p style={{ margin: 0, maxWidth: 680, fontSize: 15, lineHeight: 1.6, color: 'var(--text-soft)' }}>
           HyperProx talks to things you already run. This is for the ones you do not. Each install walks you through
@@ -418,7 +422,9 @@ export default function CataloguePage() {
         {query.trim() && shown.length === 0 && <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-dim)' }}>Nothing matches &ldquo;{query.trim()}&rdquo;. Try a plainer word, or clear the search.</p>}
       </div>
       <RecipeBrowser recipes={recipes} running={running} detectState={detectState} filter={category} onFilter={setCategory}
-        shown={shown} categoryLabel={categoryLabel} where={where} canInstall={canInstall} installing={job?.status === 'running'} onInstall={install} />
+        shown={shown} categoryLabel={categoryLabel} where={where} canInstall={canInstall} installing={job?.status === 'running'} onInstall={install}
+        extra={r => r.info?.plugin ? null : <RequestButton view={requests} id={r.id} app={r.name} />} />
+      <TemplateSections />
     </Page>
   )
 }

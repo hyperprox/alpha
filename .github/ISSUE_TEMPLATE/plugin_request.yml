@@ -1,0 +1,33 @@
+name: Request a plug-in
+description: Ask for a HyperProx plug-in for an app in the Catalogue.
+title: "Plug-in request: "
+labels: ["plugin-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. Vote with a thumbs-up on a request that already exists instead of opening a second one. Do not paste host names, addresses or logins.
+  - type: input
+    id: app
+    attributes:
+      label: App
+      description: The app's name, as the Catalogue shows it.
+    validations:
+      required: true
+  - type: input
+    id: catalogue_id
+    attributes:
+      label: Catalogue id
+      description: Filled in by the Catalogue. Leave it as it is.
+  - type: dropdown
+    id: turnkey
+    attributes:
+      label: Is it a TurnKey appliance?
+      options: ["No", "Yes"]
+  - type: textarea
+    id: wanted
+    attributes:
+      label: What would you want it to show or do?
+      description: The problems you would want caught, and the buttons you would want to fix them.
+    validations:
+      required: true

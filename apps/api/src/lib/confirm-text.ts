@@ -299,6 +299,9 @@ const RULES: Rule[] = [
   ['POST', /^\/api\/templates\/volumes\/delete$/, (_m, _p, b) => `Delete ${String(b?.volid ?? 'this file').slice(0, 120)} from the storage? It is refused if a guest still uses it. This cannot be undone.`],
   ['POST', /^\/api\/templates\/vm\/convert$/, (_m, _p, b) => `Turn VM ${Number(b?.vmid) || ''} into a template? This is one way: a template can be cloned but never started again, and the VM stops being a normal machine.`],
   ['POST', /^\/api\/templates\/(create|cloud)\/apply$/, (m) => m[1] === 'cloud' ? 'Download the cloud image, build the VM and turn it into a template? The last step is one way.' : 'Create this guest exactly as the plan shows? Its login is saved in the vault first.'],
+  ['POST', /^\/api\/templates\/sources$/, (_m, _p, b) => `Change which sources the Catalogue's base systems come from (${Object.entries(b ?? {}).filter(([k]) => ['proxmox', 'turnkey', 'own'].includes(k)).map(([k, v]) => `${k} ${v ? 'on' : 'off'}`).join(', ') || 'no change'})? Nothing is installed or removed.`],
+  ['POST', /^\/api\/templates\/turnkey\/(\d+)\/restart$/, (m, _p, b) => `Restart the service ${String(b?.unit ?? '').slice(0, 60)} in CT ${m[1]}? Whatever it serves is down for a few seconds.`],
+  ['POST', /^\/api\/templates\/turnkey\/(\d+)\/security-updates$/, (m) => `Apply the waiting security updates in CT ${m[1]}? Debian's own security policy decides which; a service may restart.`],
   ['POST', /^\/api\/plugins\/apt-cacher-ng\/guests\/repair$/, () =>
     'Write the package cache setting on every guest Updates looks after, and check each can reach it?'],
   ['POST', /^\/api\/plugins\/apt-cacher-ng\/guests\/remove$/, () =>

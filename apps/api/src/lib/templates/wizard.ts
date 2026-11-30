@@ -266,6 +266,7 @@ async function run(d: TplDeps, p: Plan, job: JobState): Promise<void> {
           vmid: i.vmid, hostname: i.name, ostemplate: i.source, storage: i.storage, rootfs: `${i.storage}:${i.diskGb}`, memory: i.memoryMb, cores: i.cores, swap: Math.min(i.memoryMb, 512),
           net0: ctNet0(i), unprivileged: true, start: false, onboot: false, features: 'nesting=1', nameserver: i.dns?.replace(/[ ,]+/g, ' ').trim(),
           password: secrets.root_password, 'ssh-public-keys': secrets.ssh_public_key, description: `Created by HyperProx Templates (${job.jobId})`,
+          tags: /turnkey/i.test(i.source) ? 'turnkey' : undefined,
         }
         const upid = await d.pve.fetchStrict<string>(`/nodes/${enc(i.node)}/lxc`, 'POST', form(body))
         created = true

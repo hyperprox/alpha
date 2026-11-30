@@ -19,6 +19,7 @@ import { GUEST_TABS } from './tabs'
 import { MiniBar, StatusDot, TypeBadge, VpnBadge, GpuBadge } from './GuestList'
 import { gpath, type GuestRow, type GuestView, type HistoryItem } from './types'
 import { HaPanel } from '@/components/ha'
+import { CreateWizard } from '@/components/templates/CreateWizard'
 
 export function GuestDrawer({ row, nodes, canOperate, canAdmin, onClose, onRefresh, onDelete, remote = false }: {
   row: GuestRow; nodes: Array<{ node: string; status: string }>; canOperate: boolean; canAdmin: boolean
@@ -106,6 +107,7 @@ function OverviewTab({ row, view, nodes, canOperate, canAdmin, onRefresh, onClos
   const [reconfirm, setReconfirm] = useState<null | (() => void)>(null)
   const [target, setTarget] = useState('')
   const [restart, setRestart] = useState(false)
+  const [clone, setClone] = useState(false)
   const running = row.status === 'running'
   const [ask, setAsk] = useState<Ask | null>(null)
   const sid = `${row.type === 'qemu' ? 'vm' : 'ct'}:${row.vmid}`
@@ -156,7 +158,7 @@ function OverviewTab({ row, view, nodes, canOperate, canAdmin, onRefresh, onClos
       )}
       {restart && view && <PreviewDialog guest={view.guest} change={{ kind: 'restart' }} title={`Restart ${row.name}`} onClose={() => setRestart(false)} onApplied={onRefresh} />}
 
-      {canOperate && (
+      {canOperate && !row.template && (
         <Section title="Power" note={row.ha.managed ? 'HA-managed: start and stop go through HA state, never a direct stop and start (HA would fight it).' : undefined}>
           <div className="flex flex-wrap gap-2">
             {row.ha.managed ? (<>
@@ -174,7 +176,7 @@ function OverviewTab({ row, view, nodes, canOperate, canAdmin, onRefresh, onClos
         </Section>
       )}
 
-      {canAdmin && (
+      {canAdmin && !row.template && (
         <Section title="Migrate">
           <div className="flex gap-2 flex-wrap">
             <select style={{ ...INPUT, width: 'auto', minWidth: 180 }} value={target} onChange={e => setTarget(e.target.value)}>
@@ -191,6 +193,17 @@ function OverviewTab({ row, view, nodes, canOperate, canAdmin, onRefresh, onClos
           <p className="text-[12px]" style={{ color: 'var(--text-dimmer)' }}>{row.type === 'qemu' ? 'Live migration: the VM keeps running.' : (running ? 'This container is running: it will be restarted on the target node. A plain bind mount blocks migration.' : 'A container migrates with a restart. A plain bind mount blocks it.')}</p>
         </Section>
       )}
+
+      {canAdmin && row.type === 'qemu' && (
+        <Section title="Template" note={row.template ? 'A template is never started. Clone it to make a new VM.' : 'Turn this VM into a template to clone new VMs from it.'}>
+          {row.template
+            ? <PrimaryButton style={{ height: 36 }} disabled={busy} onClick={() => setClone(true)}>Clone…</PrimaryButton>
+            : <GhostButton style={{ height: 36 }} disabled={busy || running || row.ha.managed} onClick={() => setAsk({ title: `Convert ${row.name} to a template?`, text: 'This is one way. A template can be cloned but never started again, and this VM stops being a normal machine. Disks, settings and cloud-init stay as they are.', label: 'Convert to template', go: () => void call('Convert to template', '/api/templates/vm/convert', 'POST', { vmid: row.vmid }) })}>Convert to template…</GhostButton>}
+          {!row.template && running && <p className="text-[12px]" style={{ color: 'var(--text-dimmer)' }}>Shut it down first.</p>}
+          {!row.template && !running && row.ha.managed && <p className="text-[12px]" style={{ color: 'var(--text-dimmer)' }}>Remove it from HA first.</p>}
+        </Section>
+      )}
+      {clone && <CreateWizard kind="vm" source={String(row.vmid)} sourceName={row.name} onClose={() => { setClone(false); onRefresh() }} />}
 
       {canAdmin && (
         <Section title="Danger zone">

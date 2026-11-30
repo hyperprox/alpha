@@ -20,6 +20,7 @@ import { DnsBlockerPage } from '@/components/plugins/dns-blocker/DnsBlockerPage'
 import { AsusPage } from '@/components/plugins/asus/AsusPage'
 import { PbsPage } from '@/components/plugins/pbs/PbsPage'
 import { NextcloudPage } from '@/components/plugins/nextcloud/NextcloudPage'
+import TurnkeyPage from '@/components/plugins/turnkey/TurnkeyPage'
 import { HomepagePage } from '@/components/plugins/homepage/HomepagePage'
 import { HaproxyPage } from '@/components/plugins/haproxy/HaproxyPage'
 import { WebProxyPage } from '@/components/plugins/webproxy/WebProxyPage'
@@ -636,6 +637,7 @@ function PluginBody(props: { params: Promise<{ id: string }> }) {
   if (params.id === '3proxy') return <ThreeProxyPage />
   if (params.id === 'k3s') return <K3sPage />
   if (params.id === 'apt-cacher-ng') return <AptCachePage />
+  if (params.id === 'turnkey') return <TurnkeyPage />
   if (params.id === 'immich') return <ImmichPage />
   if (params.id === 'openwebui') return <OpenWebuiPage />
   if (params.id === "ollama") return <OllamaPage />

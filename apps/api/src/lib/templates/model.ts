@@ -263,3 +263,32 @@ export const CI_USER = /^[a-z_][a-z0-9_-]{0,31}$/
 export function isPublicKey(k: string): boolean {
   return /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+/=]{20,}( [^\n\r]{0,120})?$/.test(k.trim())
 }
+
+// ── catalogue sources ────────────────────────────────────────────────────────
+
+/** Where the Catalogue's base systems come from. Proxmox's own list, TurnKey and the person's own templates are on by
+ *  default. `community` (collections someone else publishes) is designed, not built: it can never be switched on, and
+ *  the value stored for it is ignored. See docs/design/community-collections.md. */
+export interface CatalogueSources { proxmox: boolean; turnkey: boolean; own: boolean; community: false }
+export const DEFAULT_SOURCES: CatalogueSources = { proxmox: true, turnkey: true, own: true, community: false }
+export const SOURCE_KEYS = ['proxmox', 'turnkey', 'own'] as const
+
+/** What is saved (anything) -> a full set of sources. Unknown keys and non-boolean values fall back to the default. */
+export function normalizeSources(raw: unknown): CatalogueSources {
+  const o = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+  const pick = (k: typeof SOURCE_KEYS[number]) => typeof o[k] === 'boolean' ? o[k] as boolean : DEFAULT_SOURCES[k]
+  return { proxmox: pick('proxmox'), turnkey: pick('turnkey'), own: pick('own'), community: false }
+}
+
+/** A change asked for: only the three keys, each a boolean; `community` is refused, not ignored. */
+export function validateSourcesChange(body: unknown): { value?: Partial<Omit<CatalogueSources, 'community'>>; errors: string[] } {
+  const errors: string[] = []
+  const o = body && typeof body === 'object' ? body as Record<string, unknown> : {}
+  for (const k of Object.keys(o)) {
+    if (k === 'community') { if (o[k] !== false) errors.push('Community collections are not available yet.') }
+    else if (!(SOURCE_KEYS as readonly string[]).includes(k)) errors.push(`Unknown source: ${k.slice(0, 40)}.`)
+    else if (typeof o[k] !== 'boolean') errors.push(`${k} must be on or off.`)
+  }
+  if (!SOURCE_KEYS.some(k => k in o)) errors.push('Nothing to change.')
+  return errors.length ? { errors } : { value: Object.fromEntries(SOURCE_KEYS.filter(k => k in o).map(k => [k, o[k] as boolean])), errors }
+}

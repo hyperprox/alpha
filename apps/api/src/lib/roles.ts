@@ -300,7 +300,7 @@ const FWDPROXY_RECONFIRM = /^\/api\/plugins\/3proxy\/proxies\/[^/]+\/(users(\/[^
 // Templates (routes/templates.ts): admin for every method, reads included (the wizard names addresses and IDs). Every
 // change is confirmed on the page and refused to API tokens. No master password: the login it makes goes to the vault.
 const TEMPLATES = /^\/api\/templates(\/|$)/
-const TEMPLATES_RECONFIRM = /^\/api\/templates\/(ct\/download|download|volumes\/delete|vm\/convert|create\/apply|cloud\/apply)$/
+const TEMPLATES_RECONFIRM = /^\/api\/templates\/(ct\/download|download|volumes\/delete|vm\/convert|create\/apply|cloud\/apply|sources|turnkey\/[0-9]+\/(restart|security-updates))$/
 const APTCACHE = /^\/api\/plugins\/apt-cacher-ng\/(caches|use|guests)(\/|$)/
 // Immich, Open WebUI, Ollama, LLDAP, Authelia and Authentik (routes/immich.ts, routes/openwebui.ts, routes/ollama-plugin.ts, routes/lldap-plugin.ts, ...): admin for every method, reads included (the overview names
 // Immich's users and what each stores); each gallery card (/api/plugins/<id>/data) stays a viewer read. Every fix is
