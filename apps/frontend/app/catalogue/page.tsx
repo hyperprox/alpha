@@ -20,6 +20,7 @@ import { InstallWizard, type WizardRecipe } from '@/components/catalogue/Install
 import { matchesSearch } from '@/components/catalogue/search'
 import { RecipeBrowser } from '@/components/catalogue/RecipeBrowser'
 import { Page, HudHeader, Panel, Pill, Tiles, styles } from '@/components/visual/kit'
+import { RunningInstalls } from '@/components/catalogue/RunningInstalls'
 import { RunSteps, HORIZONTAL_MAX } from '@/components/visual/RunSteps'
 import { NodeLoginAction } from '@/components/vault/NodeLoginAction'
 import { pointNetworkSteps } from '@/components/plugins/dns-blocker/logic'
@@ -208,6 +209,8 @@ export default function CataloguePage() {
           <button onClick={() => setNotice(null)} className={`${styles.btn} ${styles.btnGhost}`}>dismiss</button>
         </div>
       )}
+
+      <RunningInstalls recipeName={id => recipes.find(r => r.id === id)?.name ?? id} skipId={job?.jobId} onChange={() => void load()} />
 
       {/* ── Node logins. Nothing installs without one, so it leads. ────────── */}
       <Panel title="Node logins" sub={canInstall ? 'ready to install' : 'needed before any install'}

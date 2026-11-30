@@ -12,7 +12,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import { pickMediaServer, serversFromSettings } from '../lib/arr/media-server'
 import { CATALOGUE, CATEGORY_LABELS, findRecipe } from '../lib/catalogue'
 import {
-  getInstallJob, readAdminCredential, previewInstall, applyPreview, removeFailedInstall, getPreview, cleanupCandidates,
+  getInstallJob, readAdminCredential, previewInstall, applyPreview, removeFailedInstall, getPreview, cleanupCandidates, runningInstalls,
   wizardView, identityView, placementFor, spreadNodes, nextIdOf, checkIdentity, readVmidRule, saveVmidRule, WizardRefusal, finishSeerr, seerrWaiting,
   transcodeHardware, homeAssistantUsb, readNamingSettings, saveNamingSettings, detectFromView, proposeFor, readLiveAddresses, notePartial,
   type InstallJob, type WizardDeps, type WizardInput,
@@ -453,6 +453,15 @@ export function buildCatalogueRoutes(overrides: Partial<CatalogueRouteDeps> = {}
   fastify.get('/wizard/jobs', async (req, reply) => {
     const jobs = cleanupCandidates(deps.whoami(req)).map(j => ({
       jobId: j.jobId, recipeId: j.recipeId, status: j.status, vmid: j.vmid, node: j.node, error: j.error, startedAt: j.startedAt,
+    }))
+    return reply.send({ success: true, data: { jobs } })
+  })
+
+  // GET /wizard/running — the caller's installs that are running now (read again after a reload, so a started install is never lost from view)
+  fastify.get('/wizard/running', async (req, reply) => {
+    const jobs = runningInstalls(deps.whoami(req)).map(j => ({
+      jobId: j.jobId, recipeId: j.recipeId, startedAt: j.startedAt, vmid: j.vmid, node: j.node,
+      steps: j.steps.map(s => ({ id: s.id, label: s.label, status: s.status })),
     }))
     return reply.send({ success: true, data: { jobs } })
   })
