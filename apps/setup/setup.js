@@ -1663,8 +1663,11 @@ const server = http.createServer(async (req, res) => {
     // ── hold-secrets: bootstrap.sh hands over a GoDaddy key on stdin ──────────
     if (req.method === 'POST' && route === 'hold-secrets') {
       const gd = body.godaddy
-      if (!gd || !gd.key || !gd.secret) return sendJson(res, 400, { ok: false, error: 'Nothing to hold.' })
-      onboard.holdGodaddy(gd.key, gd.secret)
+      const nl = body.nodeLogin
+      const okNl = nl && typeof nl.username === 'string' && nl.username && typeof nl.privateKey === 'string' && nl.privateKey && Array.isArray(nl.nodes)
+      if (!(gd && gd.key && gd.secret) && !okNl) return sendJson(res, 400, { ok: false, error: 'Nothing to hold.' })
+      if (gd && gd.key && gd.secret) onboard.holdGodaddy(gd.key, gd.secret)
+      if (okNl) onboard.holdNodeLoginKey(nl.username, nl.privateKey, nl.nodes)
       return sendJson(res, 200, { ok: true, held: onboard.heldSummary() })
     }
 
