@@ -81,7 +81,7 @@ Details, and what is not protected: [docs/security-model.md](docs/security-model
 
 ## Contributing and licence
 
-Bug reports, ideas and pull requests are welcome through [GitHub Issues](https://github.com/hyperprox/alpha/issues).
+Bug reports, ideas and pull requests are welcome through [GitHub Issues](https://github.com/hyperprox/alpha/issues). See [Reporting a bug](docs/reporting-bugs.md) for what to include and how to redact it.
 
 Keep [CHANGELOG.md](CHANGELOG.md) updated: a change people will notice gets a plain-English line under today's
 entry (New, Improved, Fixed, or Before you update), written by hand, with any technical detail indented under it.

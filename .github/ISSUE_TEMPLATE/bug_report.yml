@@ -1,0 +1,60 @@
+name: Report a bug
+description: Something does not work, or works differently than the page says.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing the beta. **Before you post, redact host names, IP addresses, domains, tokens and
+        anything else private** in the text, logs and screenshots. Security problems: do not use this form; use the
+        private security advisory link on the issue chooser.
+  - type: input
+    id: version
+    attributes:
+      label: HyperProx version
+      description: Settings, or the sidebar footer. For example v0.9.0-beta (1a2b3c4).
+    validations:
+      required: true
+  - type: input
+    id: pve
+    attributes:
+      label: Proxmox VE version
+      description: Output of `pveversion`, for example pve-manager/9.2.1.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How was it installed?
+      options: [One-line installer, Manual setup, Other]
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Go to ...\n2. Click ...\n3. See ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "From the HyperProx guest: `journalctl -u hyperprox-api -n 100 --no-pager`. Or run the diagnostics script (docs/install.md, Troubleshooting). Redact first."
+      render: shell
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots
+      description: Drag images here. Blur host names, IP addresses and anything private.
+  - type: checkboxes
+    id: redacted
+    attributes:
+      label: Before you submit
+      options:
+        - label: I removed host names, IP addresses, domains and tokens from everything above.
+          required: true

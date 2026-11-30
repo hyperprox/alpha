@@ -1,6 +1,6 @@
 {
   "name": "hyperprox",
-  "version": "0.2.0-alpha",
+  "version": "0.9.0-beta",
   "private": true,
   "packageManager": "pnpm@10.33.0",
   "description": "Your Proxmox infrastructure, hypercharged.",

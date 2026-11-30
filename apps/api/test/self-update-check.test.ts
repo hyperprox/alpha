@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { compareVersions } from '../src/lib/app-updates/versions'
+import { isTaggedDescribe, releaseVsInstalled } from '../src/lib/self-update/channel'
 import { findUpdate, flagsFrom, plainCommit, tagVersion, type Installed } from '../src/lib/self-update/check'
 import { GitHubUpstream, GitLabUpstream, HttpCache, RateLimitedError, githubRepo, gitlabProject, type Fetcher, type FetchResponse, type Upstream } from '../src/lib/self-update/upstream'
 import { inWindow, mergeSettings, DEFAULT_SETTINGS, SettingsError } from '../src/lib/self-update/settings'
@@ -27,6 +28,24 @@ test('version order: semver precedence, pre-releases below their release, tags w
   assert.equal(tagVersion('0.3.0'), '0.3.0')
   assert.equal(tagVersion('nightly'), null)
   assert.equal(tagVersion('v1.2'), null)
+})
+
+test('version order with the beta suffix: 0.9.0-beta sits above every alpha and below 0.9.0', () => {
+  assert.ok(compareVersions('0.9.0-beta', '0.2.0-alpha') > 0)
+  assert.ok(compareVersions('0.9.0-beta', '0.9.0-alpha.7') > 0)
+  assert.ok(compareVersions('0.9.0', '0.9.0-beta') > 0)
+  assert.ok(compareVersions('0.9.0-beta', '0.9.0') < 0)
+  assert.ok(compareVersions('0.9.0-beta.2', '0.9.0-beta') > 0)
+  assert.ok(compareVersions('0.9.0-beta.2', '0.9.0-beta.10') < 0)
+  assert.ok(compareVersions('0.9.0-rc.1', '0.9.0-beta.10') > 0)
+  assert.ok(compareVersions('0.9.0-beta+main.1a2b3c4', '0.9.0-beta') === 0)
+  assert.equal(tagVersion('v0.9.0-beta'), '0.9.0-beta')
+  assert.equal(releaseVsInstalled('0.9.0-beta', '0.2.0-alpha'), 'newer')
+  assert.equal(releaseVsInstalled('0.2.0-alpha', '0.9.0-beta'), 'older')
+  assert.equal(releaseVsInstalled('0.9.0-beta', '0.9.0-beta'), 'same')
+  assert.equal(releaseVsInstalled('0.9.0', '0.9.0-beta'), 'newer')
+  assert.ok(isTaggedDescribe('v0.9.0-beta'))
+  assert.ok(!isTaggedDescribe('v0.9.0-beta-12-g1a2b3c4'))
 })
 
 test('commits in plain words; breaking, migration and keyholder flags', () => {
