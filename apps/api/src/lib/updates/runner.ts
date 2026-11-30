@@ -1010,6 +1010,18 @@ export class UpdatesRunner {
     }
 
     if (!await this.stillRunning(jobId)) return
+    // A run of chosen targets otherwise ends by itself with its failed item in the report. An app that failed after
+    // this run snapshotted its guest is the exception: the job waits, paused, so the rollback to that snapshot is
+    // offered (rollbackGuest) instead of the run looking finished. Nothing is rolled back unasked.
+    if (items.active) {
+      const failedApps = new Set<string>()
+      for (const s of await this.store.getSteps(jobId)) {
+        if ((s.action === 'app' || s.action === 'app-config') && s.status === 'failed' && await this.snapshotOf(jobId, s.target)) failedApps.add(s.target)
+      }
+      if (failedApps.size) {
+        return this.pause(jobId, `The app update failed in ${[...failedApps].join(', ')}. Nothing was rolled back: the snapshot taken before it is kept. Roll the guest back to it from the failed step, or press Cancel to leave it as it is.`)
+      }
+    }
     await this.finish(jobId, 'done', undefined, undefined, ['running'])
   }
 

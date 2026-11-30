@@ -11,6 +11,7 @@
 // =============================================================================
 
 import { PluginNotConfigured } from '../lib/plugin-host'
+import { ollamaProvider } from '../lib/app-updates/ollama-app'
 import type { Plugin, PluginContext, PluginDetail, PluginTileData } from '../lib/plugin-host'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -80,6 +81,7 @@ export const ollamaPlugin: Plugin = {
   async isConfigured() { return !!(await (await import('../lib/ollama')).ollamaAddress()) },
   async load(ctx: PluginContext) { return tileOf(await read(ctx)) },
   async detail(ctx: PluginContext) { return detailOf(await read(ctx)) },
+  appUpdates: [ollamaProvider],
   async summary(ctx: PluginContext) {
     const r = await read(ctx).catch(() => { throw notYet() })
     return { title: 'Ollama', lines: [`Version ${r.version ?? 'unknown'}, ${plural(r.models.length, 'model')} installed, ${r.loaded} loaded now`, ...r.models.slice(0, 20).map(m => m.name)] }

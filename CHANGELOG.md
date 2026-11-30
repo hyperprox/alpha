@@ -32,6 +32,20 @@ know or do before they install. Newest entry at the top.
 - The button that clears a result message now says **Hide**, because that is all it does.
     - Technical: new `remove-choice` action on `POST /api/plugins/arrstack/queue/actions` (`another`: blocklist=true, skipRedownload=false; `stop`: blocklist=true, skipRedownload=true, then episode/monitor, movie/editor or album/monitor with monitored=false and a read-back; `just`: blocklist=false, skipRedownload=true) and `remove-torrent` for torrents no queue lists (deleteFiles=false). Same admin-only, no-token, no-master-password gate, preview, confirm, rate limit and audit as the other queue actions.
 
+## 2026-11-30 — Update just one app
+
+### New
+- Any app that is behind now has an **Update** button. The Ollama card's "a newer Ollama is available" now has **Update to 0.40.19** instead of telling you to run a script yourself.
+- The same button sits beside each app in a guest's row on the Updates page ("Update just this app") and in the Catalogue's details for an app that is installed.
+- It shows what will happen first: the versions, the steps in order, whether a snapshot of the guest is taken first (and a plain warning when none is possible), and how to undo it. One confirmation starts it, and you watch it live.
+- When it finishes, HyperProx checks the new version and that the app is healthy. If the check fails, nothing is undone on its own: you are offered a roll back to the snapshot, and asked once more before it is done.
+- Ollama and MeshCentral update this way today. Models and settings in Ollama are kept.
+
+### Improved
+- Rolling a guest back from an update run is now always confirmed, and an API token can no longer do it.
+- A run of chosen updates that fails an app after taking its snapshot now waits, paused, so the roll back is offered, instead of ending looking finished.
+    - Technical: `GET /api/updates/apps` and `/api/updates/apps/plan` (read-only) build the plan for one app; starting is the existing `POST /api/updates/jobs` with the app's target id and the plan hash. Upgrade methods are declared in `lib/app-updates/upgrade-spec.ts`; the Ollama provider is `lib/app-updates/ollama-app.ts`.
+
 ## 2026-11-30 — An Ollama plug-in
 
 ### New

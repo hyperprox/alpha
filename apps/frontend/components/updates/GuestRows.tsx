@@ -8,8 +8,9 @@ import { isNoLoginText, unmanagedWords } from '@/lib/node-login'
 import { guestChips, guestOrder, guestSelection, guestsByNode, guestSummary, pkgSummary } from '@/lib/updates-overview'
 import { Badge, Btn, Chevron, REASONS } from './ui'
 import { PkgSummary } from './PkgList'
+import { AppUpdateButton } from './AppUpdateDialog'
 
-function GuestRow({ g, targets, disabled, onUpdate }: { g: UpdatesGuest; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void }) {
+function GuestRow({ g, targets, disabled, onUpdate, onAppUpdated }: { g: UpdatesGuest; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void; onAppUpdated?: () => void }) {
   const [all, setAll] = useState(false)
   const { head, more } = pkgSummary(g.pending)
   const sel = targets ? guestSelection(targets, g.vmid) : { ids: [], blocked: 'Still reading what can be updated.' }
@@ -54,7 +55,14 @@ function GuestRow({ g, targets, disabled, onUpdate }: { g: UpdatesGuest; targets
         )}
         {apps.length > 0 && (
           <ul className="space-y-0.5 font-mono text-xs" aria-label="Apps">
-            {apps.map(a => <li key={a.key} className="truncate"><span style={{ color: 'var(--text-bright)' }}>{a.name}</span> <span style={{ color: 'var(--text-dim)' }}>{a.installed} → </span><span style={{ color: 'var(--accent)' }}>{a.latest}</span></li>)}
+            {apps.map(a => (
+              <li key={a.key} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 truncate"><span style={{ color: 'var(--text-bright)' }}>{a.name}</span> <span style={{ color: 'var(--text-dim)' }}>{a.installed} → </span><span style={{ color: 'var(--accent)' }}>{a.latest}</span></span>
+                {a.mode !== 'off' && (
+                  <AppUpdateButton app={{ vmid: g.vmid, provider: a.provider, appKey: a.key }} small disabled={disabled} label="Update just this app" ariaLabel={`Update ${a.name} in ${g.name} to ${a.latest}`} onChanged={onAppUpdated} />
+                )}
+              </li>
+            ))}
           </ul>
         )}
         <div className="pt-1">
@@ -67,7 +75,7 @@ function GuestRow({ g, targets, disabled, onUpdate }: { g: UpdatesGuest; targets
   )
 }
 
-export function GuestRows({ guests, targets, disabled, onUpdate }: { guests: UpdatesGuest[]; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void }) {
+export function GuestRows({ guests, targets, disabled, onUpdate, onAppUpdated }: { guests: UpdatesGuest[]; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void; onAppUpdated?: () => void }) {
   const managed = guests.filter(g => g.managed).sort(guestOrder)
   const skipped = guests.filter(g => !g.managed).sort((a, b) => a.node.localeCompare(b.node) || a.vmid - b.vmid)
   return (
@@ -77,7 +85,7 @@ export function GuestRows({ guests, targets, disabled, onUpdate }: { guests: Upd
         <section key={grp.node} aria-label={`Guests on ${grp.node}`} className="mb-3">
           <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>{grp.node} <span className="font-mono">{grp.guests.length}</span></h3>
           <div className="grid gap-1 md:grid-cols-2">
-            {grp.guests.map(g => <GuestRow key={g.vmid} g={g} targets={targets} disabled={disabled} onUpdate={onUpdate} />)}
+            {grp.guests.map(g => <GuestRow key={g.vmid} g={g} targets={targets} disabled={disabled} onUpdate={onUpdate} onAppUpdated={onAppUpdated} />)}
           </div>
         </section>
       ))}

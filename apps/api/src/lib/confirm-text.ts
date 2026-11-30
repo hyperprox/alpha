@@ -149,7 +149,9 @@ const RULES: Rule[] = [
   ['POST', /^\/api\/updates\/nodes\/([^/]+)\/reboot$/, m =>
     `Reboot ${m[1]}? Its HA guests move to other nodes first, then it restarts. This usually takes about 5 minutes.`],
   ['POST', /^\/api\/updates\/jobs$/, (_m, _p, b) =>
-    (Array.isArray(b?.select) ? `Install the updates on the ${b.select.length} chosen target${b.select.length === 1 ? '' : 's'}? Guests may restart.`
+    (Array.isArray(b?.select) && b.select.length >= 1 && b.select.every((x: unknown) => typeof x === 'string' && /^guest:\d+:(app|fix):/.test(x))
+      ? 'Update this app? A snapshot of its guest is taken first where one is possible, the service stops while it is replaced, then the version and its health are checked.'
+      : Array.isArray(b?.select) ? `Install the updates on the ${b.select.length} chosen target${b.select.length === 1 ? '' : 's'}? Guests may restart.`
       : 'Run the updates now? Nodes and guests may restart while they install.')
       + (b?.autoReboot === true ? ' Then, in the next reboot window, whatever this run leaves needing a reboot restarts on its own, where your policy allows it (reboot: auto).' : '')],
   ['POST', /^\/api\/updates\/jobs\/[^/]+\/confirm$/, () => 'Carry on with this update run? The next step starts as soon as you confirm.'],

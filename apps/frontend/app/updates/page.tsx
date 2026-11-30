@@ -602,7 +602,7 @@ export default function UpdatesPage() {
         {errs.inv ? null
           : !inv ? <Empty>Reading the machines…</Empty>
           : inv.guests.length === 0 ? <Empty>No guests reported.</Empty>
-          : <GuestRows guests={inv.guests} targets={tree?.targets ?? null} disabled={jobActive || busy || !policy?.loaded} onUpdate={ids => void askToRun(ids)} />}
+          : <GuestRows guests={inv.guests} targets={tree?.targets ?? null} disabled={jobActive || busy || !policy?.loaded} onUpdate={ids => void askToRun(ids)} onAppUpdated={() => { void loadInventory(true); void loadJobs() }} />}
       </Panel>
 
       <ScheduleCard lines={scheduleLines({ policy, auto, reboots, remote })} tag={tag} showSelf={parts.selfUpdate}

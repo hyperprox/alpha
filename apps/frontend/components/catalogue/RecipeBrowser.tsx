@@ -13,6 +13,7 @@ import { alpha } from '@/lib/theme'
 import { Pill, styles } from '@/components/visual/kit'
 import { groupByCategory, matchesFilter, oneLine, requirementsLine } from './browse'
 import type { WizardRecipe } from './InstallWizard'
+import { AppUpdates } from './AppUpdates'
 
 export interface BrowseRecipe extends WizardRecipe { installedAt: string | null }
 export interface BrowseRunning {
@@ -175,6 +176,7 @@ export function RecipeBrowser(p: {
                 ))}
               </ul>
             )}
+            {hereOf(current).some(x => x.guest) && <AppUpdates recipe={current} vmids={[...new Set(hereOf(current).flatMap(x => (x.guest ? [x.guest.vmid] : [])))]} />}
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
               {act(current)}
               {current.installedAt && <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>{current.installedAt}</span>}

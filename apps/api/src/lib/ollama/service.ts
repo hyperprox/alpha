@@ -36,6 +36,8 @@ export interface Problem {
   fix: { action: ProblemFixAction; model?: string; label: string; confirm: string } | null
   /** A page to go to instead of an automatic fix. */
   help: { label: string; href: string } | null
+  /** The app-update button: this Ollama's guest and the version it would go to (the Updates machinery does the rest). */
+  app?: { provider: 'ollama'; vmid: number; version: string; label: string } | null
 }
 export interface Overview {
   answering: boolean
@@ -137,6 +139,8 @@ export interface OllamaDeps {
   bench: BenchStore
   /** Whether the guest Ollama runs in is known and may be entered. */
   canRestart(): Promise<boolean>
+  /** The guest Ollama runs in, for the Update button; null when it is not known. */
+  guestVmid?(): Promise<number | null>
   /** Restart the service in its guest. Throws OllamaRefusal when it cannot. */
   restart(): Promise<void>
   audit(action: string, details: Record<string, unknown>): Promise<void>
@@ -157,7 +161,7 @@ export function newer(latest: string | null, current: string | null): boolean | 
 
 export function problemsOf(o: {
   answering: boolean; error: string | null; models: ModelView[]; host: HostFacts | null; canRestart: boolean; pulls: PullView[]
-  version: string | null; latestVersion: string | null; updateAvailable: boolean | null
+  version: string | null; latestVersion: string | null; updateAvailable: boolean | null; vmid?: number | null
 }): Problem[] {
   const out: Problem[] = []
   if (!o.answering) {
@@ -206,7 +210,11 @@ export function problemsOf(o: {
   }
   if (o.updateAvailable) {
     out.push({ id: 'update', severity: 'warn', title: `Ollama ${o.latestVersion} is available`,
-      detail: `This Ollama runs ${o.version}. Run Ollama's install script again inside its container to upgrade; installed models are kept.`, fix: null, help: null })
+      detail: o.vmid
+        ? `This Ollama runs ${o.version}. Update it here: a snapshot of its container is taken first where one is possible, the service is stopped, upgraded and checked, and installed models are kept.`
+        : `This Ollama runs ${o.version}, but HyperProx cannot tell which container it runs in, so it cannot update it. Run Ollama's install script again inside that container; installed models are kept.`,
+      fix: null, help: null,
+      app: o.vmid && o.latestVersion ? { provider: 'ollama', vmid: o.vmid, version: o.latestVersion, label: `Update to ${o.latestVersion}` } : null })
   }
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'bad' ? -1 : 1))
 }
@@ -247,9 +255,10 @@ export class OllamaService {
     ])
     const answering = !(ver as any)?.__error || !(tags as any)?.__error
     const error = answering ? null : text((ver as any).__error ?? (tags as any).__error)
-    const [host, latest, seeds, canRestart] = await Promise.all([
+    const [host, latest, seeds, canRestart, vmid] = await Promise.all([
       this.d.host().catch(() => null), answering ? this.d.latest().catch(() => null) : Promise.resolve(null),
       this.d.consumers().catch(() => [] as ConsumerSeed[]), this.d.canRestart().catch(() => false),
+      this.d.guestVmid ? this.d.guestVmid().catch(() => null) : Promise.resolve(null),
     ])
     const version = answering && typeof (ver as any)?.version === 'string' ? String((ver as any).version).slice(0, 30) : null
     const models = answering && !(tags as any)?.__error ? parseModelsFromTags(tags) : []
@@ -273,7 +282,7 @@ export class OllamaService {
       diskBytes: models.reduce((a, m) => a + m.sizeBytes, 0), loadedCount: loaded.size,
       host: host ? { name: host.name, ramBytes: host.ramBytes, gpu: host.gpu, vramBytes: host.vramBytes } : null,
       recommendations, consumers, pulls, canRestart,
-      problems: problemsOf({ answering, error, models, host, canRestart, pulls, version, latestVersion: latest, updateAvailable }),
+      problems: problemsOf({ answering, error, models, host, canRestart, pulls, version, latestVersion: latest, updateAvailable, vmid }),
     }
   }
 
