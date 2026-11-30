@@ -194,6 +194,7 @@ export default function CataloguePage() {
         actions={<div className={styles.row} style={{ gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className={styles.btn} onClick={() => void detect(true)} disabled={detectState === 'loading'}>{detectState === 'loading' ? 'Looking for running apps…' : 'Look again'}</button>
           <Link href="/catalogue/settings" className={styles.btn} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Container ID rule →</Link>
+          <Link href="/templates" className={styles.btn} style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Templates →</Link>
         </div>}>
         <p style={{ margin: 0, maxWidth: 680, fontSize: 15, lineHeight: 1.6, color: 'var(--text-soft)' }}>
           HyperProx talks to things you already run. This is for the ones you do not. Each install walks you through

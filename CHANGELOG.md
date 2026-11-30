@@ -33,6 +33,17 @@ know or do before they install. Newest entry at the top.
 - A move that would leave its destination busier than the node it came from is now explained in that list instead of silently skipped.
     - Technical: new settings `destMemMax`, `destCpuMax`, `pins`, `nodeRoles`; `PUT/DELETE /api/placement/guests/:type/:vmid/pin` and `/api/placement/nodes/:node/role` (admin, audited); `BalancePlan.notSuggested`.
 
+## 2026-11-30 — Templates
+
+### New
+- A new **Templates** page covers what Proxmox offers for installing things, in one place. Browse Proxmox's container templates (Debian, Ubuntu, Alpine, TurnKey appliances and more) as tiles, search them, and download one with a progress bar. Tiles show what is already downloaded and where.
+- **ISO images** lists every image with the guests that still use it, downloads from a web address with the publisher's checksum checked by Proxmox, and refuses to delete an image a guest still uses.
+- **VM templates**: turn a stopped VM into a template (it says this is one way), see your templates and the clones that depend on them, and clone one, linked or full.
+- **Cloud images**: pick an official Debian or Ubuntu cloud image and HyperProx builds a cloud-init template from it, so new VMs are ready in a few clicks.
+- **Create from template** works for containers and VMs: it suggests the best node, an ID and an address from your naming rule, makes the root password or SSH key and keeps it in the vault, can add the guest to HA and a backup job, and shows you the plan before it runs. It then runs as a tracked job with live output.
+- Every change is confirmed, kept to admins, refused to API tokens and written to the audit log.
+    - Technical: `/api/templates/*` (`routes/templates.ts`, `lib/templates`). Uses Proxmox's `aplinfo`, storage `download-url`, qemu `clone`/`template` and the normal create calls; a running job holds a busy marker so deploys wait.
+
 ## 2026-11-30 — Change your mind about a download
 
 ### New

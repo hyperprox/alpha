@@ -155,6 +155,8 @@ export function tokenForbidden(method: string, path: string): boolean {
   // are a signed-in admin's act, never a token's.
   if (m === 'POST' && (p === '/api/placement/plans' || /^\/api\/placement\/guests\/(lxc|qemu)\/\d+\/move$/.test(p))) return true
   if (m === 'PUT' && p === '/api/placement/auto') return true
+  // Templates: downloads, deletes, converting a VM, creating guests and cloud images are a signed-in admin's act, never a token's.
+  if (m !== 'GET' && m !== 'HEAD' && /^\/api\/templates(\/|$)/.test(p)) return true
   // Arr Stack queue actions (remove, blocklist, search, retry, prioritise): a signed-in admin's act, never a token's.
   if (/^\/api\/plugins\/arrstack\/queue\/actions$/.test(p)) return true
   // Arr Stack give-up: rules, try again, release searches and downloads are a signed-in admin's act, never a token's.
