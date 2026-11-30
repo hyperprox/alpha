@@ -1,5 +1,6 @@
 'use client'
 
+import { mailDestination, mxFailureText } from '@/lib/dns-mx'
 import { failureText } from '@/lib/api'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useFocusTrap } from '@/lib/focus-trap'
@@ -228,13 +229,15 @@ function resolveMx(key: string, host: string, priority: number):
   return { ok: true, records: [{ priority: prov.needsHost ? prov.records[0].priority : priority, data: h }] }
 }
 
-function RecordModal({ record, domain, provider, onClose, onSave, wanIp }: {
+function RecordModal({ record, domain, provider, onClose, onSave, wanIp, existingMx = [] }: {
   record:  DNSRecord | null
   domain:  string
   provider?: ProviderId
   onClose: () => void
   onSave:  () => void
   wanIp?:  string
+  /** The MX records already on the domain's own name, so the email wizard can show them and offer to replace them. */
+  existingMx?: DNSRecord[]
 }) {
   const isEdit = !!record
   const isCf = provider === 'cloudflare'
@@ -247,6 +250,10 @@ function RecordModal({ record, domain, provider, onClose, onSave, wanIp }: {
   // Microsoft 365 needs the tenant name; Custom needs the whole mail server. Neither can be guessed.
   const [mailHost, setMailHost] = useState('')
   const [mailPriority, setMailPriority] = useState(10)
+  const [mxChoice, setMxChoice] = useState<'keep' | 'replace'>('replace')
+  const [mxOk, setMxOk] = useState(false)
+  // The acknowledgement belongs to the plan it was given for: any change to the plan clears it.
+  useEffect(() => { setMxOk(false) }, [emailProvider, mailHost, mailPriority, mxChoice])
 
   // Form state
   const [form,    setForm]    = useState<DNSRecord>(record ?? EMPTY)
@@ -302,8 +309,24 @@ function RecordModal({ record, domain, provider, onClose, onSave, wanIp }: {
         // Create all MX records for the selected provider
         const mxList = resolveMx(emailProvider, mailHost, mailPriority)
         if (!mxList.ok) { setError(mxList.error); setSaving(false); return }
-        for (const mx of mxList.records) {
-          await saveRecord({ type: 'MX', name: '@', data: mx.data, ttl: 3600, priority: mx.priority })
+        // One at a time, remembering what was made, so a failure half way says exactly what is live now.
+        const made: { priority: number; data: string }[] = []
+        const have = new Set(existingMx.map(r => `${r.priority}|${String(r.data).replace(/\.$/, '').toLowerCase()}`))
+        for (const [i, mx] of mxList.records.entries()) {
+          if (have.has(`${mx.priority}|${mx.data.replace(/\.$/, '').toLowerCase()}`)) { made.push(mx); continue }
+          try { await saveRecord({ type: 'MX', name: '@', data: mx.data, ttl: 3600, priority: mx.priority }); made.push(mx) }
+          catch (e: any) { setError(mxFailureText(made, mx, failureText(e), mxList.records.slice(i + 1))); setSaving(false); return }
+        }
+        // Replace: only after every new record is in, remove the old ones that are not among the new, so mail is never without a destination.
+        if (mxChoice === 'replace') {
+          const keep = new Set(mxList.records.map(r => `${r.priority}|${r.data.replace(/\.$/, '').toLowerCase()}`))
+          const failedOld: string[] = []
+          for (const old of existingMx.filter(r => !keep.has(`${r.priority}|${String(r.data).replace(/\.$/, '').toLowerCase()}`))) {
+            const res = await fetch(recordPath(domain, old), { method: 'DELETE' }).catch(() => null)
+            const j = await res?.json().catch(() => null)
+            if (!j?.success) failedOld.push(String(old.data))
+          }
+          if (failedOld.length) { setError(`The new mail records are live, but these old ones could not be removed: ${failedOld.join(', ')}. Remove them from the records list.`); setSaving(false); onSave(); return }
         }
       } else {
         if (!form.name || !form.data) { setError('Name and value are required'); setSaving(false); return }
@@ -405,6 +428,27 @@ function RecordModal({ record, domain, provider, onClose, onSave, wanIp }: {
                 </button>
               ))}
             </div>
+            {existingMx.length > 0 && (
+              <div className="rounded-lg p-3 space-y-2" role="group" aria-label="Mail records already on this domain" style={{ background: 'var(--ground-deep)', border: '1px solid var(--warn-2)' }}>
+                <div className="text-sm" style={{ color: 'var(--warn-2)' }}>{domain} already has {existingMx.length} mail record{existingMx.length === 1 ? '' : 's'}:</div>
+                {existingMx.map((r, i) => <div key={i} className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>MX @ {String(r.data)} priority: {r.priority}</div>)}
+                <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-soft)' }}>
+                  <input type="radio" name="mx-choice" checked={mxChoice === 'replace'} onChange={() => setMxChoice('replace')} /> Replace them with the new ones (the old ones are removed after the new ones are in)
+                </label>
+                <label className="flex items-center gap-2 text-sm" style={{ color: 'var(--text-soft)' }}>
+                  <input type="radio" name="mx-choice" checked={mxChoice === 'keep'} onChange={() => setMxChoice('keep')} /> Keep them and add the new ones (mail can still reach the old provider)
+                </label>
+              </div>
+            )}
+            {(() => {
+              const r = resolveMx(emailProvider, mailHost, mailPriority)
+              return r.ok ? (
+                <label className="flex items-start gap-2 text-sm" style={{ color: 'var(--text-soft)' }}>
+                  <input type="checkbox" className="mt-1" checked={mxOk} onChange={e => setMxOk(e.target.checked)} />
+                  <span>{mailDestination(domain, mxChoice === 'keep' ? [...existingMx.map(x => ({ priority: x.priority ?? 0, data: String(x.data) })), ...r.records] : r.records)} I understand this changes where the domain&apos;s mail is delivered.</span>
+                </label>
+              ) : null
+            })()}
             {EMAIL_PROVIDERS[emailProvider].custom ? (
               <div className="space-y-2">
                 <div className="text-sm" style={{ color: 'var(--text-soft)' }}>Enter your mail server:</div>
@@ -572,8 +616,8 @@ function RecordModal({ record, domain, provider, onClose, onSave, wanIp }: {
               Cancel
             </button>
             <button onClick={handleSave}
-              disabled={saving || (!isEdit && intent === 'email' && !resolveMx(emailProvider, mailHost, mailPriority).ok)}
-              style={{ ...BTN_PRIMARY, opacity: saving || (!isEdit && intent === 'email' && !resolveMx(emailProvider, mailHost, mailPriority).ok) ? 0.5 : 1 }}>
+              disabled={saving || (!isEdit && intent === 'email' && (!resolveMx(emailProvider, mailHost, mailPriority).ok || !mxOk))}
+              style={{ ...BTN_PRIMARY, opacity: saving || (!isEdit && intent === 'email' && (!resolveMx(emailProvider, mailHost, mailPriority).ok || !mxOk)) ? 0.5 : 1 }}>
               {saving ? 'Saving...' :
                isEdit ? 'Save Changes' :
                intent === 'email' ? `Create ${EMAIL_PROVIDERS[emailProvider]?.records.length} MX Records` :
@@ -1079,6 +1123,7 @@ export default function DNSPage() {
       {/* Modals */}
       {editRecord !== undefined && activeDomain && (
         <RecordModal record={editRecord} domain={activeDomain} provider={activeProvider} wanIp={wanIP ?? undefined}
+          existingMx={records.filter(r => r.type === 'MX' && (r.name === '@' || r.name === activeDomain))}
           onClose={() => setEditRecord(undefined)}
           onSave={() => loadRecords(activeDomain)}/>
       )}
