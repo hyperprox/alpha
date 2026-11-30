@@ -11,23 +11,12 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
+import { showsCertificateCard } from '@/lib/certificate-card'
 import { GhostButton } from '@/components/vault/ui'
 import { Panel } from '@/components/visual/kit'
 
 const KEY = 'hpx-cert-card-dismissed'
-const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/
-
-/** Whether a host name is a bare address, the case a public certificate cannot cover. */
-export function isBareAddress(host: string): boolean {
-  return IPV4.test(host) || (host.startsWith('[') && host.endsWith(']'))
-}
-
-/** Whether the card applies to this page address and role. Exported for the tests. */
-export function showsCertificateCard(loc: { protocol: string; hostname: string }, role: string | undefined, dismissed: boolean): boolean {
-  return !dismissed && loc.protocol === 'https:' && isBareAddress(loc.hostname) && atLeast(role as any, 'admin')
-}
 
 export function CertificateCard() {
   const { role } = useSession()

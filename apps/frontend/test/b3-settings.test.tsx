@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { nextReachability } from '../lib/session'
-import { isBareAddress, showsCertificateCard } from '../components/dashboard/CertificateCard'
+import { isBareAddress, showsCertificateCard } from '../lib/certificate-card'
 
 test('a poll that gets no answer marks HyperProx down; the first answer after that is a reconnection, once', () => {
   assert.deepEqual(nextReachability(false, true), { down: false, reconnected: false })
