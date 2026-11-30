@@ -16,6 +16,8 @@ import { getSettings, pluginEndpointClient, type CoreEndpointClient } from '../p
 import { auditOrThrow } from '../audit'
 import { publish } from '../notify'
 import { isUnlocked } from '../vault/state'
+import { getProviderCredentials, setCredentials } from '../credentials'
+import { ADAPTERS, VAULT_CATEGORY, vaultItem } from './servers'
 import { homePve } from '../pve-env'
 import { productionRemoteExecutor } from '../remote/executor'
 import type { ProxmoxClient } from '../proxmox-client'
@@ -142,6 +144,17 @@ export function arrVpnService(log?: (m: string) => void, prisma?: unknown): VpnS
     publish: e => publish(e),
     now: () => Date.now(),
     unlocked: () => isUnlocked(),
+    // A provider's login: one vault item each. `saved` says only whether there is one, never what it holds.
+    vault: {
+      saved: async () => {
+        if (!isUnlocked()) return null
+        const out: Record<string, boolean> = {}
+        for (const a of ADAPTERS) out[a.id] = Object.keys(await getProviderCredentials(VAULT_CATEGORY, vaultItem(a)).catch(() => ({}))).length > 0
+        return out
+      },
+      load: async item => { const v = await getProviderCredentials(VAULT_CATEGORY, item); return Object.keys(v).length ? v : null },
+      save: (item, values) => setCredentials(VAULT_CATEGORY, item, values),
+    },
     log,
     ...(prisma ? { alerts: prismaAlertStore(prisma) } : {}),
   })
