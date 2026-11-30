@@ -38,9 +38,9 @@ Many people run HyperProx next to one of these, not instead of it.
 | Updates for hosts and guests | ✅ policy file, holds and kernel pin respected, Ceph-safe, automatic install and reboots (opt-in), choose single guests, packages or apps; updates itself | ◐ apt per node | ✅ hosts | ◐ rolling host updates | ✅ | ◐ alerts | ◐ per script | ◐ OS checks | ? | ◐ per app | ◐ image updates | — | — | ◐ own host |
 | Backups (PBS) | ✅ plug-in: datastores, stale guests, jobs, optional Verify; opt-in delete, prune, clean up. No restore, restore tests or backup-job creation | ✅ full: jobs, restore, PBS storage | ✅ PBS remotes | ✅ | ◐ host config | ✅ visibility + alerts | — | ◐ to S3 | ◐ to S3 | ◐ per app | — | ◐ widget | ? | — |
 | Secrets vault | ✅ zero-knowledge Vaultwarden | — | — | — | — | — | — | — | — | — | — | — | — | — |
-| Sign-in and roles | ✅ owner, admin, operator, viewer; 2FA; API tokens. No LDAP/OIDC | ✅ realms: LDAP, AD, OIDC, 2FA, fine-grained ACLs | ✅ + LDAP/AD/OIDC | ✅ + LDAP/OIDC, 2FA | ◐ one login + 2FA | ◐ Pro only | — | ✅ | ✅ | ? | ◐ RBAC in Business | — | ✅ + OIDC/LDAP | ◐ system accounts |
+| Sign-in and roles | ✅ owner, admin, operator, viewer; 2FA; API tokens; OIDC and LDAP sign-in with groups mapped to roles (never unlocks the vault) | ✅ realms: LDAP, AD, OIDC, 2FA, fine-grained ACLs | ✅ + LDAP/AD/OIDC | ✅ + LDAP/OIDC, 2FA | ◐ one login + 2FA | ◐ Pro only | — | ✅ | ✅ | ? | ◐ RBAC in Business | — | ✅ + OIDC/LDAP | ◐ system accounts |
 | Browser terminal | ✅ persistent tmux sessions, splits, saved layouts (SSH only: no noVNC console yet) | ✅ noVNC, xterm.js | ? | ◐ consoles | ✅ | — | — | ✅ | ✅ | ? | ✅ container console | — | ? | ✅ |
-| App control panels | ✅ 23 plug-ins (Home Assistant, Plex, Arr Stack, Unmanic, Immich, Open WebUI, Ollama, Nextcloud, K3s, Pi-hole, AdGuard Home, MikroTik, ASUS, QNAP, PBS and more) | — | — | ◐ plug-in system | — | — | — | — | — | — | — | ✅ 100+ read-only widgets | ✅ 91+ integrations | ◐ add-on apps |
+| App control panels | ✅ 26 plug-ins (Home Assistant, Plex, Arr Stack, Unmanic, Immich, Open WebUI, Ollama, Nextcloud, K3s, Pi-hole, AdGuard Home, MikroTik, ASUS, QNAP, PBS and more) | — | — | ◐ plug-in system | — | — | — | — | — | — | — | ✅ 100+ read-only widgets | ✅ 91+ integrations | ◐ add-on apps |
 | Router management | ✅ MikroTik: forwards, fixed addresses, per-device block; each change self-undoes in 90 s unless confirmed, with history and Undo. ASUS: AiMesh nodes | — | — | — | — | — | — | — | — | — | — | — | — | — |
 | NAS | ✅ QNAP plug-in, NAS on cluster cards | ◐ NFS/CIFS storage | ? | — | ✅ NAS VMs, shares | ◐ TrueNAS monitoring | — | — | — | — | — | ◐ widgets | ? | ◐ 45Drives add-on |
 | Kubernetes | ◐ K3s install and plug-in | — | — | — | — | ✅ monitoring | — | ? | ? | — | ✅ | — | — | ? |
@@ -75,7 +75,7 @@ Being fair matters more than winning a table.
 
 ## Where HyperProx is still behind
 
-- Sign-in through LDAP, AD or OIDC is not supported yet.
+- Sign-in through LDAP or OIDC is new: there is no SAML, no SCIM and no per-guest permissions yet.
 - Notifications cannot go out by email yet.
 - DNS works with GoDaddy and Cloudflare only.
 - Guests can move between nodes of one cluster, but not to another cluster.

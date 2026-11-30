@@ -390,7 +390,7 @@ session.** Today consoles, templates, Ceph maintenance and backups still send yo
     - DNS providers beyond GoDaddy and Cloudflare: Namecheap, Route 53, Porkbun, with a provider chosen per
       domain.
     - Email notifications.
-    - LDAP / Active Directory and OIDC / SSO sign-in.
+    - ~~LDAP / Active Directory and OIDC / SSO sign-in~~ done 2026-11-30: see [docs/features/sso.md](docs/features/sso.md).
 
 Also not built, and wanted:
 

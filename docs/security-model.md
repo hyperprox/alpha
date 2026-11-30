@@ -32,6 +32,7 @@ not protected, are in [docs/security.md](security.md).
   action is written to the audit log ("confirmed in page") before it runs, and nothing runs if that row cannot be
   written. Where a page already shows a preview with an Apply button, or asks you to type a name, that is the
   confirmation.
+- **Single sign-on** (OIDC or LDAP, off until the owner turns it on) makes a session that is not a vault session. It can never unlock HyperProx, reveal a secret, re-confirm, open the vault, users or API-token pages, change the sign-in settings, or write to the vault, and it is never above admin. Only the vault sign-in can do those, and it always works whatever a provider does. See [Single sign-on](features/sso.md).
 - **The master password** is asked for again (valid five minutes) only to reveal a stored secret (the Secrets page,
   Send, a guest config's secret value, a WireGuard device's private key, deleting a vault item) and to change who can
   sign in or what they may do (inviting, confirming or removing a person, changing a role, creating or revoking an API
