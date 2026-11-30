@@ -45,7 +45,7 @@ test("pinned tags everywhere, never latest", () => {
   assert.equal(y(AUTHELIA_COMPOSE).services.authelia.image, `authelia/authelia:${AUTHELIA_VERSION}`)
   assert.equal(y(AUTHELIA_COMPOSE).services.authelia.container_name, "authelia")
   const a = y(AUTHENTIK_COMPOSE).services
-  assert.deepEqual(Object.keys(a), ["postgresql", "redis", "server", "worker"])
+  assert.deepEqual(Object.keys(a), ["postgresql", "server", "worker"])
   assert.equal(a.server.image, `ghcr.io/goauthentik/server:${AUTHENTIK_VERSION}`); assert.equal(a.worker.image, a.server.image)
   for (const s of Object.values<any>(a)) assert.match(s.image, /:\d/, s.image)
   for (const t of [LLDAP_COMPOSE, AUTHELIA_COMPOSE, AUTHENTIK_COMPOSE, AUTHELIA_SCRIPT]) assert.doesNotMatch(t, /:latest|:main\b|:stable\b/)
