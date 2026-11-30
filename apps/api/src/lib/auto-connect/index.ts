@@ -53,9 +53,16 @@ let manifests: Map<string, any> | null = null
 
 function adapters(): AutoConnectAdapter[] {
   const settingsDeps = {
-    findings: async () => (await sharedServiceScan().result(false)).findings
-      .filter(f => f.address)
-      .map(f => ({ key: f.key, address: f.address, guest: f.guest ? { vmid: Number(f.guest.vmid), type: f.guest.type, name: f.guest.name } : null })),
+    findings: async () => {
+      const seen = (await sharedServiceScan().result(false)).findings
+        .filter(f => f.address)
+        .map(f => ({ key: f.key, address: f.address, guest: f.guest ? { vmid: Number(f.guest.vmid), type: f.guest.type, name: f.guest.name } : null }))
+      // Tautulli as a Home Assistant add-on: read through the Supervisor (never changed), offered like any other Tautulli.
+      // Skipped when a Tautulli was already found by the scan, so the Plex plug-in never has two to choose between by accident.
+      if (seen.some(f => f.key === 'tautulli')) return seen
+      const addons = await (await import('../../routes/ha-control')).productionHAControl().tautulliAddons().catch(() => [])
+      return [...seen, ...addons.filter(x => x.state === 'started').map(x => ({ key: 'tautulli', address: x.address, guest: null }))]
+    },
     tags: async () => {
       const rows = await listGuests(homePve(), { strict: false })
       return new Map(rows.map(r => [machineId(r), r.tags]))

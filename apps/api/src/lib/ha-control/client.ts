@@ -36,6 +36,7 @@ export class HAUnreachableError extends Error {
   constructor(message: string) { super(message); this.name = 'HAUnreachableError' }
 }
 
+export interface HAAddon { slug: string; name: string; state: string; ingress: boolean; /** Container port to the port published on the Home Assistant machine (null: not published). */ ports: Record<string, number | null> }
 export interface HAUser { name: string; isAdmin: boolean; isOwner: boolean }
 export interface HARegistry {
   areas:    Array<{ area_id: string; name: string }>
@@ -54,6 +55,8 @@ export interface HAClient {
   callService(call: ServiceCall): Promise<void>
   registry(): Promise<HARegistry>
   currentUser(): Promise<HAUser>
+  /** Read-only: the Supervisor's installed add-ons that look like Tautulli, with the host ports they publish. Absent in a fake that has none. */
+  tautulliAddons?(): Promise<HAAddon[]>
 }
 
 /** Strip anything address- or token-shaped out of an error before it is shown. */
@@ -184,6 +187,26 @@ export class HttpHAClient implements HAClient {
         platform: short(e.platform), original_name: short(e.original_name),
       })),
     }
+  }
+
+  /**
+   * The Supervisor's add-on list (a read, over the WebSocket's supervisor/api), cut down to what looks like Tautulli, then
+   * each one's own info for its published ports. Nothing is written; a Home Assistant with no Supervisor answers with an
+   * error and this returns nothing.
+   */
+  async tautulliAddons(): Promise<HAAddon[]> {
+    const [list] = await this.ws([{ type: 'supervisor/api', endpoint: '/addons', method: 'get' }])
+    const all: any[] = Array.isArray(list?.addons) ? list.addons : []
+    const found = all.filter(a => typeof a?.slug === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(a.slug) && /tautulli/i.test(`${a.slug} ${a.name ?? ''}`)).slice(0, 5)
+    const out: HAAddon[] = []
+    for (const a of found) {
+      const [info] = await this.ws([{ type: 'supervisor/api', endpoint: `/addons/${a.slug}/info`, method: 'get' }])
+      const net = info && typeof info.network === 'object' && info.network ? info.network : {}
+      const ports: Record<string, number | null> = {}
+      for (const [k, v] of Object.entries(net)) if (/^\d{1,5}\/(tcp|udp)$/.test(k)) ports[k] = typeof v === 'number' ? v : null
+      out.push({ slug: a.slug, name: String(a.name ?? a.slug).slice(0, 80), state: String(a.state ?? info?.state ?? '').slice(0, 20), ingress: !!info?.ingress, ports })
+    }
+    return out
   }
 
   async currentUser(): Promise<HAUser> {

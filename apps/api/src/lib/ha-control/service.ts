@@ -161,6 +161,29 @@ export class HAControlService {
     return this.d.clientFor(c)
   }
 
+  /**
+   * Tautulli running as a Home Assistant add-on, on each house: where it answers (the Home Assistant machine's address and the
+   * port the add-on publishes), read through the Supervisor. Read-only; a house with no Supervisor, no token or no such add-on
+   * adds nothing. An add-on reachable only through ingress has no direct address, so it is not offered.
+   */
+  async tautulliAddons(): Promise<Array<{ instanceId: string; instanceName: string; slug: string; state: string; address: string }>> {
+    const out: Array<{ instanceId: string; instanceName: string; slug: string; state: string; address: string }> = []
+    for (const m of await this.d.store.list().catch(() => [] as InstanceMeta[])) {
+      try {
+        const c = await this.d.store.connection(m.id)
+        if (!c) continue
+        const ha = this.d.clientFor(c)
+        if (!ha.tautulliAddons) continue
+        const host = new URL(c.url).hostname
+        for (const a of await ha.tautulliAddons()) {
+          const port = Object.entries(a.ports).find(([k, v]) => /^8181\//.test(k) && v)?.[1] ?? Object.values(a.ports).find(v => v) ?? null
+          if (port) out.push({ instanceId: m.id, instanceName: m.name, slug: a.slug, state: a.state, address: `http://${host}:${port}` })
+        }
+      } catch { /* this house cannot be asked: it adds nothing */ }
+    }
+    return out
+  }
+
   clusterOf(m: InstanceMeta): ClusterRef | null {
     return m.clusterId && this.d.cluster ? this.d.cluster(m.clusterId) : null
   }
