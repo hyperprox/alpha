@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import './css-stub'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { UpdatesCard, UpdatesCardProgram, UpdatesJob, UpdatesStep } from '@hyperprox/types'
-import { cardQuery, changelogView, checkedWords, idleWords, isBusy, needsWords, programState, stateWords, viewOfAllJob, waitingCount } from '../lib/app-update'
+import { LOADING_STEPS, TIMED_OUT, loadingStep, startRefusal, withTimeout, cardQuery, changelogView, checkedWords, idleWords, isBusy, needsWords, programState, stateWords, viewOfAllJob, waitingCount } from '../lib/app-update'
 import { ChangelogList } from '../components/updates/ChangelogList'
 
 const prog = (over: Partial<UpdatesCardProgram> = {}): UpdatesCardProgram => ({ kind: 'update', name: 'Sonarr', installed: '4.0.20', latest: '4.0.21', updateAvailable: true, notes: [], notesUrl: null, blocked: null, ...over })
@@ -75,4 +75,13 @@ test('update all: it stops at the first failure and says how far it got', () => 
   assert.equal(f.failedVmid, '701')
   assert.match(f.text, /1 of 3 updated[\s\S]*first failure[\s\S]*not touched/)
   assert.equal(viewOfAllJob(job('awaiting-confirm', [step('app', 'pending')]), ['a']).stage, 'awaiting')
+})
+
+test('reading the plan: three steps shown, a 60 second limit, and the timeout in plain words', async () => {
+  assert.equal(LOADING_STEPS.length, 3)
+  assert.deepEqual([0, 5, 30].map(loadingStep), [0, 1, 2])
+  assert.equal(await withTimeout(new Promise<string>(r => setTimeout(() => r('late'), 80)), 10), null)
+  assert.equal(await withTimeout(Promise.resolve('fast'), 50), 'fast')
+  assert.match(TIMED_OUT, /60 seconds[\s\S]*nothing was changed/)
+  assert.match(startRefusal({ status: 504, code: 'read_timeout', error: 'Reading the guest took longer than 45 seconds' }), /longer than 45/)
 })

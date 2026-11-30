@@ -57,6 +57,7 @@ export const startBody = (p: { select: string[]; approve: string[]; planHash?: s
 
 /** Why the API refused to start, in words. */
 export function startRefusal(r: { status: number; code?: string; error?: string }): string {
+  if (r.code === 'read_timeout') return r.error ?? TIMED_OUT
   if (r.code === 'job_active') return 'Another update job is running. Wait for it to finish, then try again.'
   if (r.code === 'token_forbidden') return 'Sign in to do this; an API token cannot.'
   if (r.status === 403) return 'Updating an app needs the admin role.'
@@ -152,4 +153,19 @@ export function viewOfAllJob(job: UpdatesJob | null, names: string[]): { stage: 
   if (job.status === 'failed' || job.status === 'cancelled') return { stage: 'failed', text: job.pauseReason ?? 'The run did not finish.', failedVmid: null }
   const now = apps.find(s => s.status === 'running')
   return { stage: 'running', text: now ? `Updating (${done} of ${apps.length} done)…` : `Working (${done} of ${apps.length} done)…`, failedVmid: null }
+}
+
+// --- Reading the plan ------------------------------------------------------------------------------------------------
+
+/** How long the dialogs wait for a plan before saying so. */
+export const PLAN_TIMEOUT_MS = 60_000
+export const LOADING_STEPS = ['Reading the versions in the guest', 'Reading what changed', 'Planning the snapshot and the order']
+/** Which of the steps it is on, from the seconds so far (the work is one request; this is a progress hint). */
+export const loadingStep = (elapsedS: number): number => (elapsedS < 4 ? 0 : elapsedS < 12 ? 1 : 2)
+export const TIMED_OUT = 'The plan took longer than 60 seconds to read, so nothing was planned and nothing was changed. Try again; if it keeps happening, open the Updates page and press Check now.'
+
+/** The promise's value, or null when it has not finished in `ms`. */
+export async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let t: ReturnType<typeof setTimeout> | undefined
+  try { return await Promise.race([p, new Promise<null>(res => { t = setTimeout(() => res(null), ms) })]) } finally { clearTimeout(t) }
 }

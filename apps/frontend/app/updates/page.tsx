@@ -104,6 +104,10 @@ export default function UpdatesPage() {
   const [advanced, setAdvanced] = useState(false)
   // The Policy editor drawer; `vmid` is the guest it was opened from (a skipped row's link).
   const [policyOpen, setPolicyOpen] = useState<{ vmid: number | null } | null>(null)
+  // A plug-in's Updates card links here (`?policy=<guest id>`) to include an excluded guest: open the drawer on it.
+  useEffect(() => {
+    try { const v = new URLSearchParams(window.location.search).get('policy'); if (v && /^\d{1,9}$/.test(v)) setPolicyOpen({ vmid: Number(v) }) } catch { /* no address to read */ }
+  }, [])
   useEffect(() => { if (typeof window !== 'undefined' && window.location.hash === '#hyperprox') setAdvanced(true) }, [])
 
   // The socket handlers outlive any one render, so they read the active job through a ref.
