@@ -476,7 +476,7 @@ export default function UpdatesPage() {
   const updateNowPressed = async () => {
     if (busy || phase) return
     await updateNow({
-      row: () => rowFor(latestCheck.current ?? check, cluster.id),
+      row: () => { const r = rowFor(latestCheck.current ?? check, cluster.id); return r && olderThanJob(r.at, lastDone) ? null : r },
       checkAndWait, readSelection,
       rowAfter: async () => rowFor(latestCheck.current, cluster.id),
       preview: async ids => {
@@ -540,11 +540,13 @@ export default function UpdatesPage() {
 
   const numbers = heroNumbers(row && !afterJobStale && freshness(row) !== 'none' ? row : null, inv && !invStale ? inv : null)
   const holding = afterJobStale || invStale
+  // Waiting on a check that is running or owed: the button waits too. With none coming, pressing it checks first.
+  const waiting = holding && (!!check?.running || !!check?.recheck)
   const base = statusLine({ row, checking: !!check?.running, phase, job: active, loaded: !!check || !!checkErr, staleAfterJob: afterJobStale || (holding && !!check?.recheck) })
   // A read that left guests out never says everything is current.
   const shown = inv?.notice && base.text === UP_TO_DATE_TEXT ? { text: 'Not every guest could be read', sub: base.sub, tone: 'warn' as const } : base
   const lastJob = inactiveJobs.find(j => j.trigger !== 'dry-run') ?? null
-  const buttonLabel = phase ?? (active?.status === 'running' ? 'Updating…' : check?.running ? 'Checking…' : holding ? RECHECK_TEXT : numbers.behind > 0 ? `Update now · ${numbers.behind} machine${numbers.behind === 1 ? '' : 's'}` : 'Update now')
+  const buttonLabel = phase ?? (active?.status === 'running' ? 'Updating…' : check?.running ? 'Checking…' : waiting ? RECHECK_TEXT : numbers.behind > 0 ? `Update now · ${numbers.behind} machine${numbers.behind === 1 ? '' : 's'}` : 'Update now')
   const manualWait = !!check?.manualAfter && Date.parse(check.manualAfter) > Date.now()
   const canCheck = !busy && !check?.running && !check?.blocked && !manualWait && !jobActive
 
@@ -556,7 +558,7 @@ export default function UpdatesPage() {
         nextRun={nextRunText(policy, remote)}
         heldBanner={inv ? heldBanner(inv.nodes) : null} rebootBanner={inv ? rebootBanner(inv.nodes, reboots, remote) : null}
         buttonLabel={buttonLabel}
-        canUpdate={!!policy?.loaded && !jobActive && !check?.running && !phase && !holding}
+        canUpdate={!!policy?.loaded && !jobActive && !check?.running && !phase && !waiting}
         onUpdateNow={() => void updateNowPressed()} message={notice}
         job={active} lastJob={lastJob} onJobAction={v => void jobAction(v)} busy={busy} />
       {policy && !policy.loaded && <Notice tone="warn">Updates are off until the policy file loads.</Notice>}
