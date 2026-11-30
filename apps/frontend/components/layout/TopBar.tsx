@@ -2,7 +2,7 @@
 
 // =============================================================================
 //  HyperProx — the top bar: where you are (crumb and page title), whether the
-//  browser can reach HyperProx (the live dot), the finder and the theme switch.
+//  HyperProx answers (the live dot), the finder and the theme switch.
 // =============================================================================
 
 import { useEffect, useRef, useState } from 'react'
@@ -21,9 +21,9 @@ import s from './shell.module.css'
 const LOCAL_NAMES: Record<string, string> = Object.fromEntries(LOCAL_PLUGINS.map(p => [p.id, p.name]))
 
 
-/** Live while the browser is online and the last vault status read came back; it says which in words too. */
+/** Live while HyperProx answers (the session asks every 15 seconds); Offline when the browser is offline or it does not. */
 function useLive(): 'live' | 'offline' | 'connecting' {
-  const { status } = useSession()
+  const { status, apiUp } = useSession()
   const [online, setOnline] = useState(true)
   // Ten seconds with no answer from HyperProx: show "Offline" instead of "Connecting" for ever.
   const [stalled, setStalled] = useState(false)
@@ -39,7 +39,7 @@ function useLive(): 'live' | 'offline' | 'connecting' {
     window.addEventListener('offline', on)
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', on) }
   }, [])
-  if (!online) return 'offline'
+  if (!online || apiUp === false) return 'offline'
   return status ? 'live' : stalled ? 'offline' : 'connecting'
 }
 
@@ -73,6 +73,17 @@ export function TopBar({ full = false }: { full?: boolean }) {
   const CLUSTER = useClusterName()
   const { status } = useSession()
   const [finder, setFinder] = useState(false)
+  // Once the page has scrolled, the title shrinks (the bar is sticky and tall pages need the room).
+  const [compact, setCompact] = useState(false)
+  useEffect(() => {
+    const onScroll = (e: Event) => {
+      const t = e.target as { scrollTop?: number } | Document | null
+      const y = t && 'scrollTop' in t && typeof t.scrollTop === 'number' ? t.scrollTop : window.scrollY
+      setCompact(y > 60)
+    }
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    return () => document.removeEventListener('scroll', onScroll, { capture: true } as EventListenerOptions)
+  }, [])
 
   // "/" opens the finder from anywhere that is not a text box (a terminal's input counts as one).
   useEffect(() => {
@@ -102,7 +113,7 @@ export function TopBar({ full = false }: { full?: boolean }) {
   }, [full])
 
   return (
-    <div ref={bar} className={`${s.top} ${full ? s.topFull : ''}`}>
+    <div ref={bar} className={`${s.top} ${full ? s.topFull : ''}`} data-compact={compact && !full ? 'true' : undefined}>
       <div className={s.titleBlock}>
         {crumbHref
           ? <Link href={crumbHref} className={s.crumb}>← {crumb}</Link>
