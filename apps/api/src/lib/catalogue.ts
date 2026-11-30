@@ -33,6 +33,7 @@ import { APTCACHE_RECIPE } from './aptcache/recipe'
 import { GHOST_OPTIONS, GHOST_SCRIPT, GHOST_RECIPE_ID, GHOST_VERSION, MYSQL_VERSION, checkGhostOptions } from './ghost/recipe'
 import { IMMICH_RECIPE } from './immich/recipe'
 import { OPENWEBUI_RECIPE } from './openwebui/recipe'
+import { LLDAP_RECIPE, AUTHELIA_RECIPE, AUTHENTIK_RECIPE } from './ssoapps/recipe'
 import { HA_RECIPE } from './homeassistant/recipe'
 import { HAPROXY_SCRIPT, HAPROXY_RECIPE_ID, HAPROXY_VERSION, HAPROXY_LINE, DATAPLANE_VERSION, METRICS_PORT } from './haproxy/recipe'
 
@@ -51,7 +52,7 @@ export type FirstRun =
       secrets?: Array<{ env: string; vaultKey: string }>
     }
 
-export type RecipeCategory = 'proxy' | 'forward-proxy' | 'ai' | 'media' | 'monitoring' | 'apps' | 'web' | 'network'
+export type RecipeCategory = 'proxy' | 'forward-proxy' | 'ai' | 'media' | 'monitoring' | 'apps' | 'web' | 'network' | 'identity'
 
 /**
  * A setting the person fills in before the install. Its key is also the environment variable the
@@ -160,7 +161,7 @@ export interface CatalogueRecipe {
    * the K3s page connected) replaces the check and the wiring. The package cache's (lib/aptcache/setup.ts) replaces the
    * generic check with its own self-check, on a cache disk of its own.
    */
-  setup?:      'pbs' | 'ghost' | 'haproxy' | 'fwdproxy' | 'k3s' | 'aptcache' | 'immich' | 'openwebui' | 'homeassistant'
+  setup?:      'pbs' | 'ghost' | 'haproxy' | 'fwdproxy' | 'k3s' | 'aptcache' | 'immich' | 'openwebui' | 'homeassistant' | 'ssoapp'
   /**
    * Words people search for that the name does not hold ("google photos" for Immich). The Catalogue page's search reads
    * these with the name and the summary.
@@ -192,6 +193,11 @@ export interface CatalogueRecipe {
    * to point the network at it (the router's DHCP DNS setting), with the container's address filled in.
    */
   pointNetwork?: boolean
+  /**
+   * A sign-in provider (lib/ssoapps): the finished install links to this plug-in's page, where the owner can use the app as
+   * HyperProx's own sign-in. Nothing is turned on by the install.
+   */
+  ssoApp?: 'lldap' | 'authelia' | 'authentik'
 }
 
 // ── Web hosting scripts ─────────────────────────────────────────────────────
@@ -1043,11 +1049,15 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
   HA_RECIPE,
   IMMICH_RECIPE,
   OPENWEBUI_RECIPE,
+  // Sign-in providers HyperProx can use as its own sign-in (lib/ssoapps).
+  LLDAP_RECIPE,
+  AUTHELIA_RECIPE,
+  AUTHENTIK_RECIPE,
 ]
 
 /** The category names the pages show. */
 export const CATEGORY_LABELS: Record<RecipeCategory, string> = {
-  proxy: 'Reverse proxy', 'forward-proxy': 'Forward proxy', ai: 'AI', media: 'Media', monitoring: 'Monitoring', apps: 'Apps', web: 'Web hosting', network: 'DNS and network',
+  proxy: 'Reverse proxy', 'forward-proxy': 'Forward proxy', ai: 'AI', media: 'Media', monitoring: 'Monitoring', apps: 'Apps', web: 'Web hosting', network: 'DNS and network', identity: 'Sign-in',
 }
 
 const URL_RE   = /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::\d{1,5})?(?:\/[A-Za-z0-9._~%+\/-]*)?$/

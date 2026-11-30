@@ -38,6 +38,8 @@ export interface WizardRecipe {
   stack?: string | null
   /** A DNS blocker: the result page says how to point the network at it. */
   pointNetwork?: boolean
+  /** A sign-in provider: the finished install links to this plug-in's page, where it can be used as HyperProx's sign-in. */
+  ssoApp?: string | null
   /** The words people search for, and whether the wizard offers a public name; a virtual machine says so. */
   keywords?: string[]
   publishable?: boolean
