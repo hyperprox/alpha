@@ -276,6 +276,9 @@ const AUTO_CONNECT = /^\/api\/auto-connect(\/|$)/
 // Removed guests (routes/removed-guests.ts): admin for every method, reads included (it names guests, addresses and
 // backup jobs). Clean up is re-confirmed: it deletes vault items and changes the cluster's backup jobs and HA list.
 const REMOVED_GUESTS = /^\/api\/removed-guests(\/|$)/
+// Accepted warnings (routes/accepted-warnings.ts): a read is a viewer's; accepting or un-accepting one is admin and
+// confirmed on the page (it hides a problem from the count).
+const ACCEPTED_WARNING = /^\/api\/accepted-warnings\/[A-Z][A-Z0-9_]{2,63}$/
 const REMOVED_GUESTS_CLEAN = /^\/api\/removed-guests\/\d{1,9}\/clean-up$/
 const HOMEPAGE_RECONFIRM = /^\/api\/plugins\/homepage\/instances\/[^/]+\/(widgets|secrets|proxmox-token|wire-env|purge-key-backups)$/
 // 3proxy (routes/fwdproxy.ts): admin for every method, reads included (a reading names users and, unless turned off,
@@ -634,6 +637,7 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
   // Disconnecting a plug-in deletes its vault item (every key it had).
   if (m === 'DELETE' && PLUGIN_SETTINGS.test(p)) return true
   if (m === 'POST' && REMOVED_GUESTS_CLEAN.test(p)) return true
+  if ((m === 'PUT' || m === 'DELETE') && ACCEPTED_WARNING.test(p)) return true
   if (m === 'POST' && PLEX_SIGNIN_RECONFIRM.test(p)) return true
   if (m === 'POST' && PLEX_CLEAROUT_RECONFIRM.test(p)) return true
   if (m === 'POST' && MIKROTIK_LAN_GUARD.test(p)) return true

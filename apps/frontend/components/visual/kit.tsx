@@ -394,12 +394,16 @@ export type FeedTone = 'ok' | 'warn' | 'bad' | 'off'
 const FEED_WORD: Record<FeedTone, string> = { ok: 'fine', warn: 'worth a look', bad: 'problem', off: 'inactive' }
 
 /** "What happened": a dot, a line in bold, the rest, and when and where in small type. */
-export function Feed({ items, label }: { items: Array<{ key: string; title: ReactNode; detail?: ReactNode; meta?: ReactNode; tone?: FeedTone }>; label: string }) {
+export interface FeedItem { key: string; title: ReactNode; detail?: ReactNode; meta?: ReactNode; tone?: FeedTone
+  /** Where to deal with it (a link) and, beside it, buttons that act on it now. */
+  href?: string; hrefLabel?: string; action?: ReactNode }
+
+export function Feed({ items, label }: { items: FeedItem[]; label: string }) {
   return (
     <ul className={s.feed} aria-label={label}>
       {items.map(it => (
         <li key={it.key} data-tone={it.tone ?? 'ok'}>
-          <span><span className={s.srOnly}>{FEED_WORD[it.tone ?? 'ok']}: </span><b>{it.title}</b>{it.detail && <> {it.detail}</>}{it.meta && <small>{it.meta}</small>}</span>
+          <span><span className={s.srOnly}>{FEED_WORD[it.tone ?? 'ok']}: </span><b>{it.title}</b>{it.detail && <> {it.detail}</>}{it.meta && <small>{it.meta}</small>}{(it.href || it.action) && <span className={s.feedActions}>{it.href && <Link href={it.href} className={s.feedLink}>{it.hrefLabel ?? 'Open'} →</Link>}{it.action}</span>}</span>
         </li>
       ))}
     </ul>
