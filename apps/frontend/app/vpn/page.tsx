@@ -1,5 +1,6 @@
 'use client'
 
+import { isJobStart, rerunFor } from '@/lib/vpn-rerun'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import type { RemoteFirewallPreview, RemoteHostKey, RemoteJob, RemoteMachineRow, RemoteManualKey, RemoteOverview, RemoteProviderId } from '@hyperprox/types'
@@ -84,12 +85,16 @@ export default function VpnPage() {
 
   /** Send a request; when the gate wants the master password again, ask once and resend. */
   const send = useCallback(async <T,>(path: string, method: string, body?: unknown): Promise<ApiResult<T> | null> => {
+    if (isJobStart(path, method)) lastStart.current = { path, method, body }
     const r = await apiJson<T>(path, method, body)
     if (r.status === 403 && r.code === 'reconfirm_required') {
       return new Promise(resolve => setConfirm(() => async () => { setConfirm(null); resolve(await apiJson<T>(path, method, body)) }))
     }
     return r
   }, [])
+
+  // The last request that started a job, so a host key pinned afterwards can run it again for that one machine.
+  const lastStart = useRef<{ path: string; method: string; body?: unknown } | null>(null)
 
   const started = (r: ApiResult<{ job: RemoteJob }> | null) => {
     if (!r) return
@@ -332,9 +337,13 @@ export default function VpnPage() {
             if (!dialog.info) return
             const r = await send<{ pinned: boolean; message: string }>(`/api/remote/machines/${enc(dialog.row.id)}/host-key`, 'POST', { fingerprint: dialog.info.fingerprint })
             if (!r) return
+            const again = r.ok ? rerunFor(lastStart.current, dialog.row.id) : null
             setDialog(null)
-            setNotice(r.ok && r.body ? { tone: 'info', text: r.body.message } : { tone: 'crit', text: r.error ?? 'Could not pin the key' })
-          }} />
+            if (!(r.ok && r.body)) { setNotice({ tone: 'crit', text: r.error ?? 'Could not pin the key' }); return }
+            if (!again) { setNotice({ tone: 'info', text: r.body.message }); return }
+            setNotice({ tone: 'info', text: `${r.body.message} Running the job again for ${dialog.row.name}.` })
+            started(await send<{ job: RemoteJob }>(again.path, again.method, again.body))
+          }} confirmLabel={rerunFor(lastStart.current, dialog.row.id) ? 'Trust this key and run it again' : undefined} />
       )}
       {dialog?.kind === 'one-click' && (
         <OneClickDialog row={dialog.row} provider={dialog.provider} send={send} onCancel={() => setDialog(null)}
