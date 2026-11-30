@@ -2,6 +2,7 @@
 //  HyperProx — Proxmox Routes (with GPU + NPM + cluster totals)
 // =============================================================================
 
+import { guestCreateProblem } from '../lib/guest-create-guard'
 import { strictParams } from '../lib/route-params'
 import type { FastifyPluginAsync, FastifyReply } from 'fastify'
 import { getGPUInfo }         from '../lib/gpu'
@@ -129,6 +130,8 @@ export const proxmoxRoutes: FastifyPluginAsync = async (fastify) => {
   // cluster has its own network, so the home cluster's settings are not applied to it.
   fastify.post<{ Body: { node: string; params: any; namingConfirm?: string } }>('/lxc', async (req, r) => {
     const b = req.body ?? ({} as any)
+    const shape = guestCreateProblem('lxc', b.node, b.params)
+    if (shape) return r.status(400).send({ success: false, code: 'invalid_input', error: shape })
     if (!isRemoteContext()) {
       let g
       try {
@@ -147,8 +150,11 @@ export const proxmoxRoutes: FastifyPluginAsync = async (fastify) => {
     return wrap(r, () => getClient().createLXC(b.node, b.params))
   })
 
-  fastify.post<{ Body: { node: string; params: any } }>('/vm', async (req, r) =>
-    wrap(r, () => getClient().createVM(req.body.node, req.body.params)))
+  fastify.post<{ Body: { node: string; params: any } }>('/vm', async (req, r) => {
+    const shape = guestCreateProblem('vm', req.body?.node, req.body?.params)
+    if (shape) return r.status(400).send({ success: false, code: 'invalid_input', error: shape })
+    return wrap(r, () => getClient().createVM(req.body.node, req.body.params))
+  })
 
 
   fastify.get('/summary', async (req, r) => {

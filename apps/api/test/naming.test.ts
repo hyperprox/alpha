@@ -364,7 +364,7 @@ test("raw create route: refused before Proxmox is asked, and an accepted overrid
   try {
     const a = Fastify()
     a.register(proxmoxRoutes, { prefix: "/api/proxmox" })
-    const params = { vmid: 342, hostname: "x", ostemplate: "t", storage: "s", rootfs_size: 8, memory: 512, cores: 1, net0: "name=eth0,bridge=vmbr0,ip=dhcp" }
+    const params = { vmid: 342, hostname: "x", ostemplate: "s:vztmpl/t.tar.zst", storage: "s", rootfs_size: 8, memory: 512, cores: 1, net0: "name=eth0,bridge=vmbr0,ip=dhcp" }
     const no = await a.inject({ method: "POST", url: "/api/proxmox/lxc", payload: { node: "pve3", params } })
     assert.equal(no.statusCode, 422)
     assert.equal(no.json().code, "naming")

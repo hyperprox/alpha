@@ -222,6 +222,12 @@ const RULES: Rule[] = [
     `Delete ${guest(m[2], m[3])} on ${m[1]}? Its disks are destroyed. This cannot be undone.`],
   ['POST', /^\/api\/clusters\/[^/]+\/guests\/([^/]+)\/(lxc|qemu)\/(\d+)\/delete$/, m =>
     `Delete ${guest(m[2], m[3])} on ${m[1]}? Its disks are destroyed. This cannot be undone.`],
+  ['POST', /^\/api\/proxmox\/(lxc|vm)$/, (m, _p, b) =>
+    `Create ${m[1] === 'lxc' ? 'a container' : 'a virtual machine'}${named(b?.params?.hostname ?? b?.params?.name, '') ? ` ${named(b?.params?.hostname ?? b?.params?.name, '')}` : ''}${str(b?.node, 40) ? ` on ${str(b?.node, 40)}` : ''}${b?.params?.vmid !== undefined ? ` with ID ${Number(b.params.vmid) || '?'}` : ''}? It is made with the settings on the form.`],
+  ['DELETE', /^\/api\/infra\/vms\/([^/]+)\/(\d+)\/(lxc|qemu)\/snapshots\/([^/]+)$/, m =>
+    `Delete the snapshot "${str(decodeURIComponent(m[4]), 40)}" of ${guest(m[3], m[2])} on ${m[1]}? You can no longer roll back to it.`],
+  ['POST', /^\/api\/infra\/vms\/([^/]+)\/(\d+)\/(lxc|qemu)\/snapshots\/([^/]+)\/rollback$/, m =>
+    `Roll ${guest(m[3], m[2])} on ${m[1]} back to "${str(decodeURIComponent(m[4]), 40)}"? Everything since that snapshot is lost, and a running guest is stopped.`],
   ['POST', /^\/api\/infra\/guest-config\/apply$/, () => 'Apply these changes to the guest\'s configuration? Some take effect only after it restarts.'],
   ['POST', /^\/api\/placement\/guests\/(lxc|qemu)\/(\d+)\/move$/, (m, _p, b) =>
     `Move ${guest(m[1], m[2])}${str(b?.target) ? ` to ${str(b.target)}` : ''}${b?.when === 'next-quiet' ? ' in the next quiet hours' : ' now'}? It may be briefly unreachable.`],

@@ -136,6 +136,7 @@ export function bearerApiToken(headers: Record<string, any>): string | null {
  *   /api/plugins/arrstack/router/*        Arr folder sorter: library test, rules, moves, graduating shows (any non-GET)
  *   /api/plugins/arrstack/requests/*      Seerr requests: approve, decline, retry, fix settings, reconnect (any non-GET)
  *   /api/placement moves, running a balancing plan, saving automatic balancing (it can turn on applying)
+ *   /api/ai/wizard/execute   the assistant's plan runner (guests, proxy hosts and DNS records)
  *   /api/plugins/{nginx|caddy|envoy}/instances   connect (POST), actions (POST …/actions/:a), disconnect (DELETE)
  * Requests that need the master password (lib/roles.ts needsPassword) are refused
  * by the gate as reconfirm_required, and requests that are confirmed on the page
@@ -200,6 +201,9 @@ export function tokenForbidden(method: string, path: string): boolean {
   if (m !== 'GET' && m !== 'HEAD' && /^\/api\/ai\/(operator|handbook)(\/|$)/.test(p)) return true
   // Installing a new HyperProx, or changing how it updates itself, is a person's act (routes/self-update.ts).
   if (p === '/api/self-update/install' || p === '/api/self-update/settings') return true
+  // The assistant's plan runner makes guests, proxy hosts and DNS records: the same work the Catalogue wizard confirms
+  // on the page, so it is never an API token's.
+  if (m !== 'GET' && m !== 'HEAD' && p === '/api/ai/wizard/execute') return true
   return false
 }
 
