@@ -101,7 +101,7 @@ function Fields({ serverId, clusterId, g, children, submit }: { serverId: string
 
 type Mode = null | 'new' | 'over' | 'files' | 'test'
 
-function FileBrowser({ serverId, clusterId, base }: { serverId: string; clusterId: string; base: Record<string, unknown> }) {
+function FileBrowser({ serverId, clusterId, base, onRestoreNew }: { serverId: string; clusterId: string; base: Record<string, unknown>; onRestoreNew: () => void }) {
   const [path, setPath] = useState('/')
   const [rows, setRows] = useState<Array<{ name: string; path: string; type: string; size: number | null }> | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -110,15 +110,22 @@ function FileBrowser({ serverId, clusterId, base }: { serverId: string; clusterI
     void apiJson<{ data: any[] }>(`${API}/instances/${serverId}/backups/files?${new URLSearchParams({ clusterId, ...(Object.fromEntries(Object.entries(base).map(([k, v]) => [k, String(v)]))), path })}`).then(r => (r.ok ? setRows(r.body!.data) : setErr(r.error ?? 'Could not list it.')))
   }, [serverId, clusterId, path, base])
   const download = async (p: string, tar: boolean) => {
-    const r = await apiJson<{ data: { link: string } }>(`${API}/instances/${serverId}/backups/files/download`, 'POST', { clusterId, ...base, path: p, tar })
-    if (r.ok) window.location.href = r.body!.data.link; else setErr(r.error ?? 'The download did not start.')
+    const r = await apiJson<{ data: { link: string; filename: string } }>(`${API}/instances/${serverId}/backups/files/download`, 'POST', { clusterId, ...base, path: p, tar })
+    if (!r.ok) { setErr(r.error ?? 'The download did not start.'); return }
+    // Fetched here (not a page navigation), so a failure shows on this page with the way out instead of replacing it.
+    try {
+      const res = await fetch(r.body!.data.link, { credentials: 'same-origin' })
+      if (!res.ok) { const j = await res.json().catch(() => null); setErr(j?.error ?? "Proxmox's file-restore helper timed out; restore the whole guest as new instead."); return }
+      const url = URL.createObjectURL(await res.blob())
+      const a = document.createElement('a'); a.href = url; a.download = r.body!.data.filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 10_000)
+    } catch { setErr("Proxmox's file-restore helper timed out; restore the whole guest as new instead.") }
   }
   const up = path.replace(/\/[^/]*$/, '') || '/'
   return (
     <div className="flex flex-col gap-2">
       <p className="font-mono text-[12px]" style={{ color: 'var(--text-soft)' }}>{path}</p>
-      <small style={{ color: 'var(--text-dimmer)' }}>Browse the backup without restoring it. Download a file, or a folder as a tar. To put it back into a guest, upload the download there.</small>
-      {err && <Notice kind="error">{err}</Notice>}
+      <small style={{ color: 'var(--text-dimmer)' }}>Beta: browsing works; a download depends on Proxmox's file-restore helper and may time out. Download a file, or a folder as a tar. To put it back into a guest, upload the download there.</small>
+      {err && <><Notice kind="error">{err}</Notice><div><button type="button" className={vs.btn} onClick={onRestoreNew}>Restore the whole guest as new instead</button></div></>}
       {!rows && !err && <BusyNote>Opening the backup (a virtual machine takes a minute)…</BusyNote>}
       {rows && (
         <ul className="max-h-64 overflow-y-auto text-sm">
@@ -188,7 +195,7 @@ export function RestoreSheet({ serverId, cluster, g, store, ns, onClose }: { ser
             <div className="flex flex-wrap gap-2">
               <button type="button" className={vs.btn} onClick={() => setMode('new')}>Restore as a new guest</button>
               <button type="button" className={vs.btn} onClick={() => setMode('over')}>Restore over the original…</button>
-              <button type="button" className={vs.btn} onClick={() => setMode('files')}>Browse files</button>
+              <button type="button" className={vs.btn} onClick={() => setMode('files')}>Browse files (beta)</button>
               <button type="button" className={vs.btn} onClick={() => setMode('test')}>Test this backup</button>
               <button type="button" className={vs.btn} onClick={() => void unprotect(snap)}>{snap.protected ? 'Unprotect…' : 'Protect'}</button>
             </div>
@@ -220,7 +227,7 @@ export function RestoreSheet({ serverId, cluster, g, store, ns, onClose }: { ser
               <div><PrimaryButton type="button" style={{ background: 'var(--crit)' }} disabled={busy || typed !== g.name || g.isPbsServer || (safety === 'none' && !ackNone)} onClick={() => void go('restore/over', { node: g.node, confirmName: typed, safety, ackNoSafety: ackNone, startAfter })}>{busy ? 'Starting…' : `Restore over ${g.name}`}</PrimaryButton></div>
             </div>
           )}
-          {snap && mode === 'files' && <FileBrowser serverId={serverId} clusterId={cluster.clusterId} base={{ ...base, node: g.node }} />}
+          {snap && mode === 'files' && <FileBrowser serverId={serverId} clusterId={cluster.clusterId} base={{ ...base, node: g.node }} onRestoreNew={() => setMode('new')} />}
           {snap && mode === 'test' && (
             <Fields serverId={serverId} clusterId={cluster.clusterId} g={g}
               children={() => <small style={{ color: 'var(--text-soft)' }}>Restores this backup to a throwaway guest with its network disconnected, checks that it boots, then removes the throwaway. {g.name} is not touched.</small>}

@@ -220,8 +220,8 @@ test('restore helpers: link down, address, tags, volume ids, file rows', () => {
   assert.equal(withContainerIp('name=eth0,ip=dhcp', '192.0.2.9/24'), null)
   assert.equal(withTag('a;b', 'c'), 'a;b;c')
   assert.equal(volidOf('s', 'ct', 100, 1_800_000_000), 's:backup/ct/100/2027-01-15T08:00:00Z')
-  const rows = fileRows([{ filepath: Buffer.from('/etc/x').toString('base64'), type: 'f', text: 'x', size: 3, mtime: 5 }, { filepath: Buffer.from('rel').toString('base64'), type: 'f' }])
-  assert.deepEqual(rows.map(r => r.path), ['/etc/x'])
+  const rows = fileRows([{ filepath: Buffer.from('/etc/x').toString('base64'), type: 'f', text: 'x', size: 3, mtime: 5 }, { filepath: Buffer.from('root.pxar.didx/etc').toString('base64'), type: 'd', text: 'etc' }])
+  assert.deepEqual(rows.map(r => r.path), ['/etc/x', '/root.pxar.didx/etc'], 'Proxmox leaves the leading slash off inner paths')
 })
 
 const src = { storage: 'pbs-a', type: 'ct' as const, id: 101, time: 1_800_000_000 }

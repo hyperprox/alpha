@@ -263,7 +263,9 @@ export interface FileRow { name: string; path: string; type: 'dir' | 'file' | 'l
 export function fileRows(raw: unknown): FileRow[] {
   return (Array.isArray(raw) ? raw : []).slice(0, 2000).map((r: any) => {
     let path = ''
+    // Proxmox answers inner paths without the leading slash ("root.pxar.didx/etc"): put it back.
     try { path = Buffer.from(String(r?.filepath ?? ''), 'base64').toString('utf8') } catch { path = '' }
+    if (path && !path.startsWith('/')) path = `/${path}`
     const t = String(r?.type ?? '')
     return { name: String(r?.text ?? path.split('/').pop() ?? '').slice(0, 300), path, type: t === 'd' ? 'dir' : t === 'f' ? 'file' : t === 'l' ? 'link' : 'other', size: Number.isFinite(Number(r?.size)) ? Number(r.size) : null, mtime: Number.isFinite(Number(r?.mtime)) ? Number(r.mtime) : null } as FileRow
   }).filter(r => r.path.startsWith('/') || r.path === '')

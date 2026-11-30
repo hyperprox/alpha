@@ -62,6 +62,18 @@ know or do before they install. Newest entry at the top.
 ### Before you update
 - The stable channel no longer offers pre-releases. An install on a pre-release such as 0.9.0-beta follows the Beta channel by default; the choice is in Updates → HyperProx → Settings.
 
+## 2026-12-01 — Backups from the Backup Server page: coverage, restore and tests
+### New
+- The Proxmox Backup Server page now lists every guest with whether a backup job covers it, when it was last backed up, and why not if it is left out (a job that is off, an excluded guest, no job at all). Admins can add a guest to a job, take it out, or make a new job (schedule, storage, mode, retention, notifications). Every change goes through Proxmox itself and is read back.
+    - Technical: changes use the cluster's backup-job API with HyperProx's own Proxmox credentials; the backup server's read-only token is not widened. Admin, confirmed in the page, refused for API tokens, audited.
+- Built-in safety rules: the backup server's own guest is refused a job that writes to that same server (self-backup stalls every other backup) and offered a different storage; stopped guests are warned about (they are read in full every run); a container with a bind mount cannot use snapshot mode, and the page says why. Jobs that list a guest that no longer exists show as a problem card with a fix button.
+- Restore from a per-guest timeline of backups (date, size, verified, protected): as a new guest (a new number and address from your naming rule, your choice of node and storage, started with its network disconnected so it cannot clash with the original), over the original (you type its name; HA is stopped through HA and put back; the current state is backed up first), with live output. "Test this backup" restores to a throwaway with the network off, checks it boots, and removes it; it can also run on a schedule (off by default).
+- Clearing and pruning: unprotect a protected backup (its own confirmation), delete a guest's whole group by typing its number, see what a prune keeps and removes and how much it frees, edit the prune job's retention, and delete orphaned backups of guests that no longer exist. Space returns after the next clean-up.
+- Every guest list now shows a Backup chip (backed up and when, or not backed up), an "Add to backups / Remove from backups" action that chooses the job, and a bulk "add these to a job" for selected guests.
+### Before you update
+- Browsing a backup's files (beta) lists files but downloading one depends on Proxmox's file-restore helper, which can time out; the page then offers to restore the whole guest as new instead. The restore over the original, the restore test and the HA stop and start are covered by automated tests but have not yet been run against a live cluster.
+
+
 ## 2026-12-01 — Jellyfin, and media folders in the Catalogue
 ### New
 - Installing Jellyfin from the Catalogue now ends with a working library: pick your media folders, say what each holds (Movies, TV, Music, Photos or Other), and HyperProx mounts them, finishes Jellyfin's setup, creates one library per folder and starts the first scan.

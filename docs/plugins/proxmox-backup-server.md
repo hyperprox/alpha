@@ -129,3 +129,57 @@ and every refused attempt, by the gate or by HyperProx, is in the audit log.
 Viewers see the readings but not the server's address, token id or pin. The page reads the server again
 every two minutes while it is open (a reading is kept 30 seconds), and a server that cannot be read says
 why.
+
+## Backups of your guests (coverage, jobs, restore, restore tests)
+
+Under the datastores, **Backups of your guests** reads each cluster HyperProx manages that uses this server as a
+storage. Operators see it; every change is admin only, confirmed on the page, refused for API tokens and audited.
+All of it goes through the cluster's own Proxmox API with HyperProx's own Proxmox credentials: the backup server's
+read-only token is not widened, and no job file is ever edited by hand. If HyperProx's Proxmox token lacks a privilege,
+the page says which one and shows the exact `pveum` command to give it; HyperProx never grants it.
+
+**Coverage.** One row per guest: which jobs include it, the newest backup (age, how many are kept, verify state), the
+last job result, and, for a guest no job backs up, the reason (a job that is turned off, a job limited to another node, an
+exclude list, or simply no job). "Only not backed up" filters the list.
+
+**Jobs.** **Add to job** (choose the job), **Remove** and **New backup job** (schedule, where to back up to, mode,
+compression, retention, notifications). Select several guests to add them together. Only a job that lists guests by number
+can be changed this way; a job for all guests or a pool is changed in Proxmox. A change is read back from Proxmox.
+
+**Safety rules, built in**
+- The backup server's own guest cannot go into a job that writes to that same server (backing a server up into itself
+  stalls every other backup). Use a job that writes to a different storage.
+- A stopped guest is warned about: with no dirty bitmap, it is read in full on every run.
+- A container with a bind mount cannot use snapshot mode; use suspend or stop mode (a job of its own).
+- A job that lists a guest that no longer exists fails on every node. A problem card lists these, with a button that takes
+  them out of every job (a job left empty is deleted).
+
+**Restore.** Open a guest's backups and pick one.
+- **As a new guest:** a new number and, for a container, a new address from your Naming settings (or the next free
+  number if none are saved), the node and storage you choose, new MAC addresses, and by default every network link down
+  until you reconnect it. A VM keeps its address inside the guest.
+- **Over the original:** type the guest's name; HA is stopped through HA (and set back afterwards), the guest is stopped,
+  the current state is kept first (a new backup to this server is the default; a Proxmox snapshot is offered where
+  possible, and may be removed by the restore itself), then restored and brought back. It is refused for the backup server
+  itself, while a backup of the guest runs, or while it is locked.
+- **Browse files (beta):** lists a backup's files through Proxmox's file-restore. A download depends on Proxmox's
+  file-restore helper and may time out on some systems; the page then offers to restore the whole guest as new instead.
+
+Each restore is a tracked job with its steps and live output.
+
+**Test this backup (and a schedule).** Restores a backup to a throwaway guest with its network disconnected, checks it
+starts and stays up (a VM with a guest agent must answer it), and removes the throwaway. HyperProx only ever removes a guest
+that carries its own test tag and this run's mark. An optional schedule (off by default) tests the guest tested longest ago,
+every N days at an hour you choose.
+
+**Clearing and pruning** (needs backup management, above). Unprotect a snapshot (its own confirmation, because a protected
+one is never deleted); delete all backups of a guest by typing its number; prune now with a preview of what is kept and
+removed and how much it may free (less after deduplication); edit a prune job's keep settings (or make one); and delete
+orphaned backups, the groups whose guest no longer exists in any cluster HyperProx manages. Space returns after garbage
+collection.
+
+**Guest lists.** Infrastructure and each cluster's Guests tab show a Backup chip per guest and the same add and remove
+action, with the same safety rules.
+
+*Status:* the restore over the original, the restore test and the HA stop and start are covered by automated tests but have
+not yet been run against a live cluster; browsing and restoring as a new guest were checked on one.

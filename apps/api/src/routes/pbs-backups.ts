@@ -156,7 +156,7 @@ export const pbsBackupsRoutes: FastifyPluginAsync = async (fastify) => {
       reply.raw.on('close', () => res.destroy())
       const safe = l.filename.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100) || 'download'
       return reply.header('Content-Type', 'application/octet-stream').header('Content-Disposition', `attachment; filename="${safe}"`).header('Cache-Control', 'no-store').send(res)
-    } catch (e: any) { return sendRefusal(reply, 502, 'download_failed', `Proxmox could not read that file: ${String(e?.message ?? '').slice(0, 160)}`) }
+    } catch (e: any) { return sendRefusal(reply, 502, 'download_failed', `Proxmox's file-restore helper timed out or failed (${String(e?.message ?? '').slice(0, 120)}). Single-file download is beta; restore the whole guest as new instead.`) }
   })
 
   // ── clearing and pruning (the manage token; see lib/pbs/manage.ts) ─────────
