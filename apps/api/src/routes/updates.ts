@@ -522,6 +522,15 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     let lastManual = 0
     const manualAfter = () => (lastManual ? new Date(lastManual + manualGap).toISOString() : null)
     fastify.get('/check', async () => ({ ...checker.status(), manualAfter: manualAfter() }))
+    // "Skip and finish without it": a machine that is taking too long is left out of this check (it is listed as not read).
+    fastify.post<{ Body: { key?: string } }>('/check/skip', async (req, reply) => {
+      if (isTokenSession(req)) return sendRefusal(reply, 403, 'token_refused', 'An API token cannot change a running check. Sign in to do this.')
+      const key = typeof req.body?.key === 'string' ? req.body.key : ''
+      if (!/^(node:[A-Za-z0-9._-]{1,64}|guest:\d{1,9})$/.test(key)) return sendRefusal(reply, 400, 'invalid_request', 'key must be node:<name> or guest:<id>')
+      if (!checker.skip(key)) return sendRefusal(reply, 409, 'not_reading', 'That machine is not being read right now.')
+      await store.audit('updates.check.skip', 'check', { ...auditBy(actorOf(req)), key })
+      return reply.status(202).send({ ...checker.status(), manualAfter: manualAfter() })
+    })
     fastify.post('/check', async (req, reply) => {
       if (isTokenSession(req)) return sendRefusal(reply, 403, 'token_refused', 'An API token cannot start the updates check. Sign in to start one.')
       if (checker.running) return sendRefusal(reply, 409, 'check_running', 'A check is already running.', { status: checker.status() })
