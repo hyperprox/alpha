@@ -125,7 +125,7 @@ export default function OperatorPage() {
         </div>
       </Panel>
 
-      <Panel title="Each tier" sub="Turn a tier off to skip it. The cloud tiers use the Anthropic key from AI, Providers.">
+      <Panel title="Each tier" sub="Turn a tier off to skip it. The cloud tiers use the Anthropic key from AI, Settings.">
         {TIERS.map(t => (
           <div key={t} className={f.tierRow}>
             <label className={f.check}>
@@ -138,7 +138,7 @@ export default function OperatorPage() {
             )}
           </div>
         ))}
-        {keys && !keys.anthropicKeyStored && <p className={f.notice}>No Anthropic key is stored yet, so Haiku, Sonnet and Opus are not ready. Add one under AI, Providers.</p>}
+        {keys && !keys.anthropicKeyStored && <p className={f.notice}>No Anthropic key is stored yet, so Haiku, Sonnet and Opus are not ready. Add one under <a href="/ai?tab=settings" style={{ color: 'var(--accent)' }}>AI, Settings</a>.</p>}
       </Panel>
 
       <Panel title="Safety" sub="What happens before anything is sent to the cloud.">
