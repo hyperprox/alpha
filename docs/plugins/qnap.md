@@ -4,6 +4,10 @@ Open **Plug-ins, QNAP** and press **Add a NAS** (admins; it asks you to confirm,
 login is being stored). Each NAS you add gets its own tab. Its page opens with a header ring for how
 full it is and four readings: health, used of total, temperature and uptime. Under it:
 
+**What it can do**
+- Restart the NAS, or shut it down.
+- Alert you about a failing disk, a degraded or nearly full volume, heat or a stopped fan.
+
 - **Drive bays**: one tile per disk with its bay, model, size, temperature and SMART word. The tile
   glows green, amber or red with the disk's health (and says it in words). Tap one for its serial,
   firmware and last self-test, and (operators and above) **Quick SMART test**.

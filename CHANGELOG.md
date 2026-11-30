@@ -46,6 +46,13 @@ know or do before they install. Newest entry at the top.
 - A run of chosen updates that fails an app after taking its snapshot now waits, paused, so the roll back is offered, instead of ending looking finished.
     - Technical: `GET /api/updates/apps` and `/api/updates/apps/plan` (read-only) build the plan for one app; starting is the existing `POST /api/updates/jobs` with the app's target id and the plan hash. Upgrade methods are declared in `lib/app-updates/upgrade-spec.ts`; the Ollama provider is `lib/app-updates/ollama-app.ts`.
 
+## 2026-11-30 — Plug-in pages say what each plug-in can do
+
+### Improved
+- Every plug-in page on the website now has a What it can do list, in plain words: what you can press, change or switch, as well as what you can see.
+- The Arr Stack page covers the Gluetun VPN panel properly: the tunnel, where it comes out, the forwarded port beside qBittorrent’s, speeds, the three VPN buttons and the ten-minute alert.
+- Plug-in summaries now describe what a plug-in does instead of saying it fixes things.
+
 ## 2026-11-30 — An Ollama plug-in
 
 ### New

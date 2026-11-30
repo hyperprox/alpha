@@ -2,6 +2,12 @@
 
 **Plex** needs only your Plex server. There are two ways to add it, both in the plug-in's settings.
 
+**What it can do**
+- Find titles nobody watches, with keep rules for classics and new arrivals.
+- Remove a title after a preview, through Sonarr or Radarr when they manage it, and never while someone is watching.
+- Tell you when something new is added to the library.
+- Sign in with a short code at plex.tv/link.
+
 - **Sign in with Plex** (the easy way). HyperProx shows a 4-character code: go to plex.tv/link on any
   device signed in to Plex and type it in. On a computer you can instead use **Or sign in to Plex in a
   new tab**. HyperProx waits for Plex to confirm, then lists the servers your Plex account owns, with

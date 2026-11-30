@@ -9,6 +9,21 @@ extra for when you want a reading right away. Behind the page, HyperProx reads t
 with every open page for 3 seconds after it finishes (a slow reading is shared while it runs, and given up after 45
 seconds), so extra tabs do not cost Sonarr and Radarr extra requests. The page remembers the tab you last used.
 
+**What it can do**
+- Find another copy of a stuck or failed download: blocklist the release and search again.
+- Retry a blocked import, and match files by name when they carry no season or episode.
+- Swap single episodes for a season pack.
+- Fix every stalled download at once.
+- Clear a finished download from the list, or clear all the finished ones.
+- Move a download to the top of the queue.
+- Find a better or faster copy, or download a release anyway when it was refused.
+- Approve or decline Seerr requests.
+- Sort new requests, and your existing library, into your own folders, with a preview and an undo.
+- Search weekly for missing TV, films and music, and give up after a number of weeks you choose.
+- Refresh the Live TV guide, or restart a failed channel stream.
+- Put the VPN's forwarded port into qBittorrent, reconnect the VPN, or restart qBittorrent.
+- Alert you when the VPN has been down, or its port wrong, for ten minutes, and again when it is fixed.
+
 - **One summary, in plain words.** For example: "56 shows · 3 films · 15 downloading now · 9.2 MB/s · 1 stuck". It counts
   shows, films and (with Lidarr) artists, never episodes, queue rows or torrents: a season pack, or twenty single
   episodes of one show, is one show. "Downloading now" is the shows, films and artists that are moving right now, the

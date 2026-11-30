@@ -58,7 +58,7 @@ export const k3sPlugin: Plugin = {
   manifest: {
     id: 'k3s',
     name: 'K3s',
-    about: "Shows each K3s cluster's nodes, workloads and pods, points at the ones that are crashing or stuck with the reason, and offers the safe fix for each.",
+    about: "Shows each K3s cluster's nodes, workloads and pods, points at the ones that are crashing or stuck with the reason, and offers the safe next step for each.",
     description: 'Each K3s cluster: nodes with CPU and memory, namespaces, workloads (desired against ready), pods in CrashLoopBackOff, pending or restarting with the reason and their last log lines, warning events, services and ingresses, and whether a newer K3s exists. Fix buttons restart, roll back or scale a workload, delete a stuck pod and cordon, uncordon or drain a node, each confirmed. Reads with a read-only account; actions with a separate one.',
     kind: 'device',
     icon: '☸️',

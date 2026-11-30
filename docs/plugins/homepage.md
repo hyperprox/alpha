@@ -12,6 +12,13 @@ backup of each file. A dashboard that holds your own groups is never written by 
 diff and **Apply**. Auto-sync stays off until you turn it on. **Disconnect** is remembered: HyperProx does
 not connect that dashboard again until you press **Connect again**.
 
+**What it can do**
+- Preview exactly what HyperProx would write to Homepage, then apply it.
+- Keep Homepage in step automatically, every five minutes, when you turn auto-sync on.
+- Start Homepage when it has stopped, and back up and restart a services file that is not valid.
+- Add service widgets, one service at a time, with keys from the vault.
+- Delete old copies of the key file.
+
 The page then shows the dashboard HyperProx would write, drawn the way Homepage draws it, and the line diff of
 each file:
 
@@ -60,7 +67,7 @@ or removal), at most once every ten minutes, and only when the file would change
 any of the guest list, the exclusion list, the service scan, the proxy hosts or the plug-ins could not be read. **Sync now** builds a fresh
 preview at any time.
 
-**Health** lists what is wrong, each with a fix button: Homepage not answering or stopped (**Start
+**Health** lists what is wrong, each with a button: Homepage not answering or stopped (**Start
 Homepage**), the config folder moved (**Use the folder Docker mounts now**), a `services.yaml` that is not
 valid YAML (**Back it up and start it fresh**, which asks first), a folder that cannot be written, widgets
 that wait for keys, a key on the guest that is no longer the one in the vault, and old copies of the key file

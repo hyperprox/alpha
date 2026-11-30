@@ -4,6 +4,12 @@ Open **Plug-ins, Proxmox Backup Server** and press **Add a backup server** (admi
 confirm, because a token is being stored). Give it a name and its address (`https://`, port 8007
 if you leave the port out), then choose how HyperProx gets in. Each server you add gets its own tab.
 
+**What it can do**
+- Verify a datastore now.
+- Check which cluster guests have no backup there.
+- Delete snapshots or a whole backup group, prune a datastore and clean up its space (when you turn on backup management).
+- Re-pin the server's certificate after its address changes.
+
 **Sign in (recommended).** Enter a PBS admin login once: user, realm (`pam` for a Linux user such as
 `root`, or `pbs`) and password. First press **Read certificate**: HyperProx shows the fingerprint the server
 presents, you compare it with the one on the server's own dashboard (**Dashboard → Show Fingerprint**) and

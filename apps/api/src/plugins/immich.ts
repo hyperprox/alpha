@@ -62,8 +62,8 @@ export const immichPlugin: Plugin = {
   manifest: {
     id: 'immich',
     name: 'Immich',
-    about: 'Shows your photo library at a glance: how many photos and videos, who uses how much space, whether an update is waiting, and every job queue. A paused queue or failed jobs get a fix button.',
-    description: 'Your photo library: how many photos and videos, who uses how much, the version and whether an update exists, and every job queue. A paused queue or failed jobs get a fix button.',
+    about: 'Shows your photo library at a glance: how many photos and videos, who uses how much space, whether an update is waiting, and every job queue. You can resume a paused queue or clear failed jobs from the page.',
+    description: 'Your photo library: how many photos and videos, who uses how much, the version and whether an update exists, and every job queue. You can resume a paused queue or clear failed jobs from the page.',
     kind: 'device',
     icon: '🖼️',
     baseUrlSetting: 'url',

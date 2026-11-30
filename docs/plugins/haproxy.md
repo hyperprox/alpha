@@ -6,6 +6,14 @@ port 8405). It looks inside that guest once, read-only, for an admin-level Runti
 configuration. A guest you told HyperProx to leave alone is never entered; a guest with two such sockets waits
 for you to pick one (Plug-ins → HAProxy, "Connecting by itself").
 
+**What it can do**
+- Put a server back into service, drain it, or put it in maintenance.
+- Change a server's weight, turn its health check on or off, or check it again now.
+- Add a server to a backend, picked from your guests or typed as an address, or remove one.
+- Change how a backend spreads visitors (round robin, least connections and more).
+- Spread one app across several guests with a new backend, and publish it with its DNS record, proxy host and certificate.
+- Save changes to the configuration, or make them last only until a restart.
+
 Open **Plug-ins, HAProxy** (admins only: it shows every backend's addresses and changes live traffic). The page
 reads HAProxy every 10 seconds while it is open and draws:
 
@@ -14,7 +22,7 @@ reads HAProxy every 10 seconds while it is open and draws:
   draining, maintenance), sessions and weight as bars, request rate, average response time, errors, and the
   health check's last result in plain words with when the state last changed. Backends no frontend uses are
   shown apart.
-- **Problems, each with a fix button.** A server that is down shows why its check failed, with **Drain and
+- **Problems, each with a button.** A server that is down shows why its check failed, with **Drain and
   investigate** and **Check it again now**. A backend with no healthy server is a red alert at the top, with
   **Bring it back** for a server left in drain or maintenance. A configuration that fails `haproxy -c` shows the
   error by line number, with **Check again**.
