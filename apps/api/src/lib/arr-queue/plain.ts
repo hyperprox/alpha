@@ -24,7 +24,7 @@ export type Instance = 'sonarr' | 'radarr' | 'lidarr'
 export type LiveState = 'downloading' | 'waiting' | 'paused' | 'stuck' | 'problem' | 'done'
 
 /** The few fields of a qBittorrent torrent this reads. */
-export interface Torrent { hash?: unknown; state?: unknown; priority?: unknown; dlspeed?: unknown; eta?: unknown }
+export interface Torrent { hash?: unknown; name?: unknown; progress?: unknown; size?: unknown; state?: unknown; priority?: unknown; dlspeed?: unknown; eta?: unknown }
 export interface QbitReading { torrents: Torrent[] | null; transfer: { dl_info_speed?: unknown; up_info_speed?: unknown } | null }
 
 export interface PlainDownload {
@@ -104,7 +104,9 @@ export interface PlainSummary {
   text: string
   unit: string
 }
-export interface PlainData { summary: PlainSummary; items: PlainItem[]; needs: NeedItem[] }
+/** A torrent in qBittorrent that no Arr queue lists. Offered a "Remove…" of its own; the server proves it again before removing. */
+export interface UnownedTorrent { hash: string; name: string; progress: number; size: number }
+export interface PlainData { summary: PlainSummary; items: PlainItem[]; needs: NeedItem[]; /** Empty unless every Arr that is set up answered. */ unowned: UnownedTorrent[] }
 
 const num = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -312,6 +314,26 @@ export function buildPlain(q: QueueData, qbit: QbitReading | null, requestsStuck
       done: items.filter(i => i.state === 'done').length, sizeLeft, speedBps, text,
       unit: `Counted as ${q.services.lidarr.configured ? 'shows, films and artists' : 'shows and films'}. A season pack, or twenty single episodes of one show, is one show.`,
     },
-    items, needs,
+    items, needs, unowned: unownedOf(q, qbit),
   }
+}
+
+/** Torrents no Arr queue lists. Only when every configured Arr answered: an Arr that is down would make all its downloads look unowned. */
+export function unownedOf(q: QueueData, qbit: QbitReading | null): UnownedTorrent[] {
+  if (!qbit?.torrents) return []
+  const svc = q.services
+  if ([svc.sonarr, svc.radarr, svc.lidarr].some(x => x.configured && !x.ok)) return []
+  const owned = new Set<string>()
+  const add = (d: QueueDownload) => { if (TORRENT_ID.test(d.id)) owned.add(d.id.slice(2).toLowerCase()) }
+  for (const sh of q.shows) for (const se of sh.seasons) se.downloads.forEach(add)
+  q.movies.forEach(add)
+  for (const ar of q.artists ?? []) for (const al of ar.albums) al.downloads.forEach(add)
+  const out: UnownedTorrent[] = []
+  for (const t of qbit.torrents) {
+    const hash = String(t.hash ?? '').toLowerCase()
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hash) || owned.has(hash)) continue
+    out.push({ hash, name: String(t.name ?? 'unnamed torrent').replace(/[\/]+/g, ' ').slice(0, 160), progress: Math.round(Math.min(1, Math.max(0, num(t.progress))) * 1000) / 10, size: num(t.size) })
+    if (out.length >= 50) break
+  }
+  return out
 }

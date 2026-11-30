@@ -13,7 +13,7 @@
 //
 //  POST /queue/actions  admin only (a signed-in person: an API token is refused by name, here and in the gate), no
 //                  master password, rate-limited per person. What to do about a problem in the queue: find another,
-//                  remove, retry an import, move a torrent to the top, swap singles for a season pack, fix all
+//                  remove ("Remove…": a new copy, stop looking, or just the download; and a plain qBittorrent download no app owns), retry an import, move a torrent to the top, swap singles for a season pack, fix all
 //                  stalled, clear all done (lib/arr-queue/actions.ts). The browser sends an instance and download ids; the server
 //                  re-reads the whole queue fresh (never this cache) and resolves the rows itself. `preview: true`
 //                  answers with exactly what would be removed and searched and changes nothing. Queue downloads only,
@@ -31,7 +31,7 @@ import { pluginEndpointClient, type CoreEndpointClient } from '../lib/plugin-hos
 import type { QueueData } from '../lib/arr-queue/logic'
 import { readQbit, readQueue } from '../lib/arr-queue/read'
 import { buildPlain, type PlainData } from '../lib/arr-queue/plain'
-import { ACTIONS, ActionRefusal, DESTRUCTIVE, runAction, type ActionName, type ActionRequest } from '../lib/arr-queue/actions'
+import { ACTIONS, ActionRefusal, DESTRUCTIVE, REMOVE_CHOICES, runAction, runTorrentRemove, type ActionName, type ActionRequest } from '../lib/arr-queue/actions'
 import { auditOrThrow } from '../lib/audit'
 import { hasRole } from '../lib/roles'
 import { MissLimiter } from '../lib/plex-art'
@@ -133,6 +133,23 @@ export function buildArrQueueRoutes(deps: {
       if (req.apiToken) return refuse(403, 'token_forbidden', 'API tokens cannot use this route')
       const session = req.session
       if (!session || !hasRole(session.role, 'admin')) return refuse(403, 'forbidden', 'This needs the admin role')
+      if ((req.body as any)?.action === 'remove-torrent') {
+        // A plain qBittorrent download no Arr owns: same gates as above, its own small body ({ action, hash, preview?, confirmed? }).
+        const tb = req.body as Record<string, unknown>
+        if (!limiter.allow(session.email)) return refuse(429, 'rate_limited', 'Too many queue actions in a minute. Wait a moment and try again.')
+        const tprev = tb.preview === true
+        if (!tprev && tb.confirmed !== true) return refuse(400, 'confirm_required', 'This removes a download: confirm it first.')
+        try {
+          const out = await runTorrentRemove({ sonarr, radarr, lidarr, qbit, audit }, tb.hash, session.email, { preview: tprev })
+          memo = null
+          if (tprev) return { success: true, data: { preview: true, plan: { action: 'remove-torrent', items: [{ name: out.plan.name }] } } }
+          return { success: true, data: out.result }
+        } catch (e) {
+          memo = null
+          if (e instanceof ActionRefusal) return refuse(e.status, e.code, e.message)
+          return refuse(502, 'action_failed', msg(e))
+        }
+      }
       const parsed = parseBody(req.body)
       if (typeof parsed === 'string') return refuse(400, 'bad_request', parsed)
       const body = req.body as Record<string, unknown>
@@ -169,11 +186,12 @@ function parseBody(b: unknown): ActionRequest | string {
   if (o.showKey !== undefined && !str(o.showKey, 40)) return 'Bad show.'
   if (o.seasonKey !== undefined && !str(o.seasonKey, 40)) return 'Bad season.'
   if (o.blocklist !== undefined && typeof o.blocklist !== 'boolean') return 'Bad blocklist value.'
-  const needsOne = ['find-another', 'retry-import'].includes(o.action as string) || (['remove', 'prioritise'].includes(o.action as string) && o.downloadIds === undefined)
+  if (o.action === 'remove-choice' && !REMOVE_CHOICES.includes(o.choice as any)) return 'Pick one of the three ways to remove it.'
+  const needsOne = ['find-another', 'retry-import'].includes(o.action as string) || (['remove', 'remove-choice', 'prioritise'].includes(o.action as string) && o.downloadIds === undefined)
   if (needsOne && o.downloadId === undefined) return 'Name the download.'
   return {
     action: o.action as ActionName, instance: o.instance, downloadId: o.downloadId as string | undefined,
-    downloadIds: o.downloadIds as string[] | undefined, blocklist: o.blocklist as boolean | undefined,
+    downloadIds: o.downloadIds as string[] | undefined, blocklist: o.blocklist as boolean | undefined, choice: o.choice as any,
     showKey: o.showKey as string | undefined, seasonKey: o.seasonKey as string | undefined, known: o.known as string[] | undefined,
   }
 }
@@ -181,7 +199,7 @@ function parseBody(b: unknown): ActionRequest | string {
 /** A plan as the browser sees it: names and counts, never a row id. */
 function publicPlan(p: import('../lib/arr-queue/actions').Plan) {
   return {
-    action: p.action, instance: p.instance, blocklist: p.blocklist, items: p.items,
+    action: p.action, instance: p.instance, blocklist: p.blocklist, skipRedownload: p.skipRedownload, choice: p.choice, unmonitor: p.unmonitor ? { kind: p.unmonitor.kind, count: p.unmonitor.ids.length } : undefined, items: p.items,
     search: p.commands.map(c => c.label), skipped: p.skipped, seasonLabel: p.seasonLabel, prioritise: !!p.qbitHash,
   }
 }

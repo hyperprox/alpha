@@ -21,6 +21,17 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — Change your mind about a download
+
+### New
+- Every download on the Arr Stack page now has **Remove…**, in the ⋯ menu and beside Fix on each "Needs you" card. It asks which you mean: **Try a different copy** (remove it, block that release and look again), **Remove and stop looking** (you changed your mind: remove it, block the release and stop monitoring the episode, film or album) or **Just remove the download** (the release is not blocked, so it may come back).
+- Each choice shows what it will do before it does it, and afterwards checks that the download is really gone and, for "stop looking", that it shows as not monitored. Files already in your library are never deleted.
+- Downloads that sit in qBittorrent but belong to none of your apps are listed in a folded section on the Downloading tab, each with its own Remove…. Their files stay on disk.
+
+### Improved
+- The button that clears a result message now says **Hide**, because that is all it does.
+    - Technical: new `remove-choice` action on `POST /api/plugins/arrstack/queue/actions` (`another`: blocklist=true, skipRedownload=false; `stop`: blocklist=true, skipRedownload=true, then episode/monitor, movie/editor or album/monitor with monitored=false and a read-back; `just`: blocklist=false, skipRedownload=true) and `remove-torrent` for torrents no queue lists (deleteFiles=false). Same admin-only, no-token, no-master-password gate, preview, confirm, rate limit and audit as the other queue actions.
+
 ## 2026-11-30 — An Ollama plug-in
 
 ### New

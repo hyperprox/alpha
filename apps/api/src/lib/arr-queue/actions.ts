@@ -27,10 +27,22 @@ import { auditBy } from '../http/request-actor'
 export { importHint }
 
 export type Instance = 'sonarr' | 'radarr' | 'lidarr'
-export type ActionName = 'find-another' | 'remove' | 'retry-import' | 'prioritise' | 'swap-pack' | 'fix-stalled' | 'fix-many' | 'clear-done' | 'swap-check'
-export const ACTIONS: ActionName[] = ['find-another', 'remove', 'retry-import', 'prioritise', 'swap-pack', 'fix-stalled', 'fix-many', 'clear-done', 'swap-check']
+export type ActionName = 'find-another' | 'remove' | 'remove-choice' | 'retry-import' | 'prioritise' | 'swap-pack' | 'fix-stalled' | 'fix-many' | 'clear-done' | 'swap-check'
+export const ACTIONS: ActionName[] = ['find-another', 'remove', 'remove-choice', 'retry-import', 'prioritise', 'swap-pack', 'fix-stalled', 'fix-many', 'clear-done', 'swap-check']
 /** Actions that remove something from a client: the server wants `confirmed: true` for them. */
-export const DESTRUCTIVE: ActionName[] = ['find-another', 'remove', 'swap-pack', 'fix-stalled', 'fix-many', 'clear-done']
+export const DESTRUCTIVE: ActionName[] = ['find-another', 'remove', 'remove-choice', 'swap-pack', 'fix-stalled', 'fix-many', 'clear-done']
+
+export type RemoveChoice = 'another' | 'stop' | 'just'
+export const REMOVE_CHOICES: RemoveChoice[] = ['another', 'stop', 'just']
+
+/** What each choice does to the queue call: the one place the option -> API-call mapping lives. */
+export function choiceCall(choice: RemoveChoice): { blocklist: boolean; skipRedownload: boolean; unmonitor: boolean } {
+  switch (choice) {
+    case 'another': return { blocklist: true, skipRedownload: false, unmonitor: false }
+    case 'stop': return { blocklist: true, skipRedownload: true, unmonitor: true }
+    case 'just': return { blocklist: false, skipRedownload: true, unmonitor: false }
+  }
+}
 
 export interface ActionRequest {
   action: ActionName
@@ -38,6 +50,8 @@ export interface ActionRequest {
   downloadId?: string
   downloadIds?: string[]
   blocklist?: boolean
+  /** remove-choice: 'another' = new copy, 'stop' = I changed my mind, 'just' = only the download. */
+  choice?: RemoveChoice
   showKey?: string
   seasonKey?: string
   known?: string[]
@@ -56,6 +70,11 @@ export interface Plan {
   /** Queue row ids of the selected downloads, resolved here and nowhere else. */
   rowIds: number[]
   blocklist: boolean
+  /** Sent as skipRedownload on the queue removal: true = the Arr is not to search again by itself. */
+  skipRedownload: boolean
+  /** remove-choice 'stop': what to unmonitor afterwards (episodes, movies or albums, by id, from this fresh read). */
+  unmonitor?: { kind: 'episode' | 'movie' | 'album'; ids: number[] }
+  choice?: RemoveChoice
   commands: Command[]
   skipped: Array<{ downloadId: string; name: string; reason: string }>
   qbitHash?: string
@@ -165,7 +184,7 @@ function packsIn(rows: any[], seriesId: number, season: number): string[] {
 export function planAction(allRows: any[], req: ActionRequest, info?: Map<number, FileInfo>, albumInfo?: Map<number, AlbumInfo>): Plan {
   // Music has no seasons: a swap for a season pack does not apply to it, whatever the page sends.
   if (req.instance === 'lidarr' && (req.action === 'swap-pack' || req.action === 'swap-check')) throw new ActionRefusal(400, 'bad_request', 'Season packs do not apply to music.')
-  const base = { action: req.action, instance: req.instance, items: [] as PlanItem[], rowIds: [] as number[], blocklist: false, commands: [] as Command[], skipped: [] as Plan['skipped'] }
+  const base = { action: req.action, instance: req.instance, items: [] as PlanItem[], rowIds: [] as number[], blocklist: false, skipRedownload: true, commands: [] as Command[], skipped: [] as Plan['skipped'] }
   const gone = () => new ActionRefusal(404, 'gone', 'That download is no longer in the queue.')
 
   switch (req.action) {
@@ -185,6 +204,29 @@ export function planAction(allRows: any[], req: ActionRequest, info?: Map<number
       }
       const rows = resolveDownload(allRows, req.downloadId as string); if (!rows) throw gone()
       return { ...base, items: [item(req.downloadId!, rows)], rowIds: rowIdsOf(rows), blocklist: req.blocklist === true }
+    }
+    case 'remove-choice': {
+      const choice = req.choice
+      if (!choice || !REMOVE_CHOICES.includes(choice)) throw new ActionRefusal(400, 'bad_request', 'Pick one of the three ways to remove it.')
+      const call = choiceCall(choice)
+      const ids = distinct(req.downloadIds?.length ? req.downloadIds : req.downloadId ? [req.downloadId] : [])
+      if (!ids.length || ids.length > 50) throw new ActionRefusal(400, 'bad_request', 'Name between 1 and 50 downloads.')
+      const items: PlanItem[] = [], skipped: Plan['skipped'] = [], rowIds: number[] = [], matched: any[] = []
+      for (const id of ids) {
+        const rows = resolveDownload(allRows, id)
+        if (!rows) { skipped.push({ downloadId: id, name: id, reason: 'no longer in the queue' }); continue }
+        items.push(item(id, rows)); rowIds.push(...rowIdsOf(rows)); matched.push(...rows)
+      }
+      if (!items.length) throw gone()
+      let unmonitor: Plan['unmonitor']
+      if (call.unmonitor) {
+        const kind = req.instance === 'sonarr' ? 'episode' : req.instance === 'lidarr' ? 'album' : 'movie'
+        const pick = kind === 'episode' ? epIdOf : kind === 'album' ? albumOf : movieOf
+        const uids = distinct(matched.map(pick).filter((n): n is number => n !== null))
+        if (!uids.length) throw new ActionRefusal(409, 'nothing_to_unmonitor', `${label(req.instance)} has not matched this download to ${kind === 'episode' ? 'an episode' : kind === 'album' ? 'an album' : 'a movie'}, so there is nothing to stop looking for. Use "Just remove the download" instead.`)
+        unmonitor = { kind, ids: uids }
+      }
+      return { ...base, items, skipped, rowIds: distinct(rowIds), blocklist: call.blocklist, skipRedownload: call.skipRedownload, unmonitor, choice }
     }
     case 'find-another': {
       const rows = resolveDownload(allRows, req.downloadId as string); if (!rows) throw gone()
@@ -317,6 +359,8 @@ export interface ActionResult {
   hint?: string | null
   packsBefore?: string[]
   packGrabbed?: boolean
+  /** Read back after the change: gone from the queue and the client; for 'stop', unmonitored. null = not applicable or not readable. */
+  verified?: { goneFromQueue: boolean | null; goneFromClient: boolean | null; unmonitored: boolean | null }
 }
 
 const label = (i: Instance) => (i === 'sonarr' ? 'Sonarr' : i === 'lidarr' ? 'Lidarr' : 'Radarr')
@@ -345,7 +389,7 @@ export async function runAction(deps: ActionDeps, req: ActionRequest, who: strin
   if (opts.preview) return { plan }
 
   const named = plan.items.map(i => i.name.slice(0, 120)).slice(0, 20)
-  const base = { action: req.action, instance: req.instance, ...auditBy(who.slice(0, 120)), downloads: plan.items.length, rows: plan.rowIds.length, blocklist: plan.blocklist, names: named, search: plan.commands.map(c => c.name).join(',') }
+  const base = { action: req.action, instance: req.instance, ...auditBy(who.slice(0, 120)), downloads: plan.items.length, rows: plan.rowIds.length, blocklist: plan.blocklist, skipRedownload: plan.skipRedownload, choice: plan.choice ?? '', unmonitor: plan.unmonitor ? `${plan.unmonitor.kind}:${plan.unmonitor.ids.length}` : '', names: named, search: plan.commands.map(c => c.name).join(',') }
   const res: ActionResult = { action: req.action, instance: req.instance, done: false, summary: '', removed: [], searched: [], notes: [], packsBefore: plan.packsBefore }
 
   if (req.action === 'swap-check') {
@@ -376,13 +420,48 @@ export async function runAction(deps: ActionDeps, req: ActionRequest, who: strin
 
     if (plan.rowIds.length) {
       if (!client.deleteBody) throw new ActionRefusal(501, 'unsupported', 'This connection cannot remove downloads.')
-      await client.deleteBody(`${apiOf(req.instance)}/queue/bulk?removeFromClient=true&blocklist=${plan.blocklist}&skipRedownload=true`, { ids: plan.rowIds }, 30_000)
+      await client.deleteBody(`${apiOf(req.instance)}/queue/bulk?removeFromClient=true&blocklist=${plan.blocklist}&skipRedownload=${plan.skipRedownload}`, { ids: plan.rowIds }, 30_000)
       res.removed = plan.items.map(i => ({ name: i.name, rows: i.rows }))
       // Read it back: the call's own answer is empty either way.
       const after = await readRows(client, req.instance).catch(() => null)
       const left = after ? after.filter(r => plan.rowIds.includes(Number(r.id))).length : 0
       if (left) res.notes.push(`${label(req.instance)} still lists ${plural(left, 'row')} of it; it may be waiting on the download client.`)
       if (!after) res.notes.push('The queue could not be read back to confirm the removal.')
+      if (plan.choice) {
+        res.verified = { goneFromQueue: after ? left === 0 : null, goneFromClient: null, unmonitored: null }
+        // The client too: a torrent is read back from qBittorrent by hash, filtered here (never by the query).
+        const hashes = distinct(rows.filter(r => plan.rowIds.includes(Number(r.id)) && String(r.protocol ?? '') === 'torrent' && HASH_RE.test(String(r.downloadId ?? ''))).map(r => String(r.downloadId).toLowerCase()))
+        if (hashes.length) {
+          const q = await deps.qbit().catch(() => null)
+          if (q?.get) {
+            const still = async () => { const l = await q.get('/api/v2/torrents/info', 10_000).catch(() => null); return Array.isArray(l) ? l.filter((t: any) => hashes.includes(String(t?.hash ?? '').toLowerCase())).length : null }
+            let n = await still()
+            if (n) { await (opts.delay ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms))))(1500); n = await still() }
+            res.verified.goneFromClient = n === null ? null : n === 0
+            if (n) res.notes.push('qBittorrent still lists this torrent; it may need a moment to let go of it.')
+          }
+        }
+      }
+    }
+
+    if (plan.unmonitor) {
+      const u = plan.unmonitor
+      if (!client.put) throw new ActionRefusal(501, 'unsupported', 'This connection cannot change what is monitored.')
+      const api = apiOf(req.instance)
+      const [path, body, readBack]: [string, Record<string, unknown>, string[]] = u.kind === 'episode'
+        ? [`${api}/episode/monitor`, { episodeIds: u.ids, monitored: false }, u.ids.map(i => `${api}/episode/${i}`)]
+        : u.kind === 'album' ? [`${api}/album/monitor`, { albumIds: u.ids, monitored: false }, u.ids.map(i => `${api}/album/${i}`)]
+        : [`${api}/movie/editor`, { movieIds: u.ids, monitored: false }, u.ids.map(i => `${api}/movie/${i}`)]
+      try { await client.put(path, body, 30_000) } catch (e: any) {
+        res.summary = `${res.removed.length ? `Removed ${plural(res.removed.length, 'download')}, but` : ''} ${label(req.instance)} could not stop monitoring it: ${String(e?.message ?? e).slice(0, 120)}`.trim()
+        await finish(res, false)
+        throw new ActionRefusal(502, 'unmonitor_failed', res.summary)
+      }
+      // Read each one back by its own id: only the ones asked about count.
+      const back = await Promise.all(readBack.map(p => client.get(p, 10_000).catch(() => null)))
+      const ok = back.every((b, i) => b && Number(b.id) === u.ids[i] && b.monitored === false)
+      if (res.verified) res.verified.unmonitored = back.some(b => !b) ? null : ok
+      if (!ok) res.notes.push(`${label(req.instance)} did not show every one as unmonitored when read back. Check it in ${label(req.instance)}.`)
     }
 
     if (plan.commands.length) {
@@ -409,6 +488,13 @@ export async function runAction(deps: ActionDeps, req: ActionRequest, who: strin
     const nm = plan.items.length === 1 ? `"${first.name}"${first.episodes > 1 ? ` (${plural(first.episodes, 'episode')})` : (first.albums ?? 0) > 1 ? ` (${plural(first.albums!, 'album')})` : ''}` : plural(plan.items.length, 'download')
     switch (req.action) {
       case 'remove': res.summary = `Removed ${nm} from the queue and the download client${plan.blocklist ? ', and blocklisted the release' : ''}.`; break
+      case 'remove-choice': {
+        const what = plan.unmonitor ? (plan.unmonitor.kind === 'episode' ? plural(plan.unmonitor.ids.length, 'episode') : plan.unmonitor.kind === 'album' ? plural(plan.unmonitor.ids.length, 'album') : plural(plan.unmonitor.ids.length, 'movie')) : ''
+        res.summary = plan.choice === 'another' ? `Removed ${nm} and blocklisted the release. ${label(req.instance)} will look for another copy.`
+          : plan.choice === 'stop' ? `Removed ${nm}, blocklisted the release and stopped monitoring ${what}, so ${label(req.instance)} will not look for it again. Files already in your library were not touched.`
+          : `Removed ${nm} from the download client. It was not blocklisted, so it may be grabbed again.`
+        break
+      }
       case 'find-another': res.summary = `Removed ${nm} and blocklisted the release. Searching for another copy of ${res.searched.join(' and ')}.`; break
       case 'fix-many': case 'fix-stalled': res.summary = `Removed ${nm} and blocklisted them. Searching for another copy of ${res.searched.join(', ')}.${plan.skipped.length ? ` Skipped ${plural(plan.skipped.length, 'download')} that changed meanwhile.` : ''}`; break
       case 'clear-done': res.summary = `Cleared ${nm} from the queue (not blocklisted). Everything they cover is already in your library.${plan.skipped.length ? ` Skipped ${plural(plan.skipped.length, 'download')} that changed meanwhile.` : ''}`; break
@@ -425,5 +511,54 @@ export async function runAction(deps: ActionDeps, req: ActionRequest, who: strin
   } catch (e) {
     if (!(e instanceof ActionRefusal)) await finish({ ...res, summary: String((e as any)?.message ?? e) }, false)
     throw e instanceof ActionRefusal ? e : new ActionRefusal(502, 'action_failed', String((e as any)?.message ?? e).slice(0, 200))
+  }
+}
+
+// ── a plain qBittorrent download that no app owns ────────────────────────────
+
+export interface TorrentPlan { hash: string; name: string; owner: null }
+
+/**
+ * A torrent qBittorrent has and no Arr queue lists. Re-proved here, fresh: the hash must be in qBittorrent's own list
+ * (matched client-side) and in none of the Arr queues. If an Arr is set up but its queue cannot be read, ownership
+ * cannot be proved and nothing is removed. Only the download goes: its files on disk are left alone.
+ */
+export async function runTorrentRemove(deps: ActionDeps, hash: unknown, who: string, opts: { preview?: boolean } = {}): Promise<{ plan: TorrentPlan; result?: ActionResult }> {
+  if (typeof hash !== 'string' || !HASH_RE.test(hash)) throw new ActionRefusal(400, 'bad_request', 'That is not a torrent hash.')
+  const h = hash.toLowerCase()
+  const q = await deps.qbit().catch(() => null)
+  if (!q?.get || !q.postForm) throw new ActionRefusal(409, 'no_qbit', 'qBittorrent is not set up in the Arr Stack plug-in.')
+  const list = await q.get('/api/v2/torrents/info', 10_000).catch(() => null)
+  if (!Array.isArray(list)) throw new ActionRefusal(502, 'qbit_failed', 'qBittorrent\'s list could not be read.')
+  const hit = list.find((t: any) => String(t?.hash ?? '').toLowerCase() === h)
+  if (!hit) throw new ActionRefusal(404, 'gone', 'qBittorrent no longer has that download.')
+  for (const inst of ['sonarr', 'radarr', 'lidarr'] as const) {
+    const c = await Promise.resolve(inst === 'sonarr' ? deps.sonarr() : inst === 'lidarr' ? (deps.lidarr ? deps.lidarr() : null) : deps.radarr()).catch(() => null)
+    if (!c) continue
+    const rows = await readRows(c, inst).catch(() => null)
+    if (!rows) throw new ActionRefusal(502, 'queue_failed', `${label(inst)}'s queue could not be read, so it cannot be told whether ${label(inst)} owns this download. Nothing was removed.`)
+    if (rows.some(r => String(r?.downloadId ?? '').toLowerCase() === h)) throw new ActionRefusal(409, 'owned', `${label(inst)} owns this download. Use Remove on it in the queue instead.`)
+  }
+  const name = stripPaths(String(hit.name ?? 'unnamed torrent')).slice(0, 160)
+  const plan: TorrentPlan = { hash: h, name, owner: null }
+  if (opts.preview) return { plan }
+  const base = { action: 'remove-torrent', instance: 'qbittorrent', ...auditBy(who.slice(0, 120)), downloads: 1, names: [name] }
+  try { await deps.audit('arr.queue.action', base) } catch { throw new ActionRefusal(503, 'audit_unavailable', 'The audit log could not be written, so nothing was changed.') }
+  const res: ActionResult = { action: 'remove', instance: 'sonarr', done: false, summary: '', removed: [{ name, rows: 1 }], searched: [], notes: [] }
+  try {
+    // deleteFiles=false: the torrent goes from the client; whatever it downloaded stays on disk.
+    await q.postForm('/api/v2/torrents/delete', { hashes: h, deleteFiles: 'false' }, 15_000)
+    const after = await q.get('/api/v2/torrents/info', 10_000).catch(() => null)
+    const left = Array.isArray(after) ? after.filter((t: any) => String(t?.hash ?? '').toLowerCase() === h).length : null
+    res.verified = { goneFromQueue: null, goneFromClient: left === null ? null : left === 0, unmonitored: null }
+    if (left) res.notes.push('qBittorrent still lists this torrent; it may need a moment to let go of it.')
+    if (left === null) res.notes.push('qBittorrent\'s list could not be read back to confirm the removal.')
+    res.done = true
+    res.summary = `Removed "${name}" from qBittorrent. Nothing was blocklisted, and the files it downloaded were left on disk.`
+    await deps.audit('arr.queue.action.result', { ...base, ok: true, summary: res.summary.slice(0, 190) }).catch(() => {})
+    return { plan, result: res }
+  } catch (e) {
+    await deps.audit('arr.queue.action.result', { ...base, ok: false, summary: String((e as any)?.message ?? e).slice(0, 190) }).catch(() => {})
+    throw new ActionRefusal(502, 'action_failed', String((e as any)?.message ?? e).slice(0, 200))
   }
 }

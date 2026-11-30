@@ -28,7 +28,42 @@ export interface PlainSummary {
   shows: number; films: number; artists: number; downloading: number; waiting: number; stuck: number; requestsStuck: number; done: number
   sizeLeft: number; speedBps: number | null; text: string; unit: string
 }
-export interface PlainData { summary: PlainSummary; items: PlainItem[]; needs: NeedItem[] }
+/** A torrent in qBittorrent that no Arr queue lists. */
+export interface UnownedTorrent { hash: string; name: string; progress: number; size: number }
+export interface PlainData { summary: PlainSummary; items: PlainItem[]; needs: NeedItem[]; unowned?: UnownedTorrent[] }
+
+// ── "Remove…": three plain ways to give up on a download ────────────────────────────────────────────────
+
+export type RemoveChoice = 'another' | 'stop' | 'just'
+export interface RemoveOption { choice: RemoveChoice; label: string; hint: string; go: string }
+
+/** The sheet's options, in order. `instance` words the hint ("episode", "film", "album"). */
+export function removeOptions(instance: Instance): RemoveOption[] {
+  const thing = instance === 'sonarr' ? 'episode' : instance === 'lidarr' ? 'album' : 'film'
+  return [
+    { choice: 'another', label: 'Try a different copy', go: 'Remove and try another', hint: `Removes this download, blocks this release and looks for another copy of the ${thing}.` },
+    { choice: 'stop', label: 'Remove and stop looking', go: 'Remove and stop looking', hint: `I changed my mind: removes this download, blocks the release and stops monitoring the ${thing}, so nothing is searched for it again. Files already in your library are not deleted.` },
+    { choice: 'just', label: 'Just remove the download', go: 'Remove the download', hint: 'Removes it from the download client only. The release is not blocked, so it may be grabbed again.' },
+  ]
+}
+
+/** The confirm message for one choice, shown before anything is removed. */
+export function removeConfirm(choice: RemoveChoice, instance: Instance, count: number): string {
+  const what = count === 1 ? 'this download' : `these ${count} downloads`
+  const thing = instance === 'sonarr' ? 'episode' : instance === 'lidarr' ? 'album' : 'film'
+  const base = `This removes ${what} from the download client and the queue.`
+  if (choice === 'another') return `${base} The release is blocked and another copy of the ${thing} is searched for.`
+  if (choice === 'stop') return `${base} The release is blocked and the ${thing} is set to not monitored, so it is not searched for again. Files already in your library are not deleted.`
+  return `${base} The release is not blocked, so it may be grabbed again. Files already in your library are not deleted.`
+}
+
+/** The request each choice sends (the server turns it into the queue call, and re-reads the queue itself). */
+export function removeRequests(choice: RemoveChoice, instance: Instance, downloadIds: string[]): Array<{ action: 'remove-choice'; instance: Instance; downloadIds: string[]; choice: RemoveChoice }> {
+  const out: Array<{ action: 'remove-choice'; instance: Instance; downloadIds: string[]; choice: RemoveChoice }> = []
+  for (let i = 0; i < downloadIds.length; i += 50) out.push({ action: 'remove-choice', instance, downloadIds: downloadIds.slice(i, i + 50), choice })
+  return out
+}
+
 
 /** "Show", "Film", "Artist": what one row is, in a word. */
 export const KIND_WORD: Record<ItemKind, string> = { show: 'Show', film: 'Film', artist: 'Artist' }

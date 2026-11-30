@@ -17,7 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { apiJson, failureText } from '@/lib/api'
 import { Panel, ProgressBar, styles as s } from '@/components/visual/kit'
 import { AskAbout } from '@/components/ai/panel/AskAbout'
-import { ActionBox, ActionResults, ActionsProvider, ClearDone, FixChoices, ItemMenu, SeasonActions, itemKey, useFix, type FixTarget, type Instance } from './QueueActions'
+import { ActionBox, ActionResults, ActionsProvider, ClearDone, FixChoices, ItemMenu, UnownedTorrents, SeasonActions, itemKey, useFix, type FixTarget, type Instance } from './QueueActions'
 import { KIND_WORD, findableId, leftWord, sizeWord, type PlainChild, type PlainData, type PlainDownload, type PlainItem } from './arr-plain'
 import c from './queue.module.css'
 
@@ -259,6 +259,7 @@ export function ArrDownloadingView({ q }: { q: QState }) {
             {items.slice(0, shown).map(it => <ItemRow key={`${it.instance}:${it.key}`} it={it} dmap={dmap} swapSingles />)}
           </ul>
         )}
+        <UnownedTorrents items={plain?.unowned ?? []} />
         {items.length > shown && <button type="button" className={c.more} onClick={() => setShown(n => n + PAGE)}>Show {Math.min(PAGE, items.length - shown)} more ({items.length - shown} not shown)</button>}
       </Panel>
     </div>
