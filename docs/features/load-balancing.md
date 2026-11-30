@@ -23,8 +23,8 @@ not compete with it. Open it from the rail, or go to `/balance` (old `/placement
   For an HA guest held by its own preferred-node rule, the plan suggests changing the rule instead. When
   Proxmox's auto-rebalance is on, HA guests are left to it and the page says so. Moves that finished
   recently are counted on their new node, so the page shows the cluster as it is now.
-- **Run the plan** now, in a quiet window, or schedule it for the next one. You enter your master
-  password once for the whole plan. The moves run one at a time, each through the same safe path as a
+- **Run the plan** now, in a quiet window, or schedule it for the next one. You confirm once in the
+  dialog for the whole plan. The moves run one at a time, each through the same safe path as a
   single move, and each is recorded in the audit log. Before every move HyperProx checks again that the
   cluster has not changed: quorum, every node that was online, Ceph (a warning that was not there when you
   approved stops the plan, and degraded or unavailable placement groups, a down OSD or monitor, or
