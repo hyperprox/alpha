@@ -14,6 +14,7 @@ import { alpha } from '@/lib/theme'
 import { atLeast, errorText, failureText } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import { HudHeader, Page, Panel, styles, type StatChip } from '@/components/visual/kit'
+import { detectedGuests, type DetectedGuest } from '@/lib/proxy-detected'
 import { rememberAcmeEmail, savedAcmeEmail } from '@/lib/acme-email'
 import { Badge, HostCard, KIND_COLOR, KIND_SHORT, daysLeft, hostActionRequest, type HostAction, type HostView, type Kind } from '@/components/proxy/HostCard'
 
@@ -280,18 +281,6 @@ function HostForm({ host, instances, onClose, onPlan, renew }: {
 // ---------------------------------------------------------------------------
 //  Instances: Bring Your Own or Managed, any kind, any number
 // ---------------------------------------------------------------------------
-
-export interface DetectedGuest { node: string; vmid: number; name: string; url?: string }
-/** The containers (not VMs) a detect result found for one kind of app, once each, with the address it answered on. */
-export function detectedGuests(list: Array<{ guest: { vmid: number; name: string; node: string; type: string } | null; target: string; publicUrl: string | null; url?: string }>): DetectedGuest[] {
-  const seen = new Map<string, DetectedGuest>()
-  for (const r of list) {
-    if (!r.guest || r.guest.type !== 'lxc') continue
-    const k = `${r.guest.node}/${r.guest.vmid}`
-    if (!seen.has(k)) seen.set(k, { node: r.guest.node, vmid: r.guest.vmid, name: r.guest.name, url: r.url ?? r.publicUrl ?? undefined })
-  }
-  return [...seen.values()]
-}
 
 function InstanceForm({ kinds, onClose, onSaved }: { kinds: KindInfo[]; onClose: () => void; onSaved: () => void }) {
   const [kind, setKind] = useState<Kind>('npm')

@@ -6,6 +6,7 @@ import { BoltIcon } from './icons'
 import { assistantMode } from '@/lib/ai-assistant-mode'
 import { Page, HudHeader, Tiles, ProgressBar, styles } from '@/components/visual/kit'
 import { apiJson } from '@/lib/api'
+import { pullFor, type PullProgress } from '@/lib/ai-pulls'
 import { useAiPanel } from '@/components/ai/panel/PanelProvider'
 import { ConfirmDialog } from '@/components/vault/ConfirmDialog'
 
@@ -106,14 +107,6 @@ function SectionHeader({ title, subtitle }: { title: string; subtitle?: string }
       {subtitle && <p style={{ fontSize: 15, color: 'var(--text-soft)' }}>{subtitle}</p>}
     </div>
   )
-}
-
-export interface PullProgress { model: string; state: 'running' | 'done' | 'failed'; status: string; percent: number | null; completedBytes: number; totalBytes: number; error: string | null }
-
-/** The one pull in a list that is for this model, matching the whole name with its tag (llama3.2:3b is not llama3.2:1b). */
-export function pullFor(pulls: PullProgress[], modelId: string): PullProgress | undefined {
-  const canon = (m: string) => (m.includes(':') ? m : `${m}:latest`).toLowerCase()
-  return pulls.find(p => canon(p.model) === canon(modelId))
 }
 
 const gb = (n: number) => `${(n / 1e9).toFixed(1)} GB`
