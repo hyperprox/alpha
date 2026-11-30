@@ -21,6 +21,13 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-11-30 — Every Catalogue app says what it is
+
+### New
+- Every app in the Catalogue now has a one-line summary and small **Website** and **Docs** links on its card. Open the details drawer for the full picture: what the app is, what HyperProx sets up when it installs it, what size it needs, how it is kept up to date, its licence, and a link to its plug-in when it has one.
+- hyperprox.dev has a page for each app (Catalogue, then **Details**), with the same information, and the Catalogue there is shorter to scan: a short card per app, with search and category filters.
+    - Technical: the words and links live in one file, `apps/api/src/lib/catalogue-info.ts`. Sizes and the setup list are worked out from each recipe, `GET /api/catalogue` sends them as `info`, and `docs/catalogue.md` lists every app from the same data. A test fails if a recipe has no entry or a link is malformed.
+
 ## 2026-11-30 — Load balancing keeps headroom
 
 ### New
