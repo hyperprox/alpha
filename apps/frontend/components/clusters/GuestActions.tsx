@@ -171,7 +171,10 @@ export function GuestsTab({ clusterId, clusterName, kind }: { clusterId: string;
                       {canAdmin && <button className="text-xs font-semibold rounded-md border px-2" style={btn(kind)} onClick={() => setAct({ g, a: { kind: 'snapshot' } })}>Snapshot</button>}
                       {canAdmin && <button className="text-xs font-semibold rounded-md border px-2" style={btn(kind)} onClick={() => setAct({ g, a: { kind: 'backup' } })}>Back up now</button>}
                       <button className="text-xs font-semibold rounded-md border px-2" style={btn(kind)} onClick={() => setOpen(g)}>Settings</button>
-                      {canAdmin && <button className="text-xs font-semibold rounded-md border px-2" style={{ ...btn(kind), color: 'var(--crit-soft)' }} onClick={() => setAct({ g, a: { kind: 'delete' } })}>Delete</button>}
+                      {canAdmin && (() => {
+                        const why = running ? 'Stop it first.' : g.ha.managed ? 'Remove it from HA first.' : ''
+                        return <button className="text-xs font-semibold rounded-md border px-2" style={{ ...btn(kind), color: 'var(--crit-soft)', opacity: why ? 0.45 : 1 }} disabled={!!why} title={why || undefined} onClick={() => setAct({ g, a: { kind: 'delete' } })}>Delete</button>
+                      })()}
                     </div></td>
                   </tr>
                 )
