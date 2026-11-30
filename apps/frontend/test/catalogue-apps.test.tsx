@@ -110,3 +110,16 @@ test('Open WebUI page: the Ollama state in words, models largest first as bars, 
   assert.match(html, /Reconnect/); assert.equal((html.match(/<button/g) ?? []).length, 1)
   assert.match(renderToStaticMarkup(<WebuiProblems busy={null} onFix={() => {}} problems={[]} />), /the Ollama answers and sign-up is closed/)
 })
+
+import { requirementsLine, oneLine, groupByCategory, matchesFilter } from "../components/catalogue/browse"
+test("catalogue rows: one mono line of needs, one line of summary, groups, Installed filter", () => {
+  assert.equal(requirementsLine({ defaults: { cores: 1, memoryMb: 512, diskGb: 4 }, port: 80 }), "1 core · 512 MB · 4 GB · :80")
+  assert.equal(requirementsLine({ defaults: { cores: 4, memoryMb: 4096, diskGb: 40 }, port: 0 }), "4 cores · 4 GB RAM · 40 GB")
+  assert.equal(oneLine("Your own photo library. Backs up phones. More."), "Your own photo library.")
+  assert.equal(oneLine("No full stop here"), "No full stop here")
+  const mk = (id: string, category: string) => ({ id, name: id, category, port: 1, defaults: { cores: 1, memoryMb: 1, diskGb: 1 } })
+  const g = groupByCategory([mk("a", "media"), mk("b", "ai"), mk("c", "media")], r => r.category)
+  assert.deepEqual(g.map(x => [x.category, x.items.map(i => i.id)]), [["media", ["a", "c"]], ["ai", ["b"]]])
+  assert.ok(matchesFilter(mk("a", "media"), "installed", true) && !matchesFilter(mk("a", "media"), "installed", false))
+  assert.ok(matchesFilter(mk("a", "media"), "media", false) && !matchesFilter(mk("a", "media"), "ai", false))
+})
