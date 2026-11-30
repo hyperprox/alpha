@@ -4,9 +4,10 @@
 
 import { useState } from 'react'
 import type { UpdatesGuest, UpdatesTarget } from '@hyperprox/types'
-import { isNoLoginText, unmanagedWords } from '@/lib/node-login'
+import { isNoLoginText } from '@/lib/node-login'
+import { skipReason } from '@/lib/skip-reasons'
 import { guestChips, guestOrder, guestSelection, guestsByNode, guestSummary, pkgSummary } from '@/lib/updates-overview'
-import { Badge, Btn, Chevron, REASONS } from './ui'
+import { Badge, Btn, Chevron } from './ui'
 import { PkgSummary } from './PkgList'
 import { AppUpdateButton } from './AppUpdateDialog'
 
@@ -75,7 +76,13 @@ function GuestRow({ g, targets, disabled, onUpdate, onAppUpdated }: { g: Updates
   )
 }
 
-export function GuestRows({ guests, targets, disabled, onUpdate, onAppUpdated }: { guests: UpdatesGuest[]; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void; onAppUpdated?: () => void }) {
+export function GuestRows({ guests, targets, disabled, onUpdate, onAppUpdated, onEditPolicy, onStoppedChoice }: {
+  guests: UpdatesGuest[]; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void; onAppUpdated?: () => void
+  /** Open the Policy editor at this guest. */
+  onEditPolicy?: (vmid: number) => void
+  /** Turn "update while stopped" on or off for a stopped guest. */
+  onStoppedChoice?: (vmid: number, on: boolean) => void
+}) {
   const managed = guests.filter(g => g.managed).sort(guestOrder)
   const skipped = guests.filter(g => !g.managed).sort((a, b) => a.node.localeCompare(b.node) || a.vmid - b.vmid)
   return (
@@ -93,12 +100,31 @@ export function GuestRows({ guests, targets, disabled, onUpdate, onAppUpdated }:
         <details className="border-t pt-1" style={{ borderColor: 'var(--hx-line)' }}>
           <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>Skipped ({skipped.length})</summary>
           <ul className="space-y-2 pb-2">
-            {skipped.map(g => (
-              <li key={g.vmid} className="flex flex-wrap items-baseline justify-between gap-2 text-sm" style={{ opacity: 0.8 }}>
-                <span><b style={{ color: 'var(--text-bright)' }}>{g.name}</b> <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{g.type === 'lxc' ? 'ct' : 'vm'} {g.vmid}</span></span>
-                <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{unmanagedWords(g, REASONS)}</span>
-              </li>
-            ))}
+            {skipped.map(g => {
+              const r = skipReason(g)
+              const fix = r.fix
+              return (
+                <li key={g.vmid} className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                  <span><b style={{ color: 'var(--text-bright)' }}>{g.name}</b> <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{g.type === 'lxc' ? 'ct' : 'vm'} {g.vmid}</span></span>
+                  <span className="flex flex-wrap items-center gap-x-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    <span>{r.text}{r.note ? ` (${r.note})` : ''}</span>
+                    {fix?.kind === 'policy' && onEditPolicy && (
+                      <button type="button" className="underline" style={{ color: 'var(--accent)' }} onClick={() => onEditPolicy(g.vmid)} aria-label={`${fix.label} the policy for ${g.name}`}>{fix.label}</button>
+                    )}
+                    {fix?.kind === 'stopped-choice' && onStoppedChoice && (
+                      <button type="button" className="underline" style={{ color: 'var(--accent)' }} disabled={disabled} onClick={() => onStoppedChoice(g.vmid, fix.kind === 'stopped-choice' && fix.on)}
+                              aria-label={`${fix.on ? 'Update' : 'Stop updating'} ${g.name} while stopped`}>
+                        {fix.on ? 'Update while stopped?' : 'Turn off'}
+                      </button>
+                    )}
+                    {r.hint && <span>{r.hint}</span>}
+                    {fix?.kind === 'stopped-choice' && onEditPolicy && (
+                      <button type="button" className="underline" style={{ color: 'var(--accent)' }} onClick={() => onEditPolicy(g.vmid)}>Policy</button>
+                    )}
+                  </span>
+                </li>
+              )
+            })}
           </ul>
         </details>
       )}

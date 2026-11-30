@@ -44,6 +44,17 @@ know or do before they install. Newest entry at the top.
 - Every change is confirmed, kept to admins, refused to API tokens and written to the audit log.
     - Technical: `/api/templates/*` (`routes/templates.ts`, `lib/templates`). Uses Proxmox's `aplinfo`, storage `download-url`, qemu `clone`/`template` and the normal create calls; a running job holds a busy marker so deploys wait.
 
+## 2026-11-30 — Edit the updates policy on the page
+
+### New
+- **Policy** on the Updates page edits what is updated without opening a file: exclude or include a guest (with a reason), choose upgrade-only or full for a node, add or remove its package holds, change the accepted Ceph warnings and the schedule. Each change is confirmed, recorded, and kept safe with a backup of the old file; the page shows who last edited it and when.
+- Removing a hold or kernel pin from a protected node, or giving it a full upgrade, makes you type the node's name first.
+- **Update while stopped** for guests that are normally off: a run starts the guest, updates it, then shuts it down again. **Never start** keeps a guest from ever being started.
+
+### Improved
+- The Skipped list now says why each guest is skipped and offers the fix next to it: Edit policy, Update while stopped?, or "Not updated by HyperProx (Windows)".
+    - Technical: `GET`/`PUT /api/updates/policy/editor` (admin, in-page confirmation, never an API token, etag-checked, audited as `updates.policy.edit`); writes through the `yaml` Document API so comments survive, with `.bak-` copies and `.edited.json` beside the file. New policy keys `update_while_stopped`, `never_start`, `note` (guests) and `protected` (nodes).
+
 ## 2026-11-30 — Change your mind about a download
 
 ### New

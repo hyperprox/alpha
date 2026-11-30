@@ -175,6 +175,8 @@ export function tokenForbidden(method: string, path: string): boolean {
   if (/^\/api\/plugins\/mikrotik\/(control|change|changes)(\/|$)/.test(p)) return true
   // Automatic reboots: settings, Reboot now and Make safe are a signed-in admin's act, never a token's.
   if (m !== 'GET' && m !== 'HEAD' && /^\/api\/updates\/reboots\//.test(p)) return true
+  // The Updates policy editor: what is excluded, held or pinned is a signed-in admin's call, never a token's.
+  if (/^\/api\/updates\/policy\/editor$/.test(p)) return true
   // Install updates automatically: the switch is a signed-in admin's act, never a token's.
   if (m !== 'GET' && m !== 'HEAD' && /^\/api\/updates\/auto-install$/.test(p)) return true
   // Package cache changes (fixes, settings, Updates' setting, the setting on every guest): a signed-in admin's act.

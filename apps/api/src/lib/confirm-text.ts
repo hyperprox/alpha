@@ -163,6 +163,12 @@ const RULES: Rule[] = [
   ['POST', /^\/api\/updates\/reboots\/now$/, (_m, _p, b) =>
     b?.all === true ? 'Reboot every node now, one at a time? HA guests move first; guests that cannot move restart with their node.'
       : 'Reboot everything that is waiting for a reboot now, one at a time? HA guests move first; guests that cannot move restart with their node.'],
+  ['PUT', /^\/api\/updates\/policy\/editor$/, (_m, _p, b) => {
+    const op = b?.op
+    if (op?.kind === 'guest') return `Save this Updates policy change for guest ${str(op.vmid, 8)}? It is written to the policy file (a backup is kept) and applies to the next run.${op.updateWhileStopped === true ? ' A run will start it, update it, then shut it down again.' : ''}`
+    if (op?.kind === 'node') return `Save this Updates policy change for node ${str(op.node, 40)}? It is written to the policy file (a backup is kept) and applies to the next run.`
+    return 'Save this change to the Updates policy? It is written to the policy file (a backup is kept) and applies to the next run.'
+  }],
   ['POST', /^\/api\/updates\/reboots\/make-safe$/, () => 'Clear what the stopped reboot left on? HA maintenance comes off; Ceph noout comes off only if every OSD is up.'],
   ['POST', /^\/api\/self-update\/install$/, () => 'Update HyperProx now? It restarts and you will need to sign in again.'],
   ['PUT', /^\/api\/self-update\/settings$/, () => 'Save how HyperProx updates itself?'],

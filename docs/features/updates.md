@@ -65,4 +65,26 @@ center panel shows the last check's count. The check stops for an Updates job, g
 A node seen with held packages or a pinned kernel always gets `apt-get upgrade`, never `dist-upgrade`,
 unless its policy names it for `dist-upgrade` by name, on every cluster.
 
+**Policy editor.** **Policy** (under Guests, and from every "Excluded by policy" link in the Skipped list) opens a drawer
+that edits `config/updates.yaml` for you:
+
+- **Guests:** an Included / Excluded switch with a reason note, **Update while stopped** and **Never start**.
+- **Nodes:** upgrade only or full, the package holds a node must keep (add or remove), and the kernel pin it requires.
+  A node that names holds or a pin is *protected*: removing a hold, removing or changing the pin, turning protection off or
+  giving it `dist-upgrade` asks you to type the node's name first, with a warning.
+- **Health warnings:** the Ceph warnings a run does not stop for. `OSDMAP_FLAGS` can never be accepted.
+- **Schedule:** on or off, when, and how long the window is.
+
+Every change is confirmed on the page, admin-only, never done by an API token, audited, and checked by the same loader a run
+uses before anything is written. The old file is copied to `updates.yaml.bak-<time>` (the newest 20 are kept), the new one is
+written atomically with its comments intact, and the drawer shows who edited it and when. If the file changed since you opened
+the drawer, the change is refused and you reload. The home cluster only; a remote cluster's policy is still its file.
+
+**Skipped guests.** Each skipped guest says why and what to do: *Excluded by policy* (Edit), *Stopped* (**Update while
+stopped?**, or start it yourself and Check again), *Stopped, never start* (Edit) and *Not updated by HyperProx (Windows)*.
+With **Update while stopped** on, a full run snapshots the guest, starts it (through HA when HA manages it), refreshes and
+upgrades it, then shuts it down again; one that cannot be shut down is reported as a failure. A guest marked **Never start** is
+never started, whatever else is set. In the file these are `update_while_stopped`, `never_start` and `note` under the guest's
+id, and `protected: true` under a node.
+
 Admin-only. See [docs/updates.md](../updates.md).
