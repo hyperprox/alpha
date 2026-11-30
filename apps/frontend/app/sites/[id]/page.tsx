@@ -47,7 +47,7 @@ export default function SitePage() {
   return (
     <Page>
       <div className={s.top}>
-        <div><Link className={s.crumb} href="/sites">← Sites · Metrics</Link><h1>{title}</h1></div>
+        <div><Link className={s.crumb} href="/sites">← Sites</Link><h1>{title}</h1></div>
         <div className={s.tools}>
           {d?.canAdmin && (
             <div className={s.seg} role="group" aria-label="View">
