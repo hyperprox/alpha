@@ -183,3 +183,18 @@ export function scheduleLines(i: {
   }
   return lines
 }
+
+/** "20 behind · 20 security · 112 packages": the guests' totals in one line. */
+export function guestSummary(guests: UpdatesGuest[]): string {
+  const gs = guests.filter(g => g.managed)
+  const behind = gs.filter(g => g.pending.length > 0 || imageNewer(g)).length
+  const security = gs.filter(g => g.pending.some(p => p.security)).length
+  const pkgs = gs.reduce((n, g) => n + g.pending.length, 0)
+  return `${behind} behind · ${security} security · ${pkgs} package${pkgs === 1 ? '' : 's'}`
+}
+
+/** Managed guests grouped under their node (nodes in name order), each group behind-first. */
+export function guestsByNode(guests: UpdatesGuest[]): Array<{ node: string; guests: UpdatesGuest[] }> {
+  const nodes = [...new Set(guests.map(g => g.node))].sort((a, b) => a.localeCompare(b))
+  return nodes.map(node => ({ node, guests: guests.filter(g => g.node === node).sort(guestOrder) }))
+}

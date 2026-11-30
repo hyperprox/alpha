@@ -5,7 +5,8 @@ import type { UpdatesJob, UpdatesStep } from '@hyperprox/types'
 import { ACTION_LABEL, Badge, Btn, Notice, Panel, StepIcon, fmtTime } from './ui'
 import { PlanList } from './PlanList'
 import { FlowPipeline, type FlowStage } from '@/components/visual/kit'
-import { ItemOrder, ItemResults } from './ItemList'
+import { ItemOrder } from './ItemList'
+import { RunView } from './RunView'
 
 export type LogLine = { stepId: string; line: string }
 
@@ -125,9 +126,8 @@ export function JobPanel({ job, logs, busy, onConfirm, onCancel, onResume, onRol
         ) : (
           <>
             {job.steps.length > 0 && <FlowPipeline stages={stepStages(job.steps)} label="Progress of this run by kind of step" />}
-            {job.plan.items && <ItemResults job={job} onRollback={job.status === 'paused' && !busy ? onRollback : undefined} />}
             {job.steps.length > 0
-              ? <StepList steps={job.steps} onRollback={job.status === 'paused' && !busy ? onRollback : undefined} />
+              ? <RunView job={job} onRollback={job.status === 'paused' && !busy ? onRollback : undefined} />
               : <PlanList plan={job.plan} />}
             <LogTail lines={logs} steps={job.steps} />
             {(job.status === 'running' || job.status === 'paused') && (
