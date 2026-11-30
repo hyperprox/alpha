@@ -53,21 +53,17 @@ typecheck-frontend:
   stage: check
   script: pnpm --filter @hyperprox/frontend typecheck
 
-# TODO: remove allow_failure on test-api, test-frontend and test-hardware once branch fix/green-tests lands
-# (first run: 7 API failures + 23 cancelled, 1 web app failure, 62 hardware failures).
 test-api:
   extends: .node
   stage: test
-  allow_failure: true
   script: pnpm --filter @hyperprox/api exec prisma generate && pnpm --filter @hyperprox/api test
 
 test-frontend:
   extends: .node
   stage: test
-  allow_failure: true
   script:
     - cd apps/frontend
-    - TSX_TSCONFIG_PATH=test/tsconfig.json node --import ../api/node_modules/tsx/dist/loader.mjs --test test/*.test.ts test/*.test.tsx
+    - node ../api/node_modules/tsx/dist/cli.mjs --tsconfig test/tsconfig.json --test test/*.test.ts test/*.test.tsx
 
 test-setup:
   extends: .node
@@ -78,7 +74,6 @@ test-setup:
 test-hardware:
   extends: .node
   stage: test
-  allow_failure: true
   script: pnpm --filter @hyperprox/hardware test
 
 build:
