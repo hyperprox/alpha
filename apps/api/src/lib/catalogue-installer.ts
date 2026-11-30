@@ -1934,6 +1934,12 @@ export function cleanupCandidates(owner: string): InstallJob[] {
     .sort((a, b) => b.startedAt - a.startedAt)
 }
 
+/** The caller's installs that are running now, newest first, so a page opened after a reload can show them again. */
+export function runningInstalls(owner: string): InstallJob[] {
+  if (!owner) return []
+  return [...JOBS.values()].filter(j => j.owner === owner && j.status === 'running').sort((a, b) => b.startedAt - a.startedAt)
+}
+
 /**
  * Remove the container a failed install made. Only a container this job created, still carrying this
  * job's mark, not under HA (and HA must be readable to say so), and only after the install failed or was

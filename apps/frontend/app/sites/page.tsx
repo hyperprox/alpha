@@ -23,6 +23,7 @@ import { ReconfirmModal } from '@/components/vault/ReconfirmModal'
 import { Page, HudHeader, Panel, Pill, Tiles, styles } from '@/components/visual/kit'
 import { NewSiteWizard, type SiteRecipe } from '@/components/sites/NewSiteWizard'
 import { DeleteSiteDialog } from '@/components/sites/DeleteSiteDialog'
+import { RunningInstalls } from '@/components/catalogue/RunningInstalls'
 import { GhostCard } from '@/components/sites/GhostCard'
 // Site metrics: each card's visitors today and sparkline, and adopting a site HyperProx did not make.
 import { SiteSparkRow } from '@/components/sites/metrics/SiteCards'
@@ -189,6 +190,14 @@ export default function SitesPage() {
         </Panel>
       )}
 
+      {tab === 'sites' && <RunningInstalls recipeName={id => recipes.find(r => r.id === id)?.name ?? id} onChange={() => void load()} />}
+
+      {tab === 'sites' && sites.length > 0 && (
+        <p style={{ margin: 0, fontSize: 12, color: 'var(--text-dim)' }}>
+          Backups, the update policy and plug-in panels are set up for a site by hand for now; its metrics and alerts are on the Metrics tab.
+        </p>
+      )}
+
       {tab === 'sites' && <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(min(360px,100%),1fr))' }}>
         {sites.map(s => {
           const r = recipes.find(x => x.id === s.recipeId)
@@ -232,9 +241,6 @@ export default function SitesPage() {
                 </div>
               )}
               {note[s.id] && <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)', whiteSpace: 'pre-wrap' }}>{note[s.id]}</p>}
-              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-dim)' }}>
-                Not automatic yet: a backup job, a place under the update policy and a plug-in panel. Metrics and alerts are on the Metrics tab.
-              </p>
             </div>
           )
         })}
