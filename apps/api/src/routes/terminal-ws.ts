@@ -8,7 +8,7 @@
 // =============================================================================
 
 import { FastifyPluginAsync } from 'fastify'
-import { connect, loadCredential, HostKeyChangedError } from '../lib/ssh-broker'
+import { connect, loadCredentials, isAuthRefusal, HostKeyChangedError } from '../lib/ssh-broker'
 import { resolveTerminalTarget, terminalIdProblem, terminalTargetDeps } from '../lib/terminal-targets'
 import { trackSocket } from '../lib/session-sockets'
 import { isRemoteTerminalId, resolveRemoteConnect } from '../lib/clusters/deck'
@@ -49,6 +49,14 @@ export function terminalConnectText(e: any, host: string, port: number): string 
   if (/ETIMEDOUT|timed? ?out|EHOSTUNREACH|ENETUNREACH/i.test(m)) return `${host}:${port} did not answer.`
   if (/ENOTFOUND|EAI_AGAIN/.test(m)) return `${host} could not be found.`
   return 'Could not connect. The details are in the log.'
+}
+
+/** Every saved login was refused: say what was tried and what to do about it. */
+export function terminalRefusedText(tried: string[], hadKey: boolean, host: string, port: number, user: string): string {
+  const list = [...new Set(tried)].join(' and ')
+  return hadKey
+    ? `${host}:${port} refused ${list} for ${user}. Check the saved username, or add HyperProx's key to that machine's authorized keys for ${user}.`
+    : `${host}:${port} refused ${list} for ${user}. Password login may be turned off for ${user} on that machine, and HyperProx has no key saved for it. Add HyperProx's key to its authorized keys, or save a key for this host.`
 }
 
 export const terminalWsRoutes: FastifyPluginAsync = async (fastify) => {
@@ -127,14 +135,15 @@ export const terminalWsRoutes: FastifyPluginAsync = async (fastify) => {
     const refused = terminalIdProblem(id)
     if (refused) return bail(refused)
 
-    let cred
+    let creds
     try {
-      cred = await loadCredential(id)
+      creds = await loadCredentials(id)
     } catch (e: any) {
       fastify.log.error({ err: e, id }, '[terminal] could not read the saved login')
       return bail(e?.name === 'VaultLockedError' ? 'HyperProx is locked. Sign in again, then reconnect.' : 'The saved login could not be read. The details are in the log.')
     }
-    if (!cred) return bail(`No saved login for ${id}. Add one and reconnect.`)
+    if (!creds.length) return bail(`No saved login for ${id}. Add one and reconnect.`)
+    const cred = creds[0]
 
     // Where the login goes is HyperProx's to decide, never the browser's: the address the client sent is ignored.
     let target
@@ -144,17 +153,25 @@ export const terminalWsRoutes: FastifyPluginAsync = async (fastify) => {
     send({ t: 'status', state: 'connecting', detail: `${host}:${port}` })
 
     const started = Date.now()
+    // Keys first, then a saved password; a login the server refuses is followed by the next, and only a refusal
+    // of every one ends the attempt.
     let result
-    try {
-      result = await connect({ host, port, cred, cols, rows, session: q.session, useTmux: target.tmux && q.tmux !== '0' })
-    } catch (e: any) {
-      fastify.log.warn({ host, port, user: cred.username, err: e }, '[terminal] connect failed')
-      if (e instanceof HostKeyChangedError) {
-        send({ t: 'hostkey', host: e.host, port: e.port, pinned: e.pinned, offered: e.offered, offeredType: e.offeredType })
-        return bail(e.message)
+    const tried: string[] = []
+    for (const c of creds) {
+      try {
+        result = await connect({ host, port, cred: c, cols, rows, session: q.session, useTmux: target.tmux && q.tmux !== '0' })
+        break
+      } catch (e: any) {
+        fastify.log.warn({ host, port, user: c.username, err: e }, '[terminal] connect failed')
+        if (e instanceof HostKeyChangedError) {
+          send({ t: 'hostkey', host: e.host, port: e.port, pinned: e.pinned, offered: e.offered, offeredType: e.offeredType })
+          return bail(e.message)
+        }
+        if (!isAuthRefusal(e)) return bail(terminalConnectText(e, host, port))
+        tried.push(c.privateKey ? 'a saved key' : 'a saved password')
       }
-      return bail(terminalConnectText(e, host, port))
     }
+    if (!result) return bail(terminalRefusedText(tried, creds.some(c => !!c.privateKey), host, port, cred.username))
 
     const { channel, client, persistent, session, hostKeyLearned, fingerprint } = result
 

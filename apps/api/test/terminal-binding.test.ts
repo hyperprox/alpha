@@ -14,7 +14,7 @@ import { setBroker } from '../src/lib/vault/broker'
 import { lock, isUnlocked } from '../src/lib/vault/state'
 import { setCredentialTable, getCredential, setCredential } from '../src/lib/credentials'
 import { requestContext } from '../src/lib/auth'
-import { loadCredential, saveCredential, runCommand, CredentialIdRefused, fingerprintOf } from '../src/lib/ssh-broker'
+import { loadCredential, loadCredentials, saveCredential, runCommand, CredentialIdRefused, fingerprintOf } from '../src/lib/ssh-broker'
 import { resolveTerminalTarget, setTerminalTargetDeps, terminalIdProblem, type TargetDeps } from '../src/lib/terminal-targets'
 import { FakeBroker } from './fakes/fake-broker'
 import { signIn } from './fakes/app'
@@ -99,6 +99,19 @@ test('resolve: every Terminal id maps to the address HyperProx knows; anything e
     await assert.rejects(resolveTerminalTarget(id, 22, deps), undefined, id)
   }
   assert.match(terminalIdProblem('node-a')!, /Setup checklist/)
+})
+
+test('a guest tries keys before passwords, its own login before the shared one', async () => {
+  await signIn(app, 'owner@example.com', 'owner master password')
+  await asOwner(async () => {
+    await saveCredential('lxc-150', { username: 'root', password: 'own-pw', port: 22 })
+    await saveCredential('_shared', { username: 'root', privateKey: 'shared-key', port: 22 })
+    const order = await loadCredentials('lxc-150')
+    assert.equal(order.length, 2)
+    assert.equal(order[0].privateKey, 'shared-key', 'the key is tried before the saved password')
+    assert.equal(order[1].password, 'own-pw')
+    assert.equal((await loadCredential('lxc-150'))?.privateKey, 'shared-key')
+  })
 })
 
 test('a node login is never read, listed, replaced or removed through the Terminal', async () => {

@@ -102,19 +102,31 @@ export class CredentialIdRefused extends Error {
  * may open a guest pane must not be able to open one with a node's login. The shared login is for the shelf
  * of guests it was saved for, not for a hand-added host or a plug-in's device.
  */
-export async function loadCredential(id: string): Promise<TerminalCredential | null> {
+export async function loadCredentials(id: string): Promise<TerminalCredential[]> {
   const key = credentialId(id)
   if (key.toLowerCase().startsWith('node-')) throw new CredentialIdRefused('Node logins are not available in the Terminal.')
   if (key === SHARED_CREDENTIAL_ID) throw new CredentialIdRefused('The shared login is used only through a guest\'s own id.')
   const candidates = /^(lxc|qemu)-\d{1,9}$/.test(key) ? [key, SHARED_CREDENTIAL_ID] : [key]
+  const found: TerminalCredential[] = []
   for (const candidate of candidates) {
     const raw = await getCredential(CREDENTIAL_CATEGORY, CRED_PROVIDER, candidate)
     if (raw) {
-      try { return JSON.parse(raw) as TerminalCredential }
+      try { found.push(JSON.parse(raw) as TerminalCredential) }
       catch { throw new Error(`Stored credential "${candidate}" is not readable JSON`) }
     }
   }
-  return null
+  // Keys before passwords (stable otherwise: a host's own login before the shared one). A saved password must
+  // never shadow a key that would have worked, and root logins by password are often switched off.
+  return [...found.filter(c => !!c.privateKey), ...found.filter(c => !c.privateKey)]
+}
+
+/** True when the server turned a login away (as opposed to a network or host-key failure). */
+export function isAuthRefusal(e: any): boolean {
+  return /authentication|permission denied/i.test(`${e?.message ?? ''} ${e?.level ?? ''}`)
+}
+
+export async function loadCredential(id: string): Promise<TerminalCredential | null> {
+  return (await loadCredentials(id))[0] ?? null
 }
 
 // ---------------------------------------------------------------------------
