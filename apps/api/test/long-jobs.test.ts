@@ -40,7 +40,7 @@ test('deploy.sh refuses to restart anything while a long job runs, names it, and
   })
   fs.rmSync(tmp, { recursive: true, force: true })
   assert.equal(r.status, 1)
-  assert.match(r.stderr, /long plug-in job is running/)
+  assert.match(r.stderr, /busy with work a restart would cut short/)
   assert.match(r.stderr, /Nextcloud Cloud: update 34\.0\.3 to 34\.0\.6/)
   assert.ok(!r.stderr.includes('long gone'), 'a marker from a process that is gone does not block')
   assert.match(r.stderr, /HYPERPROX_IGNORE_BUSY=1/)

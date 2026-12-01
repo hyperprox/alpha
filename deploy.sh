@@ -28,24 +28,48 @@ if [ "${HYPERPROX_DEPLOY_LOCK_HELD:-}" != 1 ]; then
   fi
 fi
 
-# Long plug-in work (a Nextcloud update, a database repair) registers in this directory while it runs
-# (apps/api/src/lib/long-jobs.ts). Restarting the API under it would cut it short or leave it unwatched, so the
-# deploy waits. Work in the API process counts only while that process lives; detached work (in a guest) until
-# HyperProx sees it finish. HYPERPROX_IGNORE_BUSY=1 overrides, for a job that can no longer be reached.
+# Never restart the API under work a restart would cut short. ONE question, asked of one place:
+#   - the busy markers in /run/hyperprox-busy: the API keeps one current for every kind of job (lib/busy.ts: every
+#     database-kept job, every install, copy, restore and certificate order, and each plug-in's long work), and the
+#     Updates check, Nextcloud updates and database repairs write their own (lib/long-jobs.ts);
+#   - plus, for when the API itself is not answering, the job tables read straight from the database.
+# A new kind of job registers in the API (test/busy-registry.test.ts fails otherwise); nothing is listed here by hand
+# except the database fallback, which is the same list the API uses.
+# HYPERPROX_DEPLOY_WAIT_MIN=N waits up to N minutes for it all to finish instead of refusing at once.
+# HYPERPROX_IGNORE_BUSY=1 overrides, for a job that can no longer be reached.
 BUSY_DIR="${HYPERPROX_BUSY_DIR:-/run/hyperprox-busy}"
-if [ "${HYPERPROX_IGNORE_BUSY:-}" != 1 ] && [ -d "$BUSY_DIR" ]; then
-  busy=""
-  for f in "$BUSY_DIR"/*.json; do
-    [ -f "$f" ] || continue
-    pid="$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$f")"
-    if grep -q '"detached":true' "$f" || { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }; then
-      busy="${busy}  - $(sed -n 's/.*"label":"\([^"]*\)".*/\1/p' "$f")"$'\n'
-    fi
-  done
-  if [ -n "$busy" ]; then
-    printf '✗ A long job (a plug-in job, or an Updates check reading the machines) is running, so HyperProx is not restarted now:\n%sWait for it to finish (its page shows it; a check takes a few minutes). If it can no longer be reached, use "Stop watching this job" on its page, or set HYPERPROX_IGNORE_BUSY=1.\n' "$busy" >&2
-    exit 1
+busy_report() {
+  local f pid out=""
+  if [ -d "$BUSY_DIR" ]; then
+    for f in "$BUSY_DIR"/*.json; do
+      [ -f "$f" ] || continue
+      pid="$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$f")"
+      if grep -q '"detached":true' "$f" || { [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; }; then
+        out="${out}  - $(sed -n 's/.*"label":"\([^"]*\)".*/\1/p' "$f")"$'\n'
+      fi
+    done
   fi
+  if [ -f .env ] && [ -z "${HYPERPROX_DEPLOY_BUILD_ONLY:-}" ] && [ "${HYPERPROX_DEPLOY_LOCK_HELD:-}" != 1 ]; then
+    local pu pd rows
+    pu="$(grep -m1 '^POSTGRES_USER=' .env | cut -d= -f2-)"; pd="$(grep -m1 '^POSTGRES_DB=' .env | cut -d= -f2-)"
+    if rows="$(docker exec -i hyperprox-postgres psql -qAt -U "${pu:-hyperprox}" -d "${pd:-hyperprox}" -c \
+        "select 'update job '||status from \"UpdateJob\" where status not in ('done','failed','cancelled') union all select 'plug-in job '||state from \"PluginJob\" where state not in ('done','failed','cancelled') union all select 'file copy '||state from \"FileCopyJob\" where state not in ('done','failed','cancelled')" 2>&1)"; then
+      [ -n "$rows" ] && out="${out}  - $(printf '%s' "$rows" | paste -sd, -) (database)"$'\n'
+    fi
+  fi
+  printf '%s' "$out"
+}
+if [ "${HYPERPROX_IGNORE_BUSY:-}" != 1 ]; then
+  wait_until=$(( $(date +%s) + ${HYPERPROX_DEPLOY_WAIT_MIN:-0} * 60 ))
+  while :; do
+    busy="$(busy_report)"
+    [ -z "$busy" ] && break
+    if [ "$(date +%s)" -ge "$wait_until" ]; then
+      printf '✗ Not deploying: HyperProx is busy with work a restart would cut short:\n%s\nWait for it to finish (its page shows it), or run again with HYPERPROX_DEPLOY_WAIT_MIN=30 to wait. If it can no longer be reached, set HYPERPROX_IGNORE_BUSY=1.\n' "$busy" >&2
+      exit 1
+    fi
+    printf '… waiting for work to finish:\n%s' "$busy"; sleep 15
+  done
 fi
 
 # Since the vault gate, the API cannot run without the bundled vault: an install that predates it would
@@ -55,20 +79,6 @@ if ! grep -q '^VAULT_ADMIN_TOKEN_HASH=' .env 2>/dev/null || [ ! -s config/vault-
    || ! grep -q 'wait-for-vault' /etc/systemd/system/hyperprox-api.service 2>/dev/null; then
   echo "✗ This install has no vault yet. Run: bash ${HYPERPROX_DIR}/install.sh  (safe to re-run; keeps your data)" >&2
   exit 1
-fi
-# Never restart the API under a running update, plug-in or copy job (the 2026-11-22 rule): the same query as
-# /root/jobs.sql, against the database container. The in-app updater is itself such a job, so it skips this.
-if [ "${HYPERPROX_IGNORE_BUSY:-}" != 1 ] && [ "${HYPERPROX_DEPLOY_LOCK_HELD:-}" != 1 ] && [ -z "${HYPERPROX_DEPLOY_BUILD_ONLY:-}" ]; then
-  PGUSER_="$(grep -m1 '^POSTGRES_USER=' .env | cut -d= -f2-)"; PGDB_="$(grep -m1 '^POSTGRES_DB=' .env | cut -d= -f2-)"
-  if running_jobs="$(docker exec -i hyperprox-postgres psql -qAt -U "${PGUSER_:-hyperprox}" -d "${PGDB_:-hyperprox}" -c \
-      "select 'update job '||status from \"UpdateJob\" where status not in ('done','failed','cancelled') union all select 'plug-in job '||state from \"PluginJob\" where state not in ('done','failed','cancelled') union all select 'file copy '||state from \"FileCopyJob\" where state not in ('done','failed','cancelled')" 2>&1)"; then
-    if [ -n "$running_jobs" ]; then
-      printf '✗ Not deploying: a job is still running (%s). Wait for it to finish, then deploy again.\n' "$(printf '%s' "$running_jobs" | paste -sd, -)" >&2
-      exit 1
-    fi
-  else
-    echo "! Could not read the job tables ($(printf '%s' "$running_jobs" | tail -1)); relying on the long-job registry only." >&2
-  fi
 fi
 
 docker compose up -d --no-deps vault >/dev/null

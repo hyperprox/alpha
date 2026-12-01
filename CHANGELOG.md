@@ -36,8 +36,9 @@ know or do before they install. Newest entry at the top.
 - "Update all" in a plug-in no longer times out after 60 seconds. It reads only that plug-in's own apps, shows "Reading 3 of 5 apps…" while it works, and names any app that was slow with a Retry for just that one.
 - Updating one app no longer waits minutes for a check of the whole cluster. It checks only the guest the app lives in, skips the package-list refresh it never needed, and the screen says what it is doing ("Checking the arrstack container…", "Pulling FlareSolverr and restarting it…").
 - Updating an app from a compose file no longer fails with "the compose file no longer reads cleanly". The check was given the project name with stray quotes in it. The same slip is fixed in the Nextcloud update.
+- HyperProx no longer restarts for an update while an install, copy, restore or certificate order is running. One check covers every kind of job, and says what is running.
 - When an update fails and puts your compose file back, it now says so plainly (your file is back as it was and the app is still on its old version), and offers Retry instead of telling you to restore by hand.
-    - Technical: plugin-apps reads run as background jobs (202 with progress, join=1), per-app 20 s limits, guest reads 5 min cache, plan guards cached 60 s (a run still reads them live), excluded guests are never read by a plan; scoped `onlyGuests` inventory for app-only runs; compose `C` is a shell function.
+    - Technical: lib/busy.ts mirrors every database job table and registered in-memory source into the busy markers once a second; deploy.sh reads them (`HYPERPROX_DEPLOY_WAIT_MIN=N` waits); test/busy-registry.test.ts fails for an unregistered job kind. plugin-apps reads run as background jobs (202 with progress, join=1), per-app 20 s limits, guest reads 5 min cache, plan guards cached 60 s (a run still reads them live), excluded guests are never read by a plan; scoped `onlyGuests` inventory for app-only runs; compose `C` is a shell function.
 
 ## 2026-12-01 — The Deck lists your other servers
 

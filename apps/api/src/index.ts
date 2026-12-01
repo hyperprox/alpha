@@ -82,7 +82,8 @@ import { siteRoutes } from './routes/sites'
 // Site metrics (lib/site-metrics): routes under /api/site-metrics and the five-minute collector.
 import { registerSiteMetrics } from './lib/site-metrics'
 import { setWizardStore, PrismaWizardStore } from './lib/catalogue-store'
-import { restoreWizardState, setInstallerLogger } from './lib/catalogue-installer'
+import { restoreWizardState, runningInstallLabels, setInstallerLogger } from './lib/catalogue-installer'
+import { dbJobsSource, registerBusySource, startBusyMirror } from './lib/busy'
 import { jobLog, setAppLog } from './lib/log-once'
 import { startLatencyLog } from './lib/latency'
 import { startCatalogueSync } from './lib/templates/catalogue-sync-prod'
@@ -173,6 +174,10 @@ async function main() {
   await loadClusters().catch(e => server.log.error({ err: e?.message }, '[clusters] could not read the cluster list; only the home cluster is available'))
   installClusterContext(server)
   setJobStore(new PrismaJobStore(server.prisma))
+  // What deploy.sh and the updater must not restart under (lib/busy.ts): every database-kept job, and in-memory work that registers.
+  registerBusySource('database-jobs', dbJobsSource(server.prisma as any))
+  registerBusySource('catalogue-installs', runningInstallLabels)
+  startBusyMirror(1000, e => server.log.warn({ err: (e as any)?.message }, '[busy] could not refresh the busy markers'))
   // A home node's key learned on first use is verified in the background soon after (lib/hostkey-verify.ts).
   setHomeVerifier(by => verifyHomeHostKeys(by, { onlyIfNeeded: true }))
 

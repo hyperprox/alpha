@@ -2079,6 +2079,11 @@ export function cleanupCandidates(owner: string): InstallJob[] {
     .sort((a, b) => b.startedAt - a.startedAt)
 }
 
+/** Every install running now, in words (the restart guard asks: a restart here leaves a half-made container). */
+export function runningInstallLabels(): string[] {
+  return [...JOBS.values()].filter(j => j.status === 'running').map(j => `an install of ${j.recipeId}`)
+}
+
 /** The caller's installs that are running now, newest first, so a page opened after a reload can show them again. */
 export function runningInstalls(owner: string): InstallJob[] {
   if (!owner) return []
