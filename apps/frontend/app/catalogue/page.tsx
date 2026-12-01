@@ -389,7 +389,7 @@ export default function CataloguePage() {
 
       {/* ── Unfinished installs, kept across restarts ─────────────────────── */}
       {unfinished.length > 0 && (
-        <Panel title="Unfinished installs" sub={`${unfinished.length} left behind`}>
+        <Panel title="Half-installed: remove, then install again" sub={`${unfinished.length} left behind`}>
           <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-muted)' }}>
             These failed, or were cut off when HyperProx restarted, and may have left a container. Removing one deletes only the
             container that install created; HyperProx checks its mark first.
@@ -399,7 +399,7 @@ export default function CataloguePage() {
               <li key={l.jobId} className={styles.guest} style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
                 <div>
                   <b>CT {l.vmid} · {l.node}</b>
-                  <small>{recipes.find(r => r.id === l.recipeId)?.name ?? l.recipeId} · {l.status === 'interrupted' ? 'interrupted by a restart' : 'failed'}</small>
+                  <small>{recipes.find(r => r.id === l.recipeId)?.name ?? l.recipeId} · {l.status === 'interrupted' ? 'interrupted by a restart' : 'failed'}{l.error ? ` - ${l.error}` : ''}</small>
                 </div>
                 <button onClick={() => void cleanup(l)} disabled={cleaning} className={`${styles.btn} ${styles.btnDanger}`}>
                   Remove CT {l.vmid}

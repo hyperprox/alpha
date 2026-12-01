@@ -153,6 +153,8 @@ export interface InstallJob {
   finishedAt?: number
   /** True once Proxmox accepted a create this job asked for: there is a container this job made. */
   created?: boolean
+  /** Set when the stall watch ended this job: no step, output or result for too long. */
+  stalled?: boolean
   /** Set once the half-made container was removed on request. */
   removed?: boolean
   /** The vault item holding the generated admin login, and whether this job created it (not merged into one). */
@@ -190,6 +192,8 @@ export interface InstallDeps {
   /** The status at url, or the status and the page (a recipe with healthBody needs the page); null if nothing answered. */
   probe:       (url: string) => Promise<number | { status: number; body: string } | null>
   wait:        (ms: number) => Promise<unknown>
+  /** How long an install may show no progress before it is marked failed (default INSTALL_STALL_MS). Tests only. */
+  stallMs?:    number
   /** Can the vault be written now (unlocked, with a signed-in session)? Asked before anything is created. */
   vaultOpen:   () => Promise<boolean>
   /** Write several keys of one vault item in a single write. */
@@ -369,6 +373,67 @@ function persistFailed(job: InstallJob, e: unknown): void {
   try { installerLog.error({ err: e, jobId: job.jobId, recipe: job.recipeId }, 'install progress could not be saved') } catch { /* logging must not break an install */ }
 }
 
+
+/** The last status logged for each step of each job, so the journal gets one line per change. */
+const LOGGED = new WeakMap<InstallJob, Map<string, string>>()
+
+/**
+ * One journal line each time a step starts or ends, and when the job itself ends. Never the log text, never a
+ * secret: only ids, statuses and the step's own short detail. This is what makes the next stalled install findable.
+ */
+function logStepChanges(job: InstallJob): void {
+  try {
+    let seen = LOGGED.get(job)
+    if (!seen) { seen = new Map(); LOGGED.set(job, seen) }
+    for (const st of job.steps) {
+      if (st.status === 'pending' || seen.get(st.id) === st.status) continue
+      seen.set(st.id, st.status)
+      const line = { jobId: job.jobId, recipe: job.recipeId, vmid: job.vmid, step: st.id, status: st.status, ...(st.status === 'failed' && st.detail ? { detail: String(st.detail).slice(0, 300) } : {}) }
+      if (st.status === 'failed') installerLog.warn(line, 'install step')
+      else installerLog.info(line, 'install step')
+    }
+    if (job.status !== 'running' && seen.get('@job') !== job.status) {
+      seen.set('@job', job.status)
+      installerLog.info({ jobId: job.jobId, recipe: job.recipeId, vmid: job.vmid, status: job.status, created: job.created === true, ...(job.error ? { error: job.error.slice(0, 300) } : {}) }, 'install job ended')
+    }
+  } catch { /* logging must not break an install */ }
+}
+
+/** How long an install may go without any step, output or result before it is called stalled. */
+export const INSTALL_STALL_MS = 25 * 60_000
+
+/**
+ * Watch a running install. If nothing about it changes (no step, no script output, no new detail) for `stallMs`,
+ * it is marked failed, so it shows the "Half-installed: Remove or Retry" card (clean-up is offered for any failed
+ * job that created a guest) instead of sitting at "running" forever beside a bare guest. A late finish of the
+ * original work still wins: it overwrites the stalled state with its own. Returns the settle hook to give the runner,
+ * which runs exactly once whichever side gets there first, and a stop function.
+ */
+export function watchStall(job: InstallJob, stallMs: number | undefined, onSettled: () => Promise<void> | void): { settle: () => Promise<void>; stop: () => void } {
+  const limit = stallMs ?? INSTALL_STALL_MS
+  const sig = () => `${job.log.length}|${job.status}|${job.steps.map(x => `${x.id}:${x.status}:${x.detail ?? ''}`).join(',')}|${job.ip ?? ''}`
+  let last = sig(), at = Date.now(), done = false
+  const once = async () => { if (done) return; done = true; await Promise.resolve(onSettled()).catch(() => {}) }
+  const timer = setInterval(() => {
+    const now = sig()
+    if (now !== last) { last = now; at = Date.now(); return }
+    if (job.status !== 'running' || Date.now() - at < limit) return
+    clearInterval(timer)
+    const mins = Math.max(1, Math.round(limit / 60_000))
+    job.status = 'failed'
+    job.stalled = true
+    job.error = `This install stopped making progress for ${mins} minute${mins === 1 ? '' : 's'}, so it was marked failed.` +
+      (job.created ? ` Its guest${job.vmid ? ` (${job.vmid})` : ''} may be half-installed: remove it, or remove it and install again.` : '')
+    const running = job.steps.find(x => x.status === 'running')
+    if (running) { running.status = 'failed'; running.detail = job.error }
+    job.finishedAt = Date.now()
+    installerLog.error({ jobId: job.jobId, recipe: job.recipeId, vmid: job.vmid, stalledMs: limit, step: running?.id }, 'install stalled')
+    void persistJob(job).catch(e => persistFailed(job, e)).then(once)
+  }, Math.max(5, Math.min(15_000, Math.floor(limit / 4))))
+  timer.unref?.()
+  return { settle: async () => { clearInterval(timer); await once() }, stop: () => clearInterval(timer) }
+}
+
 function step(job: InstallJob, id: string): InstallStep {
   const s = job.steps.find(x => x.id === id)!
   s.status = 'running'
@@ -399,6 +464,7 @@ export function jobPrunable(job: Pick<InstallJob, 'status' | 'created' | 'remove
  * fails: the final write is awaited and its failure recorded on the job, never swallowed.
  */
 export function persistJob(job: InstallJob): Promise<void> {
+  logStepChanges(job)
   const data = structuredClone({ ...job, log: job.log.slice(-4000) })
   const expiresAt = jobPrunable(job) ? new Date(job.startedAt + JOB_KEEP_MS) : null
   const prev = CHAINS.get(job.jobId) ?? Promise.resolve()
@@ -1870,6 +1936,10 @@ export async function applyPreview(id: string, owner: string, over: Partial<Wiza
       const again = await balancePreview({ ...plan.balance, ...(plan.balance.publish ? { publish: true, zone: plan.balance.publish.zone, proxyInstanceId: plan.balance.publish.proxyInstanceId } : {}) }, await (deps.haproxyBalanceCheck ?? realBalanceCheckDeps)())
       r.errors.push(...again.errors)
     }
+    // What the steps after the create need is checked now, not found missing once a guest exists.
+    if (!deps.nodeRun && (plan.mediaFolders?.length || (recipe.id === 'jellyfin' && plan.options?.JF_ACCEL === 'vaapi'))) {
+      r.errors.push('HyperProx cannot reach the node to set up the media folders or the graphics device, so nothing was created.')
+    }
     if (r.errors.length) {
       throw new WizardRefusal('The cluster changed since the preview, so nothing was created.', 'changed', r.errors)
     }
@@ -1903,8 +1973,10 @@ export async function applyPreview(id: string, owner: string, over: Partial<Wiza
       CREATING.delete(plan.vmid)
       await store.delete(markId).catch(e => installerLog.warn({ err: e }, 'could not remove an install create mark'))
     }
+    // Whatever happens to the work, the job cannot sit at "running" with no sign of life: the watch fails it.
+    const watch = watchStall(job, deps.stallMs, settle)
     if (isVm) {
-      void runVmJob(job, recipe, deps, plan, settle)
+      void runVmJob(job, recipe, deps, plan, watch.settle)
       return job
     }
     void runJob(job, recipe, deps, async () => {
@@ -1953,7 +2025,7 @@ export async function applyPreview(id: string, owner: string, over: Partial<Wiza
       const distro = distroOf(plan.template)
       if (!distro) throw new Error(`${plan.template} is neither Debian nor Ubuntu.`)
       return { distro, ...(plan.ip !== 'dhcp' ? { ip: parseCidr(plan.ip)!.ip } : {}) }
-    }, settle, { options: plan.options ?? {}, publish: plan.publish, arrPublish: plan.arrPublish, balance: plan.balance, standard: plan.standard })
+    }, watch.settle, { options: plan.options ?? {}, publish: plan.publish, arrPublish: plan.arrPublish, balance: plan.balance, standard: plan.standard })
     return job
   } finally {
     APPLYING.delete(id)

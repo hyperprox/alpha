@@ -382,6 +382,8 @@ export function InstallWizard({ recipe, onClose, onStarted, initialOptions }: {
     if (!r.ok) {
       setError(r.error ?? 'The install could not be started.')
       setProblems((r.body as any)?.problems ?? [])
+      // A refusal by sign-in or role changed nothing and used nothing: keep the plan so it can be tried again.
+      if (r.status === 403) { setError(r.code === "forbidden" ? "Your sign-in cannot install. Nothing was created. Sign in as an admin, or ask one to install this." : (r.error ?? "This install was refused. Nothing was created.")); return }
       // A used, expired or out-of-date preview cannot be applied again: back to a fresh check.
       setPreview(null)
       return
