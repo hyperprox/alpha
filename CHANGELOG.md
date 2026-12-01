@@ -21,6 +21,16 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-01 — Start the local AI model from the AI panel
+
+### New
+- The AI panel and the AI operator settings page can now start the local model themselves. The line under the question box says "Local model: not running" with a Start button, shows how far loading has got, and offers Unload once it is ready.
+- Before loading on a graphics card, HyperProx checks how much video memory is free. If loading would squeeze something that shares the card (a media server transcoding, for example) it tells you in plain words how much is needed and how much is free, and offers "Load on CPU instead" (slower, the card is left alone), "Load anyway", or leave it. It never stops anything else.
+- A local model that HyperProx started is unloaded again after it has sat idle (15 minutes by default, set on the AI operator page, 0 keeps it loaded), so the graphics card goes back to the other things that use it. A model you started yourself is never unloaded for you.
+- With no local model set up, the line offers "Set up a local model" and recommends a small one.
+- Start and Unload are admin actions, confirmed on the page and written to the audit log.
+    - Technical: `GET /api/ai/operator/local`, `POST /api/ai/operator/local/start` (`mode`: auto, cpu, anyway; 409 `gpu_tight` with `options` when free VRAM is short) and `POST /api/ai/operator/local/stop`. A llama-server service is found from the address's port and started or stopped with systemctl through Remote access; "on CPU" uses a drop-in under /run that is gone at the next reboot. New setting `localAutoUnloadMin`.
+
 ## 2026-12-01 — The Deck lists your other servers
 
 ### New

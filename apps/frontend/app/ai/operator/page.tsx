@@ -13,6 +13,7 @@ import Link from 'next/link'
 import { apiJson } from '@/lib/api'
 import { Page, HudHeader, Panel } from '@/components/visual/kit'
 import { Ladder, SpendMeter } from '@/components/ai/operator/OperatorView'
+import { LocalModelControl } from '@/components/ai/operator/LocalModel'
 import s from '@/components/ai/operator/operator.module.css'
 import f from './form.module.css'
 import { TIERS, parseTopics, tierWord, type Spend, type Tier, type TierStatus } from '@/lib/operator-view'
@@ -24,6 +25,7 @@ interface Settings {
   monthlyCapUsd: number
   redactBeforeCloud: boolean
   localOnlyTopics: string[]
+  localAutoUnloadMin: number
 }
 interface Keys { localKeyStored: boolean; anthropicKeyStored: boolean; locked: boolean }
 
@@ -109,6 +111,13 @@ export default function OperatorPage() {
       </Panel>
 
       <Panel title="Local model" sub="Any server that speaks the OpenAI chat format. Nothing you ask it leaves your network.">
+        <LocalModelControl />
+        <label className={f.field}>
+          <span className={f.label}>Unload after this many idle minutes (0 keeps it loaded)<Near k="The idle time" /></span>
+          <input className={f.input} type="number" min={0} max={1440} step="1" defaultValue={settings.localAutoUnloadMin}
+            onBlur={e => { const v = Number(e.target.value); if (!Number.isInteger(v) || v < 0 || v > 1440) { invalid('The idle time', 'Enter whole minutes, 0 to 1440.'); return } if (v !== settings.localAutoUnloadMin) void save({ localAutoUnloadMin: v }, 'The idle time') }} />
+        </label>
+        <p className={f.hint}>HyperProx unloads a local model it started once it has sat idle this long, so the GPU goes back to Plex and Tunarr. A model that was already running when you opened this page is left alone.</p>
         <label className={f.field}>
           <span className={f.label}>Address<Near k="The address" /></span>
           <input className={f.input} defaultValue={settings.localBaseUrl} placeholder="http://10.0.0.5:8080/v1" inputMode="url"

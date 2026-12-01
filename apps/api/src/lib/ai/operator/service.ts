@@ -3,6 +3,7 @@ import type { OperatorStore } from './store'
 import { askOperator, monthSpend, type AskInput, type OperatorDeps, type OperatorResult, type TierCall } from './router'
 import { DEFAULT_PRICES, monthStart } from './pricing'
 import { localHealth, LOCAL_STATE_WORD, type LocalHealth } from './local-health'
+import { LocalControl, type LocalDeps } from './local-control'
 import { TIERS, isCloud, normalizeSettings, type OperatorSettings, type Tier } from './types'
 
 export interface ServiceDeps {
@@ -16,6 +17,8 @@ export interface ServiceDeps {
   /** Tests swap the probe; production uses the real, cached one. */
   probe?: (baseUrl: string, model: string, apiKey: string | undefined, fresh: boolean) => Promise<LocalHealth>
   anthropicKeyStored: () => Promise<boolean>
+  /** What starting, stopping and watching the local model needs from the cluster. Absent: the controls are off (tests, a build with no cluster). */
+  local?: Omit<LocalDeps, 'settings' | 'health'>
   /** Vault writes, for a signed-in session only (lib/credentials.ts refuses an API token). */
   saveLocalKey: (value: string) => Promise<void>
   clearLocalKey: () => Promise<void>
@@ -41,6 +44,17 @@ export interface TierStatus {
 
 export class OperatorService {
   constructor(private d: ServiceDeps) {}
+
+  private control: LocalControl | null = null
+  /** Start, stop and watch the local model; null when this build has no cluster wiring. */
+  localControl(): LocalControl | null {
+    if (!this.d.local) return null
+    return (this.control ??= new LocalControl({
+      ...this.d.local,
+      settings: () => this.settings(),
+      health: async fresh => this.health(await this.settings(), fresh),
+    }))
+  }
 
   private now(): Date { return this.d.now?.() ?? new Date() }
 

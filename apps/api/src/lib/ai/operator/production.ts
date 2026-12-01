@@ -4,6 +4,7 @@ import { callStructured, type CallUsage } from '../providers'
 import { isUnlocked } from '../../vault/state'
 import { auditOrThrow } from '../../audit'
 import { PrismaOperatorStore } from './store'
+import { liveLocalDeps } from './local-control-live'
 import { OperatorService } from './service'
 import { setOperatorDeps, type TierCall } from './router'
 import { PrismaPlaybookStore, type PlaybookStore } from './playbook-store'
@@ -21,6 +22,7 @@ export function makeCall(baseUrl: () => Promise<string>): TierCall {
     const onUsage = (u: CallUsage) => { usage = { inputTokens: (usage?.inputTokens ?? 0) + u.inputTokens, outputTokens: (usage?.outputTokens ?? 0) + u.outputTokens } }
     const req = { name: a.name, system: a.system, user: a.user, schema: a.schema, parse: (x: unknown) => x }
     if (a.tier === 'local') {
+      void shared?.localControl()?.touch()
       const apiKey = (await getCredential(...LOCAL_KEY)) ?? ''
       const value = await callStructured(req, undefined, undefined, {
         model: a.model, timeoutMs: a.timeoutMs ?? 330_000, onUsage,
@@ -57,6 +59,7 @@ export function operatorService(prisma?: unknown, wiring: OperatorWiring = {}): 
     vaultUnlocked: () => isUnlocked(),
     localKey: async () => (await getCredential(...LOCAL_KEY)) ?? '',
     localKeyStored: async () => !!(await getCredential(...LOCAL_KEY)),
+    local: liveLocalDeps(async () => (await getCredential(...LOCAL_KEY)) ?? ''),
     anthropicKeyStored: async () => !!(await getCredential('ai', 'anthropic', 'api_key')),
     saveLocalKey: v => setCredential(...LOCAL_KEY, v, true),
     clearLocalKey: () => deleteCredential(...LOCAL_KEY),
@@ -73,6 +76,9 @@ export function operatorService(prisma?: unknown, wiring: OperatorWiring = {}): 
   })
   // The chat-connector seam: askOperator() with no deps argument uses these.
   setOperatorDeps(shared.routerDeps())
+  // Once a minute: a local model HyperProx started, idle past the setting, is unloaded so the GPU goes back to the others.
+  const ctl = shared.localControl()
+  if (ctl) setInterval(() => { void ctl.tick().catch(() => undefined) }, 60_000).unref()
   return shared
 }
 

@@ -11,11 +11,12 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent as KE, type PointerEvent as PE } from 'react'
 import { AnswerCard } from '@/components/ai/operator/OperatorView'
+import { LocalModelControl } from '@/components/ai/operator/LocalModel'
 import { AssistantChat } from '@/components/ai/AssistantChat'
 import { apiJson } from '@/lib/api'
 import { FixCards } from './FixCards'
 import { useAiPanel, type Msg, type PanelTab } from './PanelProvider'
-import { TIERS, localHealthLine, spendPercent, spendTone, tierWord, usd, type Tier, type TierStatus } from '@/lib/operator-view'
+import { TIERS, spendPercent, spendTone, tierWord, usd, type Tier, type TierStatus } from '@/lib/operator-view'
 import { ITEM_CHIPS, PANEL_MIN, RAIL_WIDTH, maxWidthFor, workingWords } from '@/lib/ai-panel'
 import s from './panel.module.css'
 
@@ -77,29 +78,8 @@ function Message({ m }: { m: Msg }) {
   )
 }
 
-/** One line: is the local model up and loaded? Rechecked every minute; the server remembers a probe for 45 s. */
-function LocalChip() {
-  const [t, setT] = useState<TierStatus | undefined>()
-  useEffect(() => {
-    let live = true
-    const load = async () => {
-      const r = await apiJson<{ tiers: TierStatus[] }>('/api/ai/operator/tiers')
-      if (live && r.ok) setT(r.body!.tiers.find(x => x.tier === 'local'))
-    }
-    void load()
-    const id = setInterval(() => void load(), 60_000)
-    return () => { live = false; clearInterval(id) }
-  }, [])
-  const line = localHealthLine(t)
-  if (!line) return null
-  const ok = t?.health?.state === 'ready'
-  return (
-    <p className={s.notice} role="status" title={t?.health?.detail}>
-      {line}{!ok && ' (Automatic skips it and goes to the next tier). '}
-      {!ok && <a href="/ai/operator">Open AI settings</a>}
-    </p>
-  )
-}
+/** The local model's one line and its buttons (components/ai/operator/LocalModel.tsx): Start, loading with progress, Unload, or the plug-in link. */
+function LocalChip() { return <LocalModelControl /> }
 
 function AskTab() {
   const p = useAiPanel()

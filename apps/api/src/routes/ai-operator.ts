@@ -19,6 +19,11 @@
 //                          background, so no proxy or browser timeout sits between a slow local model and the answer.
 //    GET  /ask/:id         admin: the job's state: running (with seconds), done (with the same `result` /ask returns) or
 //                          failed. Only the session that asked can read it. A job is stopped after 6 minutes.
+//    GET  /local           admin: the local model's state for the panel chip and the settings page: not running, loading (with seconds),
+//                          ready, server offline or not set up, what can be done, and when it will unload
+//    POST /local/start     admin, confirmed: load the local model. Free video memory is read first; when loading would squeeze what shares
+//                          the GPU the answer is 409 gpu_tight with the numbers and `options` (cpu, anyway). Body {mode: auto|cpu|anyway}.
+//    POST /local/stop      admin, confirmed: unload it. HyperProx also does this after the idle time in the settings, for a model it started.
 //    POST /ask/approve     admin: the same question again with the single-use approval token from /ask
 //  Every write is a signed-in admin's act: API tokens are refused by name (tokenForbidden).
 // =============================================================================
@@ -35,6 +40,7 @@ import type { OperatorService } from '../lib/ai/operator/service'
 import { isTier, type OperatorSettings } from '../lib/ai/operator/types'
 import type { AskInput } from '../lib/ai/operator/router'
 import { parseItem } from '../lib/ai/operator/fixes'
+import { LocalRefusal, START_MODES, type StartMode } from '../lib/ai/operator/local-control'
 
 const MAX_QUESTION = 8000
 const MAX_KEY = 600
@@ -120,6 +126,53 @@ export function makeOperatorRoutes(deps: { service?: () => OperatorService | nul
     fastify.get('/tiers', async (req, reply) => {
       const s = need(reply); if (!s) return
       try { return reply.send({ ok: true, tiers: await s.tiers((req.query as any)?.fresh === '1'), keys: await s.keyStatus() }) } catch (e) { return fail(req, reply, e) }
+    })
+
+    const adminOnly = (req: FastifyRequest, reply: FastifyReply): boolean => {
+      if (req.session && hasRole(req.session.role as Role, 'admin')) return true
+      sendRefusal(reply, 403, 'forbidden', 'This needs the admin role.')
+      return false
+    }
+    const localFail = (req: FastifyRequest, reply: FastifyReply, e: unknown) =>
+      e instanceof LocalRefusal ? sendRefusal(reply, e.status, e.code, e.message, e.extra) : fail(req, reply, e)
+
+    fastify.get('/local', async (req, reply) => {
+      const s = need(reply); if (!s) return
+      if (!adminOnly(req, reply)) return
+      const ctl = s.localControl()
+      if (!ctl) return sendRefusal(reply, 503, 'not_ready', 'The local model controls are not available yet.')
+      try { return reply.send({ ok: true, local: await ctl.status((req.query as any)?.fresh === '1') }) } catch (e) { return localFail(req, reply, e) }
+    })
+
+    fastify.post<{ Body: { mode?: unknown } }>('/local/start', async (req, reply) => {
+      const s = need(reply); if (!s) return
+      if (!adminOnly(req, reply)) return
+      const ctl = s.localControl()
+      if (!ctl) return sendRefusal(reply, 503, 'not_ready', 'The local model controls are not available yet.')
+      const mode = (req.body?.mode ?? 'auto') as StartMode
+      if (!START_MODES.includes(mode)) return sendRefusal(reply, 400, 'invalid', 'The mode is auto, cpu or anyway.')
+      try {
+        const st = await ctl.status(true)
+        if (st.state === 'ready') return reply.send({ ok: true, message: 'The local model is already loaded.' })
+        if (!st.canStart) return sendRefusal(reply, 409, 'cannot_start', st.why || 'The local model cannot be started from here.')
+        const plan = await ctl.plan(mode)
+        const where = plan.run === 'cpu' ? 'on the CPU (slower, and the GPU is left alone)' : 'on the GPU'
+        if (!(await requireConfirm(req, reply, `This will load the local model ${where}. It takes a minute or two, and HyperProx unloads it again after it has been idle.`))) return
+        return reply.send({ ok: true, ...(await ctl.start(mode, String(who() ?? ''))) })
+      } catch (e) { return localFail(req, reply, e) }
+    })
+
+    fastify.post('/local/stop', async (req, reply) => {
+      const s = need(reply); if (!s) return
+      if (!adminOnly(req, reply)) return
+      const ctl = s.localControl()
+      if (!ctl) return sendRefusal(reply, 503, 'not_ready', 'The local model controls are not available yet.')
+      try {
+        const st = await ctl.status(true)
+        if (!st.canStop) return sendRefusal(reply, 409, 'cannot_stop', 'The local model is not running, or HyperProx cannot stop it from here.')
+        if (!(await requireConfirm(req, reply, 'This will unload the local model. A question being answered by it right now would fail; the next one can start it again.'))) return
+        return reply.send({ ok: true, ...(await ctl.stop(String(who() ?? ''))) })
+      } catch (e) { return localFail(req, reply, e) }
     })
 
     fastify.get('/spend', async (req, reply) => {

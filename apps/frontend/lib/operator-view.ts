@@ -67,3 +67,50 @@ export const chainText = (c: ChainStep[]): string =>
 
 /** The topics box is one per line or comma separated. */
 export const parseTopics = (text: string): string[] => [...new Set(text.split(/[\n,]+/).map(t => t.trim()).filter(Boolean))]
+
+// ── the local model's controls (the panel chip and the settings page) ───────────────────────────────
+
+export interface LocalStatus {
+  state: 'ready' | 'loading' | 'starting' | 'not_running' | 'offline' | 'unconfigured'
+  word: string
+  detail: string
+  kind: 'llama-server' | 'ollama' | null
+  canStart: boolean
+  canStop: boolean
+  why: string
+  mode: 'gpu' | 'cpu' | null
+  loading: { elapsedS: number; expectedS: number | null } | null
+  autoUnloadMin: number
+  unloadInMin: number | null
+  setup: { model: string; sizeGb: number; note: string; href: string } | null
+  pluginHref: string
+}
+
+/** What the chip says and offers for each state. `action` is the one button it shows. */
+export function localChip(l: LocalStatus | null): { text: string; action: 'start' | 'stop' | 'plugin' | 'setup' | 'none'; busy: boolean } {
+  if (!l) return { text: '', action: 'none', busy: false }
+  switch (l.state) {
+    case 'ready': return {
+      text: `Local model: ready${l.mode === 'cpu' ? ' (on the CPU)' : ''}${l.unloadInMin !== null ? `. Unloads after ${l.autoUnloadMin} min idle (in about ${l.unloadInMin} min)` : ''}`,
+      action: l.canStop ? 'stop' : 'none', busy: false }
+    case 'starting': case 'loading': return { text: `Local model: loading${loadingProgress(l.loading)}`, action: 'none', busy: true }
+    case 'not_running': return { text: 'Local model: not running', action: l.canStart ? 'start' : 'plugin', busy: false }
+    case 'unconfigured': return { text: 'Local model: not set up', action: 'setup', busy: false }
+    default: return { text: 'Local model: server offline', action: 'plugin', busy: false }
+  }
+}
+
+/** " (42 s of about 90 s)" or " (42 s)" or "". */
+export function loadingProgress(p: LocalStatus['loading']): string {
+  if (!p) return ''
+  const t = (s: number) => (s >= 90 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`)
+  return p.expectedS ? ` (${t(p.elapsedS)} of about ${t(p.expectedS)})` : ` (${t(p.elapsedS)})`
+}
+
+/** A refused start that offers ways out: which buttons to draw. */
+export interface StartRefusal { message: string; options: Array<'cpu' | 'anyway'> }
+export function startRefusal(code: string | undefined, error: string | undefined, body: any): StartRefusal | null {
+  if (code !== 'gpu_tight' && code !== 'no_memory') return null
+  const options = (Array.isArray(body?.options) ? body.options : []).filter((o: unknown): o is 'cpu' | 'anyway' => o === 'cpu' || o === 'anyway')
+  return { message: error ?? 'Loading the local model now would squeeze something else.', options }
+}

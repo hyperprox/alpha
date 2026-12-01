@@ -39,6 +39,8 @@ export interface OperatorSettings {
   priceOverrides: Partial<Record<Tier, Price>>
   /** How sure the local model's tier scoring must be (0.4 to 1) before it picks the start tier; below it the class rules decide. */
   scoreMinConfidence: number
+  /** Minutes a local model that HyperProx started may sit idle before it is unloaded and the GPU goes back to the others. 0 keeps it loaded. */
+  localAutoUnloadMin: number
 }
 
 export const DEFAULT_MODELS: Record<Tier, string> = {
@@ -66,6 +68,7 @@ export function defaultSettings(): OperatorSettings {
     repeatWindowMin: 120,
     priceOverrides: {},
     scoreMinConfidence: 0.6,
+    localAutoUnloadMin: 15,
   }
 }
 
@@ -104,6 +107,7 @@ export function normalizeSettings(input: unknown): OperatorSettings {
     repeatWindowMin: Math.round(num(i.repeatWindowMin, d.repeatWindowMin, 1, 10_080)),
     priceOverrides,
     scoreMinConfidence: num(i.scoreMinConfidence, d.scoreMinConfidence, 0.4, 1),
+    localAutoUnloadMin: Math.round(num(i.localAutoUnloadMin, d.localAutoUnloadMin, 0, 1440)),
   }
 }
 
