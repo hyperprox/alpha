@@ -28,6 +28,7 @@ know or do before they install. Newest entry at the top.
 - Packages held on purpose are listed as "held by policy" and no longer count as being behind.
 - When a run finishes, the report and the Discord message name every machine still behind and the packages kept back, and say how many machines were updated. One message per run.
 - Pressing Update twice joins the run already going instead of failing.
+- The Updates page no longer counts packages held on purpose as behind. The Discord history now keeps what each message said, and repeated identical Updates available or paused messages are sent once.
     - Technical: node and guest upgrades use `apt-get upgrade --with-new-pkgs`; `UpdatesNode.heldPending` / `keptBack`, `UpdatesReport.leftBehind`; `POST /api/updates/jobs` returns 200 `{ joined: true }` for the same ask while a job is active.
 
 ## 2026-12-01 — Start the local AI model from the AI panel

@@ -135,3 +135,28 @@ test('a node with nothing left is reported as left behind: nothing, and held-onl
   assert.equal(j.report!.leftBehind, undefined)
   assert.doesNotMatch(j.report!.summary, /Still behind/)
 })
+
+// --- check page and Discord noise ----------------------------------------------------------------------------
+import { targetsOf, buildMessage } from '../src/lib/updates/check'
+
+test('held by policy is not behind on the page; kept back for another reason is', () => {
+  const t = targetsOf({ refreshedAt: 'x', guests: [], nodes: [
+    node('gpu-node', { pending: [{ name: 'proxmox-kernel-7.0', from: '1', to: '2' }], heldPending: ['proxmox-kernel-7.0'], held: ['proxmox-kernel-7.0'] }),
+    node('node-b', { pending: [], keptBack: ['libfoo2'] }),
+  ] })
+  assert.equal(t.find(x => x.name === 'gpu-node'), undefined)
+  assert.equal(t.find(x => x.name === 'node-b')!.held, 1)
+})
+
+test('a run that pauses twice for the same reason sends one paused message', async () => {
+  const fake = new FakeCluster({ nodes: [fnode('node-a', { pending: [pkg('curl', '8.1-2', '8.1-1')] })] })
+  fake.inject = (w, c) => (/apt-get -y -q .* (dist-)?upgrade( --with-new-pkgs)?$/.test(c) ? { code: 100, output: 'dpkg error', timedOut: false } : undefined)
+  const published: any[] = []
+  const store = new MemoryStore()
+  const runner = new UpdatesRunner({ store, exec: fake, loadPolicy: policyLoad('nodes:\n  default: { upgrade: dist-upgrade, reboot: auto }\nguests:\n  default: { reboot: if-required }\n'), timing: FAST, hostname: 'not-a-guest', publish: async e => { published.push(e) } })
+  const job = await runner.start('run', 'manual'); await runner.idle(); await runner.idle()
+  const paused = () => published.filter(p => p.type === 'updates.job.paused').length
+  const first = paused()
+  await runner.resume(job.id).catch(() => undefined); await runner.idle(); await runner.idle()
+  assert.ok(paused() <= Math.max(first, 1), 'same pause, same job: not announced again')
+})

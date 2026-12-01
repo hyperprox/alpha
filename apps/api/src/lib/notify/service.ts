@@ -72,6 +72,8 @@ export interface ChannelView {
 export interface DeliveryView {
   id: string; channelId: string; type: string; severity: Severity; title: string; status: string; attempts: number
   httpStatus: number | null; errorCode: string | null; createdAt: string; sentAt: string | null; text: string
+  /** The message as sent (its lines; never a webhook URL or a secret: the stored payload is already scrubbed). */
+  body: string
 }
 
 export interface NotifyServiceDeps {
@@ -447,6 +449,7 @@ export class NotifyService {
   async deliveries(channelId: string | undefined, limit = 50): Promise<DeliveryView[]> {
     return (await this.d.store.listOutbox({ channelId, limit: Math.min(Math.max(1, limit), 200) })).map(r => ({
       id: r.id, channelId: r.channelId, type: r.type, severity: r.severity, title: unmarkPlain(r.payload?.title ?? ''), status: r.status,
+      body: unmarkPlain(Array.isArray(r.payload?.lines) ? r.payload.lines.join('\n') : ''),
       attempts: r.attempts, httpStatus: r.httpStatus, errorCode: r.errorCode, createdAt: r.createdAt.toISOString(), sentAt: iso(r.sentAt),
       text: r.status === 'sent' ? describeResult({ ok: true, status: r.httpStatus ?? undefined })
         : r.status === 'failed' ? describeResult({ ok: false, status: r.httpStatus ?? undefined, code: r.errorCode ?? undefined })

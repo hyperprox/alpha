@@ -207,6 +207,7 @@ export class UpdatesRunner {
   private timing: RunnerTiming
   private driving: Promise<void> = Promise.resolve()
   private cancelRequested = new Set<string>()
+  private pausedTold = new Map<string, string>()
   /** Plan hashes a manual run was confirmed against, and what to do once it runs, by job id (see plan-hash.ts). */
   private expectedHash = new Map<string, { hash: string; actor?: string }>()
   private onRunning = new Map<string, (jobId: string) => Promise<void> | void>()
@@ -2212,6 +2213,9 @@ export class UpdatesRunner {
     if (!await this.transition(jobId, ['running'], { status: 'paused', pauseReason: reason })) return
     await this.store.audit('updates.job.paused', jobId, { reason })
     const steps = await this.store.getSteps(jobId)
+    // One message per pause: the same reason on the same job is not announced again.
+    if (this.pausedTold.get(jobId) === reason) return
+    this.pausedTold.set(jobId, reason)
     await this.announce({
       type: 'updates.job.paused', severity: reportSeverity('paused', steps), title: 'Updates paused',
       lines: [`${reason.replace(/\.$/, '')}.`, 'Resume or cancel it on the Updates page.'],
@@ -2228,7 +2232,7 @@ export class UpdatesRunner {
     const claimed = await this.store.transitionJob(jobId, from, { status, finishedAt: new Date(this.exec.now()), pauseReason: status === 'done' ? null : (reason ?? null) })
     if (!claimed) return null
     this.cancelRequested.delete(jobId)
-    this.expectedHash.delete(jobId); this.onRunning.delete(jobId)
+    this.expectedHash.delete(jobId); this.onRunning.delete(jobId); this.pausedTold.delete(jobId)
     for (const s of await this.store.getSteps(jobId)) {
       if (s.status === 'pending') await this.setStep(s, { status: 'skipped', reason: status === 'cancelled' ? 'cancelled' : 'the run stopped before this step' })
     }

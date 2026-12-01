@@ -42,6 +42,8 @@ export interface CheckState {
   keys: Record<string, string[]>
   /** What the last message covered, and when it went. */
   notified: { at: string | null; keys: string[] }
+  /** The last `updates.available` text sent (a hash) and when: the same text is not sent again within a day. */
+  lastMsg?: { hash: string; at: string }
   /**
    * An Updates job ended at this time and no check has started since. Kept in the file so that a restart of HyperProx
    * (a deploy, a self-update) cannot lose a check that was owed: the numbers from before the job are never trusted.
@@ -87,11 +89,13 @@ export function targetsOf(inv: UpdatesInventory): UpdatesCheckTarget[] {
   const out: UpdatesCheckTarget[] = []
   for (const n of inv.nodes) {
     if (n.error && !n.pending.length) continue
-    const held = n.held?.length ?? 0
-    if (!n.pending.length && !held) continue
+    // Held by policy (held, required held, kernel on a kernel-pinned node) is not "behind"; kept back for other reasons is.
+    const offered = n.pending.filter(p => !n.heldPending?.includes(p.name))
+    const held = n.keptBack?.length ?? 0
+    if (!offered.length && !held) continue
     out.push({
-      kind: 'node', name: n.node, packages: n.pending.length,
-      security: n.pending.filter(p => p.security).map(p => p.name).sort(),
+      kind: 'node', name: n.node, packages: offered.length,
+      security: offered.filter(p => p.security).map(p => p.name).sort(),
       kernel: Boolean(n.preview?.kernel || n.kernelPending),
       rebootNeeded: Boolean(n.preview?.rebootAfter || n.rebootRequired),
       held,
@@ -562,8 +566,13 @@ export class UpdatesChecker {
     const msg = buildMessage(withNews, !isNew)
     if (!msg.lines?.length) return
     if (this.deps.publish) {
-      try { await this.deps.publish({ ...msg, fingerprint: 'updates.available' }) }
-      catch (e: any) { this.deps.log?.(`[updates] could not send the check message: ${e?.name ?? 'error'}`, 'warn'); return }
+      const hash = createHash('sha256').update(`${msg.title}\n${(msg.lines ?? []).join('\n')}`).digest('hex')
+      const repeat = state.lastMsg?.hash === hash && this.now().getTime() - Date.parse(state.lastMsg.at) < 86_400_000
+      if (!repeat) {
+        try { await this.deps.publish({ ...msg, fingerprint: 'updates.available' }) }
+        catch (e: any) { this.deps.log?.(`[updates] could not send the check message: ${e?.name ?? 'error'}`, 'warn'); return }
+        state.lastMsg = { hash, at: this.now().toISOString() }
+      }
     }
     if (sendFindings) state.notified = { at: this.now().toISOString(), keys: current }
   }
