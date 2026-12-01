@@ -557,7 +557,18 @@ detect_environment() {
   if [[ "${VIRT_TYPE}" == "lxc" ]]; then
     # Check overlay filesystem — this is the definitive test for Docker compatibility.
     # Overlay requires both privileged container AND nesting=1 in Proxmox.
-    if grep -q overlay /proc/filesystems 2>/dev/null; then
+    # /proc/filesystems only lists overlay once the module has been used, so a fresh container can say no
+    # while overlay works. Try a real mount instead.
+    _ovl_ok() {
+      grep -q overlay /proc/filesystems 2>/dev/null && return 0
+      local d; d="$(mktemp -d)" || return 1
+      mkdir -p "$d/l" "$d/u" "$d/w" "$d/m"
+      if mount -t overlay overlay -o "lowerdir=$d/l,upperdir=$d/u,workdir=$d/w" "$d/m" 2>/dev/null; then
+        umount "$d/m" 2>/dev/null; rm -rf "$d"; return 0
+      fi
+      rm -rf "$d"; return 1
+    }
+    if _ovl_ok; then
       ok "LXC container: privileged + nesting ✓"
     else
       warn "overlay filesystem not available — Docker will fail."

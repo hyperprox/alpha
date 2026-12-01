@@ -80,7 +80,7 @@ Then it does the work:
   own. WireGuard needs the `wireguard` kernel module loaded on the node; if it is not, the installer says so
   and skips it rather than load it.
 
-`-y` (or `HYPERPROX_YES=1`) takes every default. Without a terminal and without `-y`, it shows the
+`-y` (or `HYPERPROX_YES=1`) takes every default, except that it does not install monitoring software on your nodes unless you add `--host-monitoring`. Without a terminal and without `-y`, it shows the
 defaults and stops before creating anything. `--dry-run` looks and asks, shows the plan, and changes nothing.
 
 If the install stops part-way, because you pressed Ctrl+C or something failed, it removes what this run
@@ -117,6 +117,7 @@ curl -fsSL https://raw.githubusercontent.com/hyperprox/hyperprox/main/bootstrap.
 | `--skip-exporter` | | Answer no to watching node health |
 | `--skip-rapl` | | Answer no to power monitoring |
 | `--skip-gpu-exporter` | | Answer no to GPU monitoring |
+| `--host-monitoring` | | With `-y` or no terminal, answer yes to node health, power and GPU monitoring (without it they are not installed on your nodes) |
 | `--no-charts` | | Answer no to Prometheus and Grafana |
 | `--no-pve-metrics` | | Answer no to reading Proxmox's own metrics |
 | `--ai`, `--no-ai` | | Answer yes or no to a local AI assistant |

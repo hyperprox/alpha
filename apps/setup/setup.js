@@ -326,7 +326,7 @@ async function testProxmox(host, port, tokenId, tokenSecret) {
   const version  = await pveRequest(host, port, tokenId, tokenSecret, '/version')
   const nodes    = (await pveRequest(host, port, tokenId, tokenSecret, '/nodes') || []).slice().sort((a, b) => String(a.node).localeCompare(String(b.node)))
   const status   = await pveRequest(host, port, tokenId, tokenSecret, '/cluster/status')
-  const cluster  = status.find(e => e.type === 'cluster') || {}
+  const shape    = core.clusterShape(status, nodes, host)
 
   let runningVms = 0, runningCts = 0
   try {
@@ -379,12 +379,13 @@ async function testProxmox(host, port, tokenId, tokenSecret) {
   } catch {}
 
   return {
-    name:       cluster.name || host,
+    name:       shape.name,
+    standalone: shape.standalone,
     // /version answers { version: '9.2.26', release: '9.2' }: the release is the start of the version, so show the version once.
     version:    String(version.version || version.release || ''),
     nodes:      nodes || [],
-    quorate:    Boolean(cluster.quorate),
-    nodeCount:  (nodes || []).length,
+    quorate:    shape.quorate,
+    nodeCount:  shape.nodeCount,
     runningVms,
     runningCts,
     ceph,
@@ -841,10 +842,10 @@ function stepCluster(){
   return \`<div class="card">
     <div class="eyebrow">\${stepLabel(1, STEPS.length)}</div>
     <div class="card-title">Cluster detected ✓</div>
-    <div class="card-desc">HyperProx found your Proxmox cluster. Confirm the details look right before continuing.</div>
-    <div class="detect-row"><span>Cluster name</span><span style="font-family:'IBM Plex Mono',monospace">\${c.name}</span><span class="badge badge-ok">online</span></div>
+    <div class="card-desc">HyperProx found your Proxmox \${c.standalone ? 'server' : 'cluster'}. Confirm the details look right before continuing.</div>
+    <div class="detect-row"><span>\${c.standalone ? 'Server name' : 'Cluster name'}</span><span style="font-family:'IBM Plex Mono',monospace">\${c.name}</span><span class="badge badge-ok">online</span></div>
     <div class="detect-row"><span>Proxmox version</span><span style="font-family:'IBM Plex Mono',monospace">\${c.version}</span><span class="badge badge-ok">supported</span></div>
-    <div class="detect-row"><span>Nodes</span><span style="font-family:'IBM Plex Mono',monospace">\${c.nodeCount} nodes</span><span class="badge \${c.quorate?'badge-ok':'badge-warn'}">\${c.quorate?'quorate':'no quorum'}</span></div>
+    <div class="detect-row"><span>Nodes</span><span style="font-family:'IBM Plex Mono',monospace">\${c.nodeCount} \${c.nodeCount === 1 ? 'node' : 'nodes'}</span><span class="badge \${c.quorate?'badge-ok':'badge-warn'}">\${c.standalone?'standalone':(c.quorate?'quorate':'no quorum')}</span></div>
     <div class="detect-row"><span>Running workloads</span><span style="font-family:'IBM Plex Mono',monospace">\${c.runningVms} VMs · \${c.runningCts} CTs</span><span class="badge badge-ok">✓</span></div>
     \${c.ceph ? \`<div class="detect-row"><span>CEPH storage</span><span style="font-family:'IBM Plex Mono',monospace">\${c.ceph.pools} pools</span><span class="badge \${c.ceph.healthy?'badge-ok':'badge-warn'}">\${c.ceph.healthy?'healthy':(c.ceph.health==='HEALTH_ERR'?'error':'warning')}</span></div>\` : ''}
     <div class="node-grid">\${nodeCards}</div>

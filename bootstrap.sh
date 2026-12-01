@@ -49,7 +49,7 @@ WG_CTID=""         ; WG_CT_TRY=0        ; WG_PUB=""        ; WG_IP=""        ; W
 PW_FILE=""
 [ "${HYPERPROX_YES:-}" = 1 ] && ASSUME_YES=1
 # Answers: "" means ask (or take the default with -y); a flag below answers in advance.
-A_NODE_HEALTH=""   ; A_POWER=""         ; A_GPU=""
+A_NODE_HEALTH=""   ; A_POWER=""         ; A_GPU=""        ; HOST_MON_YES=0
 A_CHARTS=""        ; A_PVE_METRICS=""   ; A_DNS=""          ; A_AI=""          ; A_IGPU=""
 A_NODE_LOGIN=""    # yes: HyperProx gets its own SSH key on every node (Catalogue, Updates, VPN and Terminal need a node login)
 
@@ -527,6 +527,12 @@ open_answers() {
 # question (the setup wizard's words). SKIPPED is shown for a no: where to add it later.
 ask_yn() {
   local var="$1" def="$2" q="$3" what="$4" label="${5:-$3}" skipped="${6:-}" reply hint nl=1
+  # -y (or no terminal) takes the defaults, but never installs software on a Proxmox node by default:
+  # that needs a typed yes, or --host-monitoring.
+  if [ -z "${!var}" ] && { [ "$ASSUME_YES" -eq 1 ] || [ "$NO_TERMINAL" -eq 1 ]; } && [ "$HOST_MON_YES" -eq 0 ]; then
+    case "$var" in A_NODE_HEALTH|A_POWER|A_GPU) def=no; skipped="${skipped:-add --host-monitoring to switch on}";; esac
+  fi
+
   [ "$def" = yes ] && hint='[Y/n]' || hint='[y/N]'
   if [ -n "${!var}" ] || [ "$ASSUME_YES" -eq 1 ] || [ "$NO_TERMINAL" -eq 1 ]; then
     [ -n "${!var}" ] || printf -v "$var" '%s' "$def"
@@ -1082,10 +1088,10 @@ rollback() {
     fi
   fi
   if [ "$XTOKEN_TRY" -eq 1 ] && [ "$XTOKEN_EXISTED" -eq 0 ] && token_exists "$EXPORTER_TOKEN"; then
-    remove_token "$EXPORTER_TOKEN" && ok "Removed token root@pam!$EXPORTER_TOKEN" || warn "Could not remove token root@pam!$EXPORTER_TOKEN"
+    if remove_token "$EXPORTER_TOKEN"; then ok "Removed token root@pam!$EXPORTER_TOKEN"; else warn "Could not remove token root@pam!$EXPORTER_TOKEN"; fi
   fi
   if [ "$TOKEN_TRY" -eq 1 ] && [ "$TOKEN_EXISTED" -eq 0 ] && token_exists "$TOKEN_NAME"; then
-    remove_token "$TOKEN_NAME" && ok "Removed token root@pam!$TOKEN_NAME" || warn "Could not remove token root@pam!$TOKEN_NAME"
+    if remove_token "$TOKEN_NAME"; then ok "Removed token root@pam!$TOKEN_NAME"; else warn "Could not remove token root@pam!$TOKEN_NAME"; fi
   fi
   if [ "$NL_TRY" -eq 1 ] && [ -n "$NL_LINE" ]; then
     _ak=/root/.ssh/authorized_keys
@@ -1463,6 +1469,7 @@ main() {
       --ip) NET="$2"; shift 2;;
       --gateway) GATEWAY="$2"; shift 2;;
       --password) PASSWORD="$2"; shift 2;;
+      --host-monitoring) HOST_MON_YES=1; shift;;
       --skip-exporter) A_NODE_HEALTH=no; shift;;
       --skip-rapl) A_POWER=no; shift;;
       --skip-gpu-exporter) A_GPU=no; shift;;
@@ -2075,6 +2082,8 @@ main() {
   fi
   pct exec "$CTID" -- bash -c "curl -fsSL '$RAW_BASE/install.sh' -o /tmp/install.sh && $ui_env HYPERPROX_REF='$REF' HYPERPROX_REPO_URL='$REPO_URL_ARG' bash /tmp/install.sh < /dev/null" \
     || die "The HyperProx installer failed inside the container. To keep the container and look inside, re-run with --keep-on-failure."
+  # install.sh drew steps 6 to 10 itself; from here a failure belongs to the last step, not to step 5.
+  UI_STEP="$UI_STEPS"; UI_STEP_TITLE="Finishing the setup"
 
   # -------------------------------------------------------------------------
   #  9. Hand the container everything it would otherwise ask you for

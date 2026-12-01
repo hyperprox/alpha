@@ -57,7 +57,7 @@ test('bootstrapSummary: says what bootstrap did, from the row statuses', () => {
   assert.equal(core.bootstrapSummary(rows, 'taken 2 hours ago'),
     'When you ran bootstrap.sh: 2 set up on your nodes, 1 already in place, 3 checked from here, 1 skipped, 1 failed. Readings taken 2 hours ago.')
   assert.doesNotMatch(core.bootstrapSummary([{ status: 'ok' }], ''), /set up/, 'checks only: nothing claimed as done')
-  assert.equal(core.bootstrapSummary([], ''), 'bootstrap.sh ran but recorded no results.')
+  assert.equal(core.bootstrapSummary([], ''), 'bootstrap.sh ran and changed nothing on your nodes.')
 })
 
 test('statusLabel: a check is "checked", not "done"', () => {

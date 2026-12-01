@@ -21,6 +21,17 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-01 — Installing on a single standalone Proxmox server
+
+### Fixed
+- The one-command installer no longer stops at the end, and undoes everything, on a Proxmox server that is not part of a cluster.
+- The installer's failure message names the right step, and no longer says a token was both removed and not removed.
+- The installer no longer warns that Docker will fail on a container where it works.
+- The setup wizard calls a single server a server, with its own name and one node, instead of "no quorum".
+
+### Changed
+- `bootstrap.sh -y` no longer installs monitoring software on your Proxmox nodes by default; add `--host-monitoring` to switch it on, or say yes when it asks.
+
 ## 2026-12-01 — A standard for every Catalogue app, and media libraries that are ready
 
 ### New
