@@ -17,8 +17,9 @@ import {
   GUEST_PENDING_SCRIPT, NODE_FACTS_COMMAND, guestDockerImagesScript, isCephPackage, isKernelPackage,
   parseDockerImages, parseGuestPending, parseNodeFacts, nodeSimulateCommand, parseAptSimulation, summariseNodeChanges,
   COMPOSE_LS_SCRIPT, parseComposeLs, composeImagesScript, parseComposeImages, composeKey, type ComposeProject,
-  type NodeFacts,
+  type NodeFacts, isGuardedKernelPackage,
 } from './commands'
+import { splitHeld } from './behind'
 import { type AppEnv, readGuestApps } from './apps'
 import { IGNORE_TAG, hasIgnoreTag } from '../guest-guard'
 import { EXCLUSIONS_UNKNOWN_NOTICE, lookInsideList, lookInsideReason } from './look-inside'
@@ -119,6 +120,7 @@ async function readNode(exec: UpdatesExecutor, policy: Policy, node: { name: str
   const errors: string[] = []
   let facts: NodeFacts | null = null
   let factsRead = false
+  let simKept: string[] = []
   const readFacts = async () => {
     factsRead = true
     try {
@@ -148,6 +150,7 @@ async function readNode(exec: UpdatesExecutor, policy: Policy, node: { name: str
         out.pending = parsed.changes.filter(c => c.action !== 'remove' && c.to)
           .map(c => ({ name: c.name, from: c.from, to: c.to as string, ...(c.security ? { security: true } : {}) }))
           .sort((a, b) => a.name.localeCompare(b.name))
+        simKept = parsed.keptBack
         const sum = summariseNodeChanges(parsed.changes)
         out.cephPending = out.pending.some(p => isCephPackage(p.name))
         out.kernelPending = sum.kernel
@@ -172,6 +175,14 @@ async function readNode(exec: UpdatesExecutor, policy: Policy, node: { name: str
     out.pinned = f.pinned
     if (pol.requireHolds.length) out.holdsOk = pol.requireHolds.every(h => f.holds.includes(h))
     if (pol.requirePin) out.pinOk = f.pinned === pol.requirePin
+    // Held by policy (held, required held, a kernel package on a node that keeps its kernel) is not "behind".
+    const guarded = Boolean(pol.requireHolds.length || pol.requirePin || f.pinned || f.holds.some(isGuardedKernelPackage))
+    const opts = { held: f.holds, requireHolds: pol.requireHolds, guarded }
+    const p = splitHeld(out.pending.map(x => x.name), opts)
+    const k = splitHeld(simKept, opts)
+    const held = [...new Set([...p.heldByPolicy, ...k.heldByPolicy])].sort()
+    if (held.length) out.heldPending = held
+    if (k.behind.length) out.keptBack = k.behind
   }
   if (!simulate) {
     const choice = effectiveUpgrade(policy, node.name, f)

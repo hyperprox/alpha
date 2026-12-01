@@ -13,6 +13,7 @@
 import type { UpdatesGuest, UpdatesInventory, UpdatesNode, UpdatesPlan, UpdatesStep } from './types'
 import { type Policy, guestPolicy, nodePolicy, unknownAppProviders } from './policy'
 import { isCephPackage } from './commands'
+import { leftOutNodeNotes } from './behind'
 import { appStepDetail } from './apps'
 import { selfMayUpdate } from './self-apps'
 import { compareVersions, isVersion } from '../app-updates/versions'
@@ -254,7 +255,8 @@ export function buildPlan(inv: UpdatesInventory, policy: Policy, ctx: PlanContex
       const verb = n.policy.upgrade
       // A node whose holds and pin are unknown is never proposed for an upgrade: unknown is not safe.
       if (n.factsUnknown) continue
-      const nonCeph = ctx.remote ? n.pending : n.pending.filter(p => !isCephPackage(p.name))
+      // Held by policy is never installed, so it never makes a node upgrade step.
+      const nonCeph = (ctx.remote ? n.pending : n.pending.filter(p => !isCephPackage(p.name))).filter(p => !n.heldPending?.includes(p.name))
       if (nonCeph.length) add(n.node, 'node-upgrade', `apt-get ${verb} (${nonCeph.length} package${nonCeph.length === 1 ? '' : 's'})`)
       if (n.kernelPending || n.rebootRequired || n.preview?.rebootAfter) {
         if (pol.reboot === 'manual') add(n.node, 'node-reboot', `${DETAIL.rebootManual} — left pending for a person`)
@@ -263,6 +265,17 @@ export function buildPlan(inv: UpdatesInventory, policy: Policy, ctx: PlanContex
       }
       if (n.kernelPending) add(n.node, 'kernel-cleanup', 'keep the running kernel, the pinned one and one fallback; apt clean')
     }
+  }
+
+  // A node never disappears from a plan silently: every online node without a step says why.
+  if (nodePhase) {
+    const planned = new Set(steps.map(s => s.target))
+    warnings.push(...leftOutNodeNotes(ordered, planned, node => {
+      const n = ordered.find(x => x.node === node)!
+      return n.factsUnknown ? 'its package holds and kernel pin could not be read'
+        : n.holdsOk === false ? 'required package holds are missing'
+        : n.pinOk === false ? 'the required kernel pin is not in place' : null
+    }))
   }
 
   // --- HyperProx itself, last ---------------------------------------------------------

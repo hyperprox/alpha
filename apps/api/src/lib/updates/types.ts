@@ -61,6 +61,10 @@ export type UpdatesNode = {
   isSelf:         boolean           // the node HyperProx itself runs on
   /** Packages on hold (`apt-mark showhold`): reported as held, never offered or installed. */
   held?:          string[]
+  /** Pending packages that are held by policy (held, required held, or a kernel package on a kernel-pinned node): never installed, so not "behind". */
+  heldPending?:   string[]
+  /** Packages `apt-get upgrade --with-new-pkgs` still keeps back, held ones excluded: a node with any is behind. */
+  keptBack?:      string[]
   /** apt's own simulation of the node upgrade (remote clusters). */
   preview?:       UpdatesNodePreview
   /** A one-node server with no cluster: no quorum or HA to check. */
@@ -421,6 +425,8 @@ export type UpdatesReport = {
   changed:       { target: string; packages: number }[]
   skipped:       { target: string; reason: string }[]
   rebootsPending: string[]
+  /** Machines a run left behind (or held by policy), with the packages and why. */
+  leftBehind?:   { target: string; heldByPolicy: string[]; keptBack: string[]; pending: string[] }[]
   /** A run of chosen targets: each item's outcome. */
   items?:        UpdatesItemOutcome[]
 }

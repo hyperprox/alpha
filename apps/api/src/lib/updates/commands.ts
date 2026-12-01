@@ -46,7 +46,7 @@ export function parsePveAptList(rows: unknown): UpdatesPkgChange[] {
  */
 export const GUEST_PENDING_SCRIPT = [
   'command -v apt-get >/dev/null 2>&1 || { echo HP_NO_APT; exit 0; }',
-  'if sim=$(LC_ALL=C apt-get -s -o Debug::NoLocking=1 upgrade 2>/dev/null); then',
+  'if sim=$(LC_ALL=C apt-get -s -o Debug::NoLocking=1 upgrade --with-new-pkgs 2>/dev/null); then',
   '  inst=" $(printf \'%s\\n\' "$sim" | awk \'/^Inst /{n=$2; sub(/:.*/, "", n); printf "%s ", n}\') "',
   'else inst=ALL; fi',
   'LC_ALL=C apt list --upgradable 2>/dev/null | grep -v "^Listing" | while IFS= read -r l; do',
@@ -86,7 +86,8 @@ export const GUEST_REFRESH_SCRIPT = `${APT_ENV}\napt-get update -q`
 export const GUEST_UPGRADE_SCRIPT = [
   APT_ENV,
   'set -e',
-  `apt-get -y -q ${CONFOLD} upgrade`,
+  // --with-new-pkgs: installs the new dependencies a plain `upgrade` keeps a package back for; still removes nothing.
+  `apt-get -y -q ${CONFOLD} upgrade --with-new-pkgs`,
   'apt-get -y -q autoremove',
   '[ -f /var/run/reboot-required ] && echo HP_REBOOT_REQUIRED || true',
 ].join('\n')
@@ -219,12 +220,32 @@ export function parseNodeFacts(output: string): NodeFacts | null {
 }
 
 /**
+ * The apt words for a node's verb. `upgrade` carries --with-new-pkgs: it installs the new dependencies a plain
+ * `upgrade` keeps a package back for, and still never removes a package, never touches a hold and never moves a pin.
+ */
+function nodeVerbWords(policyUpgrade: 'upgrade' | 'dist-upgrade'): string {
+  return policyUpgrade === 'dist-upgrade' ? 'dist-upgrade' : 'upgrade --with-new-pkgs'
+}
+
+/** The package names apt lists under "The following packages have been kept back:" (held ones included). */
+export function parseKeptBack(output: string): string[] {
+  const out: string[] = []
+  let on = false
+  for (const raw of output.split('\n')) {
+    if (/^The following packages have been kept back:/.test(raw)) { on = true; continue }
+    if (on && /^\s+\S/.test(raw)) { out.push(...raw.trim().split(/\s+/).map(n => n.replace(/:.*/, ''))); continue }
+    on = false
+  }
+  return [...new Set(out)].sort()
+}
+
+/**
  * The node upgrade line. The only place `dist-upgrade` can come from, and it
  * takes the NODE'S POLICY, not a plan step: a node whose policy says `upgrade`
  * cannot be given anything else, whatever a stored plan claims.
  */
 export function nodeUpgradeCommand(policyUpgrade: 'upgrade' | 'dist-upgrade'): string {
-  const verb = policyUpgrade === 'dist-upgrade' ? 'dist-upgrade' : 'upgrade'
+  const verb = nodeVerbWords(policyUpgrade)
   return withCephStartGuard(`apt-get -y -q ${CONFOLD} ${verb}`)
 }
 
@@ -233,7 +254,7 @@ export function nodeUpgradeCommand(policyUpgrade: 'upgrade' | 'dist-upgrade'): s
  * the line ends with it so that nothing matching the real upgrade line can be mistaken for it.
  */
 export function nodeSimulateCommand(policyUpgrade: 'upgrade' | 'dist-upgrade'): string {
-  const verb = policyUpgrade === 'dist-upgrade' ? 'dist-upgrade' : 'upgrade'
+  const verb = nodeVerbWords(policyUpgrade)
   return `${APT_ENV}; apt-get -s -q -o Debug::NoLocking=1 ${CONFOLD} ${verb} 2>&1; echo "HP_SIM_END $?"`
 }
 
@@ -247,7 +268,7 @@ export interface AptSimChange {
  * `Inst`/`Remv`/`Purg` lines of `apt-get -s`. The shell exits 0 whatever apt did (echo runs last), so apt's own
  * status is the number after the marker: anything but 0, or no marker at all, is an error quoting apt's E: lines.
  */
-export function parseAptSimulation(output: string): { changes: AptSimChange[]; error?: undefined } | { changes: null; error: string } {
+export function parseAptSimulation(output: string): { changes: AptSimChange[]; keptBack: string[]; error?: undefined } | { changes: null; error: string } {
   const lines = output.split('\n').map(l => l.trim())
   const marker = lines.map(l => /^HP_SIM_END (\d+)$/.exec(l)).find(Boolean)
   const errors = lines.filter(l => /^E: /.test(l)).join('; ')
@@ -265,7 +286,7 @@ export function parseAptSimulation(output: string): { changes: AptSimChange[]; e
     m = /^(?:Remv|Purg) (\S+)(?: \[([^\]]+)\])?/.exec(l)
     if (m) out.push({ name: m[1].replace(/:.*/, ''), from: m[2] ?? null, to: null, action: 'remove' })
   }
-  return { changes: out }
+  return { changes: out, keptBack: parseKeptBack(output) }
 }
 
 /** Marks the policy-rc.d HyperProx writes, so a copy left by a killed run is recognised and replaced. */

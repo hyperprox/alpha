@@ -511,6 +511,14 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
       const hash = req.body?.planHash
       if (hash !== undefined && (typeof hash !== 'string' || !PLAN_HASH.test(hash) || mode !== 'run' || !select)) return sendRefusal(reply, 400, 'invalid_request', 'planHash is the hash /preview returned, for a run of chosen machines')
       const s = svc()
+      // Pressing Update twice (or from two tabs) joins the job already running instead of queueing or refusing a second one.
+      if (mode === 'run') {
+        const active = await s.store.activeJob().catch(() => null)
+        const same = (x: readonly string[] | undefined) => JSON.stringify([...(x ?? [])].sort())
+        // The same ask (same chosen machines) joins; a different one is still refused, so nobody believes it was queued.
+        const preparing = !active?.plan?.steps?.length   // a double-click lands before the first job has its plan
+        if (active && (preparing || same(select) === same((active.plan as { selection?: string[] } | null)?.selection))) return reply.status(200).send({ job: jobView(active, await s.store.getSteps(active.id)), joined: true })
+      }
       if (autoReboot && (mode !== 'run' || s.remote)) return sendRefusal(reply, 400, 'invalid_request', s.remote ? 'HyperProx does not reboot the nodes of a remote cluster on its own.' : 'Only a real run can ask for a reboot in the next window.')
       if (mode === 'run' && (s.remote || select || autoReboot) && !(await confirmed(req, reply))) return reply
       if (select) {

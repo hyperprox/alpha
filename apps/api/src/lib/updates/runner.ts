@@ -57,6 +57,7 @@ import { registerLongJob, endLongJob } from '../long-jobs'
 import { ActiveJobError, TERMINAL, jobView, stepView, type JobRecord, type StepRecord, type UpdatesStore } from './store'
 import type { UpdatesJobStatus } from './types'
 import type { NotifyEventInput, Severity } from '../notify/types'
+import { leftLine, parseLeft, leftSentence, isBehind, splitHeld, type LeftBehind } from './behind'
 import { auditBy } from '../http/request-actor'
 
 export class PolicyRequiredError extends Error {
@@ -1362,13 +1363,23 @@ export class UpdatesRunner {
       if (left.length) return { status: 'failed', reason: `upgraded, but apt still offers ${left.length} package${left.length === 1 ? '' : 's'}: ${left.map(p => p.name).join(', ')}${snapshot ? ` (snapshot ${snapshot})` : ''}`, output: tail(r.output + '\nstill offered:\n' + left.map(p => `${p.name} ${p.from ?? ''} -> ${p.to}`).join('\n')) }
       log('read-back: nothing left to upgrade (held and kept-back packages untouched)')
     }
+    // What the guest still has after the upgrade, said in the report: kept back or held (a guest cannot tell them apart).
+    let leftNote = ''
+    try {
+      const again = await this.exec.guestExec(guest, GUEST_PENDING_SCRIPT, undefined, 120_000)
+      if (again.code === 0) {
+        const pg = parseGuestPending(again.output)
+        const l = { heldByPolicy: [] as string[], keptBack: [...new Set(pg.keptBack)].sort(), pending: pg.pending.map(p => p.name).sort() }
+        if (l.keptBack.length || l.pending.length) leftNote = `\n${leftLine(l)}`
+      }
+    } catch { /* the report simply has no left-behind line for this guest */ }
     const wantsReboot = /HP_REBOOT_REQUIRED/.test(r.output)
     if (!(guest.type === 'qemu' && wantsReboot && guestPolicy(policy, guest.vmid).reboot === 'if-required')) {
-      return { status: 'ok', output: tail(r.output) + (wantsReboot ? '\n(reboot requested by the guest; policy does not reboot it)' : '') }
+      return { status: 'ok', output: tail(r.output) + leftNote + (wantsReboot ? '\n(reboot requested by the guest; policy does not reboot it)' : '') }
     }
     const reboot = await this.rebootGuest(guest, log)
     if (!reboot.ok) return { status: 'failed', reason: `upgraded, but the reboot failed: ${reboot.reason}`, output: tail(r.output) }
-    return { status: 'ok', output: tail(r.output) + '\nrebooted: ' + reboot.reason }
+    return { status: 'ok', output: tail(r.output) + leftNote + '\nrebooted: ' + reboot.reason }
   }
 
   /**
@@ -1712,7 +1723,7 @@ export class UpdatesRunner {
     if (!after.ok) return { status: 'failed', reason: `after the upgrade: ${after.reason} — not repaired; a person must look`, output: tail(said + r.output) }
     const kern = guardedNode ? kernelsChanged(before, afterFacts) : ''
     if (kern) return { status: 'failed', reason: `after the upgrade: ${kern} — not repaired; a person must look`, output: tail(said + r.output) }
-    if (!this.remote) return { status: 'ok', output: tail(said + r.output) }
+    if (!this.remote) return { status: 'ok', output: tail(said + r.output) + await this.leftBehindNote(node, verb, afterFacts, policy) }
 
     // Read-back (remote): every package where apt said it would land, held packages still held, the API answering.
     // The reason (which reaches the pause, the audit log and notifications) names packages only; versions and
@@ -1731,8 +1742,28 @@ export class UpdatesRunner {
     const reboot = this.rebootNeeded(afterFacts) ? ` A reboot is needed (${afterFacts.runningKernel ?? 'unknown'} is running); HyperProx does not reboot this node on its own.` : ''
     if (reboot) this.rebootPending.add(node)
     if (words.length) return { status: 'failed', reason: shortReason(`read-back after apt-get ${verb}: ${words.join('; ')}`, 400), output: tail(said + r.output + '\nread-back:\n' + details.join('\n')) }
-    return { status: 'ok', output: tail(said + r.output) + `\nread-back: ${changes.length} package${changes.length === 1 ? '' : 's'} at the expected versions; holds and pin unchanged.${reboot}` }
+    return { status: 'ok', output: tail(said + r.output) + `\nread-back: ${changes.length} package${changes.length === 1 ? '' : 's'} at the expected versions; holds and pin unchanged.${reboot}` + await this.leftBehindNote(node, verb, afterFacts, policy) }
   }
+
+  /**
+   * After a node upgrade: what apt would still do (a second simulation, read-only), as a marker line the report reads.
+   * Held-by-policy packages are named but are not "behind"; kept-back and still-pending ones are.
+   */
+  private async leftBehindNote(node: string, verb: 'upgrade' | 'dist-upgrade', facts: NodeFacts, policy: Policy): Promise<string> {
+    try {
+      const sim = await this.exec.nodeExec(node, nodeSimulateCommand(verb), undefined, 10 * 60_000)
+      const parsed = sim.code === 0 ? parseAptSimulation(sim.output) : null
+      if (!parsed?.changes) return '\nleft behind: could not be checked after the upgrade'
+      const pol = nodePolicy(policy, node)
+      const guarded = Boolean(pol.requireHolds.length || pol.requirePin || facts.pinned || facts.holds.some(isGuardedKernelPackage))
+      const o = { held: facts.holds, requireHolds: pol.requireHolds, guarded }
+      const pend = splitHeld(parsed.changes.filter(c => c.action !== 'remove').map(c => c.name), o)
+      const kept = splitHeld(parsed.keptBack, o)
+      const line = { heldByPolicy: [...new Set([...pend.heldByPolicy, ...kept.heldByPolicy])].sort(), keptBack: kept.behind, pending: pend.behind }
+      return line.heldByPolicy.length || line.keptBack.length || line.pending.length ? `\n${leftLine(line)}` : '\nleft behind: nothing'
+    } catch (e: any) { return `\nleft behind: could not be checked (${e?.message ?? e})` }
+  }
+
 
   private rebootNeeded(f: NodeFacts): boolean { return nodeRebootNeeded(f) }
 
@@ -2220,6 +2251,8 @@ export class UpdatesRunner {
       type: 'updates.job.finished', severity, title,
       lines: [
         `${count('ok')} steps ok, ${count('skipped')} skipped, ${count('failed')} failed.`,
+        ...(rep.changed.length ? [`Updated: ${rep.changed.map(c => `${c.target} (${c.packages})`).join(', ')}.`] : ['Nothing was updated.']),
+        ...(rep.leftBehind ?? []).map(l => isBehind(l) ? `Still behind: ${leftSentence(l)}.` : `Held by policy, not behind: ${l.target} (${l.heldByPolicy.join(', ')}).`),
         ...safety.map(x => `${x.target}: ${withoutSafetyNote(x.detail) || x.action} ${x.reason}`),
         ...(reason && status !== 'done' ? [`${reason.replace(/\.$/, '')}.`] : []),
         ...(rep.rebootsPending.length ? [`Reboot pending: ${rep.rebootsPending.join(', ')}.`] : []),
@@ -2236,6 +2269,13 @@ export class UpdatesRunner {
       if (s.action === 'self' && detailKey(s) !== DETAIL.selfGuest) continue
       changed.set(s.target, (changed.get(s.target) ?? 0) + n)
     }
+    const left = new Map<string, LeftBehind>()
+    for (const s of steps.filter(x => x.status === 'ok' && ['apt', 'node-upgrade', 'node-packages', 'apt-packages'].includes(x.action))) {
+      const l = parseLeft(s.target, s.output)
+      if (l) left.set(s.target, l)
+    }
+    const leftBehind = [...left.values()]
+    const behindNow = leftBehind.filter(isBehind)
     const skipped = steps.filter(s => s.status === 'skipped' && s.reason).map(s => ({ target: s.target, reason: `${s.action}: ${s.reason}` }))
     const count = (st: string) => steps.filter(s => s.status === st).length
     const pending = [...this.rebootPending].sort()
@@ -2251,7 +2291,10 @@ export class UpdatesRunner {
       summary: `${head}: ${count('ok')} ok, ${count('skipped')} skipped, ${count('failed')} failed.` +
         (reason && status !== 'done' ? ` ${reason}.` : '') +
         (safety.length ? ` Skipped for safety, nothing restarted: ${safety.map(s => `${withoutSafetyNote(s.detail) || s.action} on ${s.target}`).join(', ')}.` : '') +
-        (pending.length ? ` Reboot pending: ${pending.join(', ')}.` : ''),
+        (pending.length ? ` Reboot pending: ${pending.join(', ')}.` : '') +
+        (behindNow.length ? ` Still behind after the run: ${behindNow.map(leftSentence).join(' | ')}.` : '') +
+        (leftBehind.length > behindNow.length ? ` Held by policy, not behind: ${leftBehind.filter(l => !isBehind(l)).map(l => `${l.target} (${l.heldByPolicy.join(', ')})`).join(', ')}.` : ''),
+      ...(leftBehind.length ? { leftBehind } : {}),
       changed: [...changed].map(([target, packages]) => ({ target, packages })),
       skipped,
       rebootsPending: pending,

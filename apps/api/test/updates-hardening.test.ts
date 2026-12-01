@@ -122,7 +122,7 @@ test('B1: the production executor rejects null and non-array answers on every re
 test('B2: two Resumes at once: exactly one wins, the failed step runs once more, never skipped', async () => {
   const fake = cluster()
   let fail = true
-  fake.inject = (w, c) => (fail && w === 'node-a' && /apt-get .* (dist-)?upgrade$/.test(c) ? { code: 100, output: 'held packages', timedOut: false } : undefined)
+  fake.inject = (w, c) => (fail && w === 'node-a' && /apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/.test(c) ? { code: 100, output: 'held packages', timedOut: false } : undefined)
   const { runner, store } = setup(fake)
   const job = await runner.start('run', 'schedule'); await settle(runner)
   assert.equal((await store.getJob(job.id))!.status, 'paused')
@@ -132,19 +132,19 @@ test('B2: two Resumes at once: exactly one wins, the failed step runs once more,
   assert.ok(results.some(r => r.status === 'rejected' && r.reason instanceof JobStateError))
   await settle(runner)
   assert.equal((await store.getJob(job.id))!.status, 'done')
-  assert.equal(fake.cmds('node-a').filter(c => /apt-get .* (dist-)?upgrade$/.test(c)).length, 2, 'one failure, one retry')
+  assert.equal(fake.cmds('node-a').filter(c => /apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/.test(c)).length, 2, 'one failure, one retry')
 })
 
 test('B2: a failed node step is a hard stop even if execute() is entered again', async () => {
   const fake = cluster()
-  fake.inject = (w, c) => (w === 'node-a' && /apt-get .* (dist-)?upgrade$/.test(c) ? { code: 100, output: 'boom', timedOut: false } : undefined)
+  fake.inject = (w, c) => (w === 'node-a' && /apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/.test(c) ? { code: 100, output: 'boom', timedOut: false } : undefined)
   const { runner, store } = setup(fake)
   const job = await runner.start('run', 'schedule'); await settle(runner)
   // Force the job back to running without resetting the failed step, as a racing second execute would see it.
   await store.updateJob(job.id, { status: 'running' })
   await (runner as any).execute(job.id)
   assert.equal((await store.getJob(job.id))!.status, 'paused')
-  assert.equal(fake.ran(/apt-get .* (dist-)?upgrade$/, 'node-b'), false, 'the next node was not reached')
+  assert.equal(fake.ran(/apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/, 'node-b'), false, 'the next node was not reached')
 })
 
 for (const order of ['confirm-first', 'cancel-first'] as const) {
@@ -224,7 +224,7 @@ test('B4: a guest step interrupted by a restart is failed, holds the node phase,
   await second.runner.resume(job.id); await settle(second.runner)
   assert.equal((await store.getJob(job.id))!.status, 'done')
   assert.equal(fake.calls.filter(c => c.where === '101' && c.cmd === 'guest:apt').length, 1, 'retried once')
-  assert.ok(fake.calls.findIndex(c => c.where === '101' && c.cmd === 'guest:apt') < fake.calls.findIndex(c => /apt-get .* (dist-)?upgrade$/.test(c.cmd)),
+  assert.ok(fake.calls.findIndex(c => c.where === '101' && c.cmd === 'guest:apt') < fake.calls.findIndex(c => /apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/.test(c.cmd)),
     'the guest finished before any node was touched')
 })
 

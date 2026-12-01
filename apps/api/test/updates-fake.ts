@@ -311,13 +311,13 @@ export class FakeCluster implements UpdatesExecutor {
       return ok([...n.pending.filter(p => names.includes(p.name)), ...(n.simExtra ?? [])]
         .map(p => (p.from === null ? `Inst ${p.name} (${p.to} stable [amd64])` : `Inst ${p.name} [${p.from}] (${p.to} stable [amd64])`)).concat('HP_SIM_END 0').join('\n'))
     }
-    if (/apt-get -s .*upgrade 2>&1; echo "HP_SIM_END \$\?"$/.test(cmd)) {
+    if (/apt-get -s .*upgrade( --with-new-pkgs)? 2>&1; echo "HP_SIM_END \$\?"$/.test(cmd)) {
       // As the real shell answers: apt's lines (stderr folded in), then the marker with apt's exit status;
       // the command as a whole exits 0 because echo ran last.
       if (n.simFail) return ok([...n.simFail, 'HP_SIM_END 100'].join('\n'))
       return ok([...n.pending, ...(n.simExtra ?? [])].map(p => `Inst ${p.name} [${p.from ?? '0'}] (${p.to} stable [amd64])`).concat('HP_SIM_END 0').join('\n'))
     }
-    if (/apt-get .* (dist-)?upgrade$/.test(cmd) || /--only-upgrade install/.test(cmd)) {
+    if (/apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/.test(cmd) || /--only-upgrade install/.test(cmd)) {
       const ceph = /--only-upgrade install/.test(cmd)
       const named = (p: UpdatesPkgChange) => cmd.includes(`'${p.name}='`) || cmd.includes(`'${p.name}'`)
       for (const p of n.pending.filter(p => ceph ? named(p) : true)) {

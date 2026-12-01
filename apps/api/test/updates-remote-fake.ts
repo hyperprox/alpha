@@ -44,7 +44,7 @@ export class RemoteFake extends FakeCluster {
       const have = this.installed.get(name) ?? new Map()
       return { code: 0, timedOut: false, output: ['HP_VERSIONS_BEGIN', ...[...have].map(([p, v]) => `${p} ${v} ii `), 'HP_VERSIONS_END'].join('\n') }
     }
-    if (/apt-get .* (dist-)?upgrade$/.test(cmd)) {
+    if (/apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/.test(cmd)) {
       const n = this.nodes.find(x => x.name === name)!
       const have = this.installed.get(name) ?? new Map<string, string>()
       for (const p of n.pending) if (p.name !== this.leaveBehind) have.set(p.name, p.to)

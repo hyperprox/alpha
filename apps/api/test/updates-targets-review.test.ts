@@ -168,7 +168,7 @@ test('B3 scenario C: proxmox-kernel-helper pending on the guarded node: the whol
   const u = step(steps, 'gpu-node', 'node-upgrade')!
   assert.equal(u.status, 'failed')
   assert.match(u.reason!, /refusing: .*proxmox-kernel-helper moves the kernel/)
-  assert.equal(fake.cmds('gpu-node').some(c => /apt-get -y -q .* upgrade$/m.test(c)), false, 'nothing was installed')
+  assert.equal(fake.cmds('gpu-node').some(c => /apt-get -y -q .* upgrade --with-new-pkgs$/m.test(c)), false, 'nothing was installed')
 })
 
 test('B4: two compose projects in one directory stay apart, each with its own name and every file', async () => {
@@ -305,6 +305,6 @@ test('follow-up 2: a chosen node with any hold at all gets apt-get upgrade, neve
   const { steps } = await confirm(runner, store, id)
   assert.equal(steps.find(s => s.action === 'node-upgrade')!.status, 'ok')
   const cmds = fake.cmds('node-a')
-  assert.ok(cmds.some(c => /apt-get -y -q .* upgrade$/m.test(c)))
+  assert.ok(cmds.some(c => /apt-get -y -q .* upgrade --with-new-pkgs$/m.test(c)))
   assert.equal(cmds.some(c => /dist-upgrade|full-upgrade/.test(c)), false, cmds.filter(c => /upgrade/.test(c)).join('\n'))
 })

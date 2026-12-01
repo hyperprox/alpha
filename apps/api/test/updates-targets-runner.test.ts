@@ -116,7 +116,7 @@ test('the guarded node: a chosen whole-node update gets apt-get upgrade even tho
   const { job } = await run(runner, store, ['node:gpu-node'])
   assert.equal(job.status, 'done', job.pauseReason ?? '')
   const cmds = fake.cmds('gpu-node')
-  assert.ok(cmds.some(c => /apt-get -y -q .* upgrade$/m.test(c)), 'upgraded')
+  assert.ok(cmds.some(c => /apt-get -y -q .* upgrade --with-new-pkgs$/m.test(c)), 'upgraded')
   assert.equal(cmds.some(c => /\b(dist-upgrade|full-upgrade)\b/.test(c) && !/apt-get -s/.test(c)), false, cmds.join('\n'))
   assert.equal(cmds.some(c => /apt-get -s .*dist-upgrade/.test(c)), false, 'not even simulated')
 })

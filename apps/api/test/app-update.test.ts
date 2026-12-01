@@ -258,14 +258,14 @@ test('starting it: an API token is refused; without a confirmation nothing runs;
   assert.deepEqual(job.steps.filter((s: any) => s.target === '101').map((s: any) => `${s.action}:${s.status}`), ['preflight:ok', 'snapshot:ok', 'app:ok'])
 })
 
-test('one job at a time: a second start while one is active is refused with the running job named', async () => {
+test('one job at a time: a second identical press joins the running job instead of queueing another', async () => {
   const cookie = await admin(); await reconfirm(cookie)
   const p = (await app.inject({ method: 'GET', url: PLAN, headers: { cookie } })).json()
   const body = { mode: 'run', select: p.select, approve: p.approve, planHash: p.planHash }
   const a = await app.inject({ method: 'POST', url: '/api/updates/jobs', headers: { cookie }, payload: { ...body, planHash: undefined } })
   assert.equal(a.statusCode, 201, a.body)
   const b = await app.inject({ method: 'POST', url: '/api/updates/jobs', headers: { cookie }, payload: { ...body, planHash: undefined } })
-  assert.equal(b.statusCode, 409); assert.equal(b.json().code, 'job_active'); assert.equal(b.json().runningJobId, a.json().job.id)
+  assert.equal(b.statusCode, 200); assert.equal(b.json().joined, true); assert.equal(b.json().job.id, a.json().job.id, 'a second press joins the running job')
   await settle()
 })
 

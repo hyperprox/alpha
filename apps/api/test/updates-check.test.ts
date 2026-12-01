@@ -48,7 +48,7 @@ test('read-only: lists are refreshed and apt only simulates; nothing is installe
     assert.ok(!f.ran(/apt-get -y|apt-mark (un)?hold\b|proxmox-boot-tool kernel (un)?pin|systemctl reboot|dist-upgrade$|snapshot/), 'nothing changed')
     assert.ok(!f.cmds().some(c => c === 'guest:apt' || c.startsWith('snapshot ')))
   }
-  assert.ok(home.ran(/apt-get -s .* upgrade 2>&1/) && !home.ran(/apt-get -s .* dist-upgrade/), 'the home node policy (upgrade only) decides what is simulated')
+  assert.ok(home.ran(/apt-get -s .* upgrade --with-new-pkgs 2>&1/) && !home.ran(/apt-get -s .* dist-upgrade/), 'the home node policy (upgrade only) decides what is simulated')
   assert.ok(remote.ran(/apt-get -s .* dist-upgrade/), 'the remote gets its own (dist-upgrade) policy')
   assert.deepEqual(remote.refused, [], 'every remote command passed the script guard')
 })

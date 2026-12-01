@@ -89,7 +89,7 @@ test('a node whose policy says upgrade can never get dist-upgrade, even from a t
   await store.updateStep(up.id, { detail: 'apt-get dist-upgrade (1 package)' })
   await runner.confirm(job.id); await settle(runner)
   const gpu = fake.cmds('gpu-node')
-  assert.ok(gpu.some(c => /apt-get .* (dist-)?upgrade$/.test(c)))
+  assert.ok(gpu.some(c => /apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/.test(c)))
   assert.equal(gpu.some(c => /dist-upgrade|full-upgrade/.test(c)), false)
   assert.ok(fake.cmds('node-b').some(c => /dist-upgrade$/.test(c)))
 })
@@ -99,7 +99,7 @@ test('manual run waits at awaiting-confirm and holds the lock; dry run executes 
   const { runner, store } = setup(fake)
   const job = await runner.start('run', 'manual'); await settle(runner)
   assert.equal((await store.getJob(job.id))!.status, 'awaiting-confirm')
-  assert.equal(fake.ran(/apt-get .* (dist-)?upgrade$/), false)
+  assert.equal(fake.ran(/apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/), false)
   await assert.rejects(runner.start('dry-run'), (e: any) => e instanceof ActiveJobError && e.runningJobId === job.id)
   await runner.cancel(job.id); await settle(runner)
   assert.equal((await store.getJob(job.id))!.status, 'cancelled')
@@ -148,7 +148,7 @@ test('missing holds stop the run in preflight; never repaired', async () => {
 test('holds that disappear during the upgrade stop the run after installing', async () => {
   const fake = new FakeCluster({ nodes: [node('gpu-node', { holds: ['proxmox-default-kernel'], pinned: '7.0.1-1-pve' })] })
   const gpu = fake.nodes[0]
-  fake.inject = (_w, cmd) => { if (/apt-get .* (dist-)?upgrade$/.test(cmd)) gpu.holds = []; return undefined }
+  fake.inject = (_w, cmd) => { if (/apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/.test(cmd)) gpu.holds = []; return undefined }
   const { runner, store } = setup(fake, GPU_POLICY)
   const job = await runner.start('run', 'schedule'); await settle(runner)
   const j = (await store.getJob(job.id))!
@@ -226,11 +226,11 @@ test('Ceph restarts settle before moving on, and the OSD restart uses noout', as
 test('a node-upgrade failure pauses; resume retries it', async () => {
   const fake = cluster()
   let fail = true
-  fake.inject = (w, c) => (fail && w === 'node-a' && /apt-get .* (dist-)?upgrade$/.test(c) ? { code: 100, output: 'dpkg error', timedOut: false } : undefined)
+  fake.inject = (w, c) => (fail && w === 'node-a' && /apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/.test(c) ? { code: 100, output: 'dpkg error', timedOut: false } : undefined)
   const { runner, store } = setup(fake)
   const job = await runner.start('run', 'schedule'); await settle(runner)
   assert.equal((await store.getJob(job.id))!.status, 'paused')
-  assert.equal(fake.ran(/apt-get .* (dist-)?upgrade$/, 'node-b'), false, 'the next node waits')
+  assert.equal(fake.ran(/apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/, 'node-b'), false, 'the next node waits')
   fail = false
   await runner.resume(job.id); await settle(runner)
   assert.equal((await store.getJob(job.id))!.status, 'done')
@@ -346,7 +346,7 @@ test('cancel while running stops after the current step', async () => {
   await settle(runner)
   const j = (await store.getJob(job.id))!
   assert.equal(j.status, 'cancelled')
-  assert.equal(fake.ran(/apt-get .* (dist-)?upgrade$/), false)
+  assert.equal(fake.ran(/apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/), false)
   assert.ok((await store.getSteps(job.id)).some(s => s.status === 'skipped' && s.reason === 'cancelled'))
 })
 
@@ -368,12 +368,12 @@ test('restart mid-job: paused (never auto-resumed); Resume continues without red
   const paused = (await store.getJob(job.id))!
   assert.equal(paused.status, 'paused')
   assert.match(paused.pauseReason!, /HyperProx restarted mid-job/)
-  assert.equal(fake.ran(/apt-get .* (dist-)?upgrade$/), false, 'nothing ran on its own')
+  assert.equal(fake.ran(/apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/), false, 'nothing ran on its own')
 
   await second.runner.resume(job.id); await settle(second.runner)
   assert.equal((await store.getJob(job.id))!.status, 'done')
   assert.equal(fake.calls.filter(c => c.cmd === 'guest:apt').length, 0, 'finished guest steps were not redone')
-  assert.ok(fake.ran(/apt-get .* (dist-)?upgrade$/, 'node-a'), 'the interrupted step was re-run')
+  assert.ok(fake.ran(/apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/, 'node-a'), 'the interrupted step was re-run')
 })
 
 test('restart before the plan existed: the job fails cleanly and frees the lock', async () => {
@@ -490,7 +490,7 @@ test('a finished run publishes one notification: info when all went well, with a
 
 test('a node-upgrade failure pauses the run and publishes one critical notification', async () => {
   const fake = cluster()
-  fake.inject = (w, c) => (w === 'node-a' && /apt-get .* (dist-)?upgrade$/.test(c) ? { code: 100, output: 'dpkg error', timedOut: false } : undefined)
+  fake.inject = (w, c) => (w === 'node-a' && /apt-get .* (dist-)?upgrade( --with-new-pkgs)?$/.test(c) ? { code: 100, output: 'dpkg error', timedOut: false } : undefined)
   const published: any[] = []
   const runner = new UpdatesRunner({ store: new MemoryStore(), exec: fake, loadPolicy: policyLoad(POLICY), timing: FAST, hostname: 'not-a-guest', publish: async e => { published.push(e) } })
   await runner.start('run', 'schedule'); await settle(runner)
@@ -522,7 +522,7 @@ test('garbled node facts (no hold or pin markers) are unknown: no plan step for 
   const out = await (runner as any).nodeUpgrade('x', 'gpu-node', parsePolicy(GPU_POLICY), () => {})
   assert.equal(out.status, 'failed')
   assert.match(out.reason, /refusing to upgrade gpu-node: .*could not be read/)
-  assert.equal(fake.cmds('gpu-node').some(c => /apt-get (-y )?.*(dist-)?upgrade$/.test(c) && !/-s /.test(c)), false)
+  assert.equal(fake.cmds('gpu-node').some(c => /apt-get (-y )?.*(dist-)?upgrade( --with-new-pkgs)?$/.test(c) && !/-s /.test(c)), false)
 })
 
 test('a node-facts command that exits non-zero is unknown, and a node outside the policy with unknown facts is never upgraded', async () => {

@@ -21,6 +21,15 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-01 — Updates say what they left behind
+### Fixed
+- Servers with a few packages held on purpose, such as a GPU server whose kernel is pinned, now get the packages that apt used to keep back for lack of a new dependency. It installs new dependencies but never removes anything, never touches a hold and never moves the kernel pin.
+- A server is never left out of an Updates plan without a line saying why: up to date, nothing it can install, or what is wrong.
+- Packages held on purpose are listed as "held by policy" and no longer count as being behind.
+- When a run finishes, the report and the Discord message name every machine still behind and the packages kept back, and say how many machines were updated. One message per run.
+- Pressing Update twice joins the run already going instead of failing.
+    - Technical: node and guest upgrades use `apt-get upgrade --with-new-pkgs`; `UpdatesNode.heldPending` / `keptBack`, `UpdatesReport.leftBehind`; `POST /api/updates/jobs` returns 200 `{ joined: true }` for the same ask while a job is active.
+
 ## 2026-12-01 — Start the local AI model from the AI panel
 
 ### New

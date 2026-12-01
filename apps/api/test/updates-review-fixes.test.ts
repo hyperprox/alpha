@@ -44,7 +44,7 @@ test('1a: a remote node with a hold gets apt-get upgrade in the preview, the pla
   assert.ok(j.plan.steps.some(s => s.action === 'node-upgrade' && /^apt-get upgrade /.test(s.detail ?? '')))
   assert.ok(j.plan.warnings.some(w => /pve1 has held packages \(pve-firmware\), so it gets apt-get upgrade/.test(w)))
   await runner.confirm(job.id); await runner.idle()
-  assert.ok(fake.ran(/apt-get -y -q .* upgrade$/) && !fake.ran(/apt-get -y -q .* dist-upgrade$/), 'never dist-upgrade on a held node')
+  assert.ok(fake.ran(/apt-get -y -q .* upgrade --with-new-pkgs$/) && !fake.ran(/apt-get -y -q .* dist-upgrade$/), 'never dist-upgrade on a held node')
   const up = (await store.getSteps(job.id)).find(s => s.action === 'node-upgrade')!
   assert.match(up.output ?? '', /so it gets apt-get upgrade/)
 })
