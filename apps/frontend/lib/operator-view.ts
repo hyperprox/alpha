@@ -5,7 +5,7 @@ import type { FixProposal } from '@/lib/ai-panel'
 export type Tier = 'local' | 'haiku' | 'sonnet' | 'opus'
 export const TIERS: Tier[] = ['local', 'haiku', 'sonnet', 'opus']
 
-export interface TierStatus { tier: Tier; enabled: boolean; model: string; cloud: boolean; configured: boolean; missing: string; ready: boolean }
+export interface TierStatus { tier: Tier; enabled: boolean; model: string; cloud: boolean; configured: boolean; missing: string; ready: boolean; health?: { state: 'ready' | 'loading' | 'not_running' | 'offline' | 'unconfigured'; detail: string; word: string } }
 export interface ChainStep { tier: Tier; model: string; outcome: 'answered' | 'error' | 'skipped'; confidence?: string; note?: string; costUsd?: number }
 export interface Spend { month: string; monthUsd: number; capUsd: number }
 
@@ -25,7 +25,7 @@ export function usedSentence(u: Used | undefined): string {
 export type OperatorResult =
   | { status: 'answered'; answer: string; tier: Tier; model: string; confidence: string; chain: ChainStep[]; notes: string[]; costUsd: number; redacted: boolean; localOnly: boolean; used?: Used; drafted?: { id: string; title: string }; proposals?: FixProposal[]; spend?: Spend }
   | { status: 'needs_approval'; tier: 'opus'; model: string; reason: string; promptPreview: string; approvalToken: string; chain: ChainStep[]; notes: string[]; partial?: { answer: string; tier: Tier; confidence: string } }
-  | { status: 'refused'; code: string; message: string; chain: ChainStep[]; notes: string[]; retryWith?: Tier }
+  | { status: 'refused'; code: string; message: string; chain: ChainStep[]; notes: string[]; retryWith?: Tier; fix?: { label: string; href: string } }
 
 export const tierWord = (t: Tier): string => (t === 'local' ? 'Local model' : t[0].toUpperCase() + t.slice(1))
 
@@ -38,7 +38,11 @@ export const TIER_BLURB: Record<Tier, string> = {
 
 export type LadderState = 'ready' | 'needs-setup' | 'off'
 export const ladderState = (t: TierStatus): LadderState => (!t.enabled ? 'off' : t.configured ? 'ready' : 'needs-setup')
+/** The local model's one-line state for the panel chip and the settings page. Empty for any other tier or before it is known. */
+export const localHealthLine = (t: TierStatus | undefined): string =>
+  t?.tier === 'local' && t.enabled && t.health ? `Local model: ${t.health.word}` : t?.tier === 'local' && t.enabled === false ? 'Local model: turned off' : ''
 export const ladderWord = (t: TierStatus): string =>
+  t.tier === 'local' && t.enabled && t.health && t.health.state !== 'ready' ? `Local model: ${t.health.word}` :
   ladderState(t) === 'ready' ? 'Ready' : ladderState(t) === 'off' ? 'Turned off' : `Needs ${t.missing || 'setup'}`
 
 export const usd = (n: number): string => `$${(Number.isFinite(n) ? n : 0).toFixed(n > 0 && n < 0.1 ? 4 : 2)}`

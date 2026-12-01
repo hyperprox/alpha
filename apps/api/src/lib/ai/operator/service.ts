@@ -2,6 +2,7 @@
 import type { OperatorStore } from './store'
 import { askOperator, monthSpend, type AskInput, type OperatorDeps, type OperatorResult, type TierCall } from './router'
 import { DEFAULT_PRICES, monthStart } from './pricing'
+import { localHealth, LOCAL_STATE_WORD, type LocalHealth } from './local-health'
 import { TIERS, isCloud, normalizeSettings, type OperatorSettings, type Tier } from './types'
 
 export interface ServiceDeps {
@@ -10,6 +11,10 @@ export interface ServiceDeps {
   vaultUnlocked: () => boolean
   /** Whether a key is stored for the local tier, and for Anthropic. Never the values. */
   localKeyStored: () => Promise<boolean>
+  /** The local tier's key, for the health probe only. Never returned or logged. */
+  localKey?: () => Promise<string>
+  /** Tests swap the probe; production uses the real, cached one. */
+  probe?: (baseUrl: string, model: string, apiKey: string | undefined, fresh: boolean) => Promise<LocalHealth>
   anthropicKeyStored: () => Promise<boolean>
   /** Vault writes, for a signed-in session only (lib/credentials.ts refuses an API token). */
   saveLocalKey: (value: string) => Promise<void>
@@ -30,6 +35,8 @@ export interface TierStatus {
   missing: string
   /** Enabled and configured. */
   ready: boolean
+  /** The local tier only: whether the server is up and the model is loaded. */
+  health?: LocalHealth & { word: string }
 }
 
 export class OperatorService {
@@ -58,12 +65,19 @@ export class OperatorService {
     return next
   }
 
-  async tiers(): Promise<TierStatus[]> {
+  /** The local server and model, probed (cached about 45 s). */
+  async health(s: OperatorSettings, fresh = false): Promise<LocalHealth> {
+    const key = this.d.localKey ? await this.d.localKey().catch(() => '') : ''
+    return (this.d.probe ?? localHealth)(s.localBaseUrl, s.tiers.local.model, key || undefined, fresh)
+  }
+
+  async tiers(fresh = false): Promise<TierStatus[]> {
     const s = await this.settings()
     const out: TierStatus[] = []
     for (const t of TIERS) {
       const r = await this.readiness(t, s)
-      out.push({ tier: t, enabled: s.tiers[t].enabled, model: s.tiers[t].model, cloud: isCloud(t), configured: r.configured, missing: r.missing, ready: s.tiers[t].enabled && r.configured })
+      const h = t === 'local' && s.tiers.local.enabled && r.configured ? await this.health(s, fresh) : undefined
+      out.push({ tier: t, enabled: s.tiers[t].enabled, model: s.tiers[t].model, cloud: isCloud(t), configured: r.configured && (!h || h.state === 'ready'), missing: h && h.state !== 'ready' ? `the local model (${LOCAL_STATE_WORD[h.state]})` : r.missing, ready: s.tiers[t].enabled && r.configured && (!h || h.state === 'ready'), ...(h ? { health: { ...h, word: LOCAL_STATE_WORD[h.state] } } : {}) })
     }
     return out
   }
@@ -110,6 +124,10 @@ export class OperatorService {
       matcher: this.d.matcher, scoreTier: this.d.scoreTier, context: this.d.context, playbooks: this.d.playbooks,
       tierReady: async (t, s) => {
         const r = await this.readiness(t, s)
+        if (t === 'local' && r.configured) {
+          const h = await this.health(s)
+          if (h.state !== 'ready') return { ready: false, missing: `the local model is ${LOCAL_STATE_WORD[h.state]}` }
+        }
         return { ready: r.configured, missing: r.missing ? `it still needs ${r.missing}` : undefined }
       },
     }

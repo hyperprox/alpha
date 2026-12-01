@@ -38,6 +38,7 @@ export function Ladder({ tiers }: { tiers: TierStatus[] }) {
               <b className={s.rungName}>{tierWord(t)}</b>
               <span className={s.rungState}>{st ? ladderWord(st) : 'Loading'}</span>
               <span className={s.rungModel}>{st?.model ?? ''}</span>
+              {t === 'local' && st?.health && st.health.state !== 'ready' && <span className={s.hint}>{st.health.detail}</span>}
               <span className={s.rungBlurb}>{TIER_BLURB[t]}</span>
             </span>
           </li>
@@ -75,6 +76,7 @@ export function AnswerCard({ result, onApprove, onRetry, busy, extra }: { result
       <div className={`${s.answer} ${s.answerWarn}`} role="alert">
         <p className={s.answerText}>{result.message}</p>
         {result.notes.map(n => <p key={n} className={s.hint}>{n}</p>)}
+        {result.fix && <a className={s.primary} href={result.fix.href}>{result.fix.label}</a>}
         {result.retryWith && onRetry && <button type="button" className={s.primary} onClick={() => onRetry(result.retryWith!)} disabled={busy}>{retryLabel(result.retryWith)}</button>}
       </div>
     )

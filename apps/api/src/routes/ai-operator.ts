@@ -119,7 +119,7 @@ export function makeOperatorRoutes(deps: { service?: () => OperatorService | nul
 
     fastify.get('/tiers', async (req, reply) => {
       const s = need(reply); if (!s) return
-      try { return reply.send({ ok: true, tiers: await s.tiers(), keys: await s.keyStatus() }) } catch (e) { return fail(req, reply, e) }
+      try { return reply.send({ ok: true, tiers: await s.tiers((req.query as any)?.fresh === '1'), keys: await s.keyStatus() }) } catch (e) { return fail(req, reply, e) }
     })
 
     fastify.get('/spend', async (req, reply) => {

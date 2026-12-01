@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AnswerCard, Ladder, SpendMeter } from '../components/ai/operator/OperatorView'
-import { chainText, ladderState, ladderWord, parseTopics, spendPercent, spendSentence, spendTone, usd, type TierStatus } from '../lib/operator-view'
+import { chainText, localHealthLine, ladderState, ladderWord, parseTopics, spendPercent, spendSentence, spendTone, usd, type TierStatus } from '../lib/operator-view'
 
 const t = (o: Partial<TierStatus>): TierStatus => ({ tier: 'local', enabled: true, model: 'local-model', cloud: false, configured: true, missing: '', ready: true, ...o })
 
@@ -77,4 +77,13 @@ test('answer card: Opus approval shows what would be sent and an approve button;
 test('helpers: chain wording and the topic list', () => {
   assert.equal(chainText([{ tier: 'local', model: 'm', outcome: 'error' }, { tier: 'haiku', model: 'm', outcome: 'skipped' }]), 'Local model (failed) then Haiku (skipped)')
   assert.deepEqual(parseTopics('payroll\n customer data, payroll,'), ['payroll', 'customer data'])
+})
+
+test("local health: the ladder and chip words say what is wrong, and a refusal can carry a fix button", () => {
+  const off = t({ configured: false, ready: false, missing: "the local model (server offline)", health: { state: "offline", detail: "down", word: "server offline" } })
+  assert.equal(ladderWord(off), "Local model: server offline")
+  assert.equal(localHealthLine(off), "Local model: server offline")
+  assert.equal(localHealthLine(t({ health: { state: "ready", detail: "", word: "ready" } })), "Local model: ready")
+  const html = renderToStaticMarkup(<AnswerCard result={{ status: "refused", code: "key_rejected", message: "Anthropic rejected the API key.", chain: [], notes: [], fix: { label: "Update the Anthropic key", href: "/ai" } }} />)
+  assert.match(html, /Update the Anthropic key/)
 })

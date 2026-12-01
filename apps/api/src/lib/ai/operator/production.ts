@@ -55,6 +55,7 @@ export function operatorService(prisma?: unknown, wiring: OperatorWiring = {}): 
     store,
     call: makeCall(async () => (await store.getSettings()).localBaseUrl),
     vaultUnlocked: () => isUnlocked(),
+    localKey: async () => (await getCredential(...LOCAL_KEY)) ?? '',
     localKeyStored: async () => !!(await getCredential(...LOCAL_KEY)),
     anthropicKeyStored: async () => !!(await getCredential('ai', 'anthropic', 'api_key')),
     saveLocalKey: v => setCredential(...LOCAL_KEY, v, true),

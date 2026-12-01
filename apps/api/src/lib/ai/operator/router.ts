@@ -108,9 +108,9 @@ export type OperatorResult =
       /** What a lower tier already said, when this came about by escalation. */
       partial?: { answer: string; tier: Tier; confidence: Confidence }
     })
-  | { status: 'refused'; code: RefusalCode; message: string; chain: ChainStep[]; notes: string[]; retryWith?: Tier }
+  | { status: 'refused'; code: RefusalCode; message: string; chain: ChainStep[]; notes: string[]; retryWith?: Tier; fix?: { label: string; href: string } }
 
-export type RefusalCode = 'vault_locked' | 'empty' | 'tier_unavailable' | 'no_tier' | 'approval_invalid' | 'cap' | 'no_answer' | 'tier_error'
+export type RefusalCode = 'vault_locked' | 'empty' | 'tier_unavailable' | 'no_tier' | 'approval_invalid' | 'cap' | 'no_answer' | 'tier_error' | 'key_rejected' | 'unreachable' | 'model_off' | 'timeout'
 
 // ── Prompts and schemas ─────────────────────────────────────────────────────
 
@@ -119,7 +119,7 @@ export const ANSWER_SCHEMA = {
   properties: {
     answer: { type: 'string', description: 'The answer, in plain language.' },
     confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
-    verified: { type: ['boolean', 'null'], description: 'true or false only if you checked an outcome; otherwise null.' },
+    verified: { anyOf: [{ type: 'boolean' }, { type: 'null' }], description: 'true or false only if you checked an outcome; otherwise null.' },
     used: { type: 'array', items: { type: 'integer' }, description: 'The [P] numbers of the playbooks you used, or an empty list.' },
   },
   required: ['answer', 'confidence', 'verified'],
@@ -127,16 +127,22 @@ export const ANSWER_SCHEMA = {
 } as const
 
 const DRAFT_SCHEMA = {
-  type: ['object', 'null'],
   description: 'When the answer is a fix for a fault that no playbook covered, a playbook for it; otherwise null.',
-  properties: {
-    title: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, symptoms: { type: 'array', items: { type: 'string' } },
-    severity: { type: 'string', enum: ['low', 'medium', 'high'] }, area: { type: 'string' },
-    checks: { type: 'string', description: 'Read-only checks to run first.' }, cause: { type: 'string' }, fix: { type: 'string' },
-    safety: { type: 'string', description: 'What not to do, and what needs a person to approve first.' },
-    testScenario: { type: 'string', description: 'A situation and the conclusion a correct answer reaches.' },
-  },
-  required: ['title', 'symptoms', 'cause', 'fix', 'safety'],
+  anyOf: [
+    {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        title: { type: 'string' }, tags: { type: 'array', items: { type: 'string' } }, symptoms: { type: 'array', items: { type: 'string' } },
+        severity: { type: 'string', enum: ['low', 'medium', 'high'] }, area: { type: 'string' },
+        checks: { type: 'string', description: 'Read-only checks to run first.' }, cause: { type: 'string' }, fix: { type: 'string' },
+        safety: { type: 'string', description: 'What not to do, and what needs a person to approve first.' },
+        testScenario: { type: 'string', description: 'A situation and the conclusion a correct answer reaches.' },
+      },
+      required: ['title', 'symptoms', 'cause', 'fix', 'safety'],
+    },
+    { type: 'null' },
+  ],
 } as const
 
 /** The answer shape; cloud tiers asked about a fault may also draft a playbook. */
@@ -231,6 +237,9 @@ export async function askOperator(input: AskInput, deps: OperatorDeps | null = d
   const localOnlyTopic = settings.localOnlyTopics.find(t => searched.includes(t.toLowerCase()))
   const ready = new Map<Tier, { ready: boolean; missing?: string }>()
   for (const t of TIERS) ready.set(t, settings.tiers[t].enabled ? await deps.tierReady(t, settings) : { ready: false, missing: 'turned off' })
+  if (settings.tiers.local.enabled && !ready.get('local')!.ready && !force) {
+    notes.push(`${ready.get('local')!.missing ? ready.get('local')!.missing![0].toUpperCase() + ready.get('local')!.missing!.slice(1) : 'The local model is not ready'}, so it was skipped and the next tier was used.`)
+  }
   const spent = await monthSpend(deps.store, now)
   const capReached = settings.monthlyCapUsd > 0 && spent >= settings.monthlyCapUsd
   const usable = (t: Tier) => ready.get(t)!.ready && !(isCloud(t) && (localOnlyTopic !== undefined || capReached))
@@ -323,6 +332,7 @@ export async function askOperator(input: AskInput, deps: OperatorDeps | null = d
   let totalCost = 0
   // A tier that failed (bad key, offline, 5xx, no usable reply). Never a reason to try another tier: only a quality signal moves up.
   let failed: Tier | null = null
+  let failInfo: TierErrorInfo | null = null
 
   const finishApproval = async (): Promise<OperatorResult> => {
     const { token, expiresAt } = mintConfirm(input.userRef, approvalBinding(question), now.getTime())
@@ -363,7 +373,8 @@ export async function askOperator(input: AskInput, deps: OperatorDeps | null = d
       best = { payload, tier, model }
       if (payload.confidence !== 'low') break
     } catch (e) {
-      chain.push({ tier, model, outcome: 'error', note: plainError(e) })
+      failInfo = classifyTierError(e, tier, model)
+      chain.push({ tier, model, outcome: 'error', note: failInfo.message })
       failed = tier
       break
     }
@@ -387,7 +398,8 @@ export async function askOperator(input: AskInput, deps: OperatorDeps | null = d
     const alt = nextUsableAfter(failed)
     const retryWith = alt === 'haiku' || alt === 'sonnet' ? alt : undefined
     await auditRow(deps, input, 'refused', chain, cls.problemClass, redactedAny, totalCost)
-    return { ...refuse('tier_error', `${tierName(failed).replace(/^the/, 'The')} is unreachable (bad key or offline) — nothing was sent elsewhere.`, chain, notes), ...(retryWith ? { retryWith } : {}) }
+    const info = failInfo ?? classifyTierError(new Error(''), failed, settings.tiers[failed].model)
+    return { ...refuse(info.code, `${info.message} Nothing was sent elsewhere.`, chain, notes), ...(retryWith ? { retryWith } : {}), ...(info.fix ? { fix: info.fix } : {}) }
   }
   if (failed && best) notes.push(`${tierName(failed)} could not be reached, so this is the answer from ${tierName(best.tier)}. Nothing further was tried.`)
 
@@ -428,6 +440,35 @@ function refuse(code: RefusalCode, message: string, chain: ChainStep[], notes: s
 }
 
 /** A tier's failure in words a person can read. Never the provider's body, which can echo the prompt. */
+export interface TierErrorInfo { code: RefusalCode; message: string; fix?: { label: string; href: string } }
+
+/** Which problem it was, in words: a rejected key, no route to Anthropic, a model that is switched off or unknown, or a timeout. */
+export function classifyTierError(e: unknown, tier: Tier, model: string): TierErrorInfo {
+  const x = e as any
+  const status = typeof x?.status === 'number' ? x.status : undefined
+  const text = `${x?.name ?? ''} ${x?.message ?? ''} ${x?.cause?.code ?? ''} ${x?.cause?.message ?? ''}`
+  const who = tierName(tier).replace(/^the/, 'The')
+  const aiPage = { label: 'Open AI settings', href: '/ai/operator' }
+  if (tier === 'local') {
+    if (status === 401 || status === 403) return { code: 'key_rejected', message: 'The local model server rejected the local key.', fix: { label: 'Update the local key', href: '/ai/operator' } }
+    if (status === 404 || status === 400 && /model/i.test(text)) return { code: 'model_off', message: `The local server does not have ${model} loaded.`, fix: aiPage }
+    if (status === 503) return { code: 'model_off', message: 'The local model is still loading.', fix: aiPage }
+    if (/timeout|timed out|abort/i.test(text)) return { code: 'timeout', message: 'The local model took too long to answer. It may be busy or still loading.', fix: aiPage }
+    if (status === undefined) return { code: 'unreachable', message: 'The local model is switched off or its server cannot be reached.', fix: aiPage }
+  }
+  if (status === 401 || status === 403) return { code: 'key_rejected', message: `Anthropic rejected the API key, so ${who} could not answer. Check or replace the key.`, fix: { label: 'Update the Anthropic key', href: '/ai' } }
+  if (status === 404) return { code: 'model_off', message: `Anthropic does not know the model ${model}, so ${who} could not answer. Pick a current model.`, fix: aiPage }
+  if (status === 429) return { code: 'tier_error', message: `Anthropic is rate-limiting this key (HTTP 429). Try again in a minute.` }
+  if (status !== undefined && status >= 500) return { code: 'unreachable', message: `Anthropic had a problem on its side (HTTP ${status}). Try again shortly.` }
+  if (/timeout|timed out|abort/i.test(text)) return { code: 'timeout', message: `${who} timed out because HyperProx was busy or the model was slow. Try again; nothing was lost.` }
+  if (/ECONN|ENOTFOUND|EAI_AGAIN|fetch failed|connection error|ETIMEDOUT|EHOSTUNREACH/i.test(text)) return { code: 'unreachable', message: `HyperProx cannot reach Anthropic from this server (network or DNS). ${who} was not asked.` }
+  if (status !== undefined) {
+    const detail = String(x?.error?.error?.message ?? x?.message ?? '').replace(/^\d+\s*/, '').replace(/\s+/g, ' ').slice(0, 160)
+    return { code: 'tier_error', message: `Anthropic refused the request (HTTP ${status}${detail ? `: ${detail}` : ''}).` }
+  }
+  return { code: 'tier_error', message: `${who} did not give a usable answer (${plainError(e)})` }
+}
+
 function plainError(e: unknown): string {
   const m = e instanceof Error ? e.message : ''
   return (m && m.length < 200 && !/[{<]/.test(m) ? m : 'The model did not give a usable answer.').replace(/\s+/g, ' ')
