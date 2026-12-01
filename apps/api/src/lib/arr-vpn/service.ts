@@ -171,7 +171,7 @@ export class VpnService {
     const now = this.d.now()
     let where: Located | null
     try { where = await this.d.locate() } catch (e) { return absent(now, e instanceof VpnRefusal ? e.message : `The Arr Stack's container could not be found: ${msg(e)}`) }
-    if (!where) return absent(now, 'HyperProx could not tell which container runs your Arr Stack, so the VPN cannot be checked.')
+    if (!where) return absent(now, 'HyperProx does not know which container runs your Arr Stack yet, so the VPN cannot be checked. Pick it from the list below; HyperProx remembers it.')
     let out: ExecOut
     try { out = await this.d.exec(where.guest, READ_SCRIPT, 45_000) } catch (e) { return absent(now, `The Arr Stack's container could not be read: ${msg(e)}`) }
     const r = parseReading(out.output)
@@ -188,7 +188,7 @@ export class VpnService {
     this.busy = true
     try {
       const where = await this.d.locate()
-      if (!where) throw new VpnRefusal(409, 'no_guest', 'HyperProx could not tell which container runs your Arr Stack.')
+      if (!where) throw new VpnRefusal(409, 'no_guest', 'HyperProx does not know which container runs your Arr Stack yet. Pick it from the list on the Arr Stack page.')
       const before = await this.status(true)
       if (!before.present) throw new VpnRefusal(409, 'no_vpn', 'This Arr Stack has no VPN container.')
       const notes: string[] = []
@@ -277,7 +277,7 @@ export class VpnService {
     if (m && (now - m.at < SERVERS_TTL_MS && (!fresh || now - m.at < REMEASURE_GAP_MS) || await settled(m.p) === 'pending')) reading = await m.p
     else {
       const where = await this.d.locate().catch(() => null)
-      if (!where) return { ...base, unavailable: 'HyperProx could not tell which container runs your Arr Stack.' }
+      if (!where) return { ...base, unavailable: 'HyperProx does not know which container runs your Arr Stack yet. Pick it from the list on the Arr Stack page.' }
       if (this.busy && this.job && this.job.phase !== 'done') return { ...base, unavailable: 'The VPN is being switched. Measure again when it has finished.' }
       const p = this.d.exec(where.guest, serversScript(adapter, adapter.protocols.includes(this.vpnKey(st) ?? 'openvpn') ? this.vpnKey(st) : adapter.protocols[0], true, ofCurrent), MEASURE_TIMEOUT_MS).then(o => ({ ...parseServers(o.output), at: this.d.now() }))
       const mine = { at: now, p }
@@ -342,7 +342,7 @@ export class VpnService {
       if (req.kind === 'region' && !validRegion(req.region)) throw new VpnRefusal(400, 'bad_request', 'Name a server from the list.')
       if (req.kind === 'provider' && req.place !== null && !validRegion(req.place)) throw new VpnRefusal(400, 'bad_request', 'Name a server from the list.')
       const where = await this.d.locate()
-      if (!where) throw new VpnRefusal(409, 'no_guest', 'HyperProx could not tell which container runs your Arr Stack.')
+      if (!where) throw new VpnRefusal(409, 'no_guest', 'HyperProx does not know which container runs your Arr Stack yet. Pick it from the list on the Arr Stack page.')
       const before = await this.status(true)
       if (!before.present) throw new VpnRefusal(409, 'no_vpn', 'This Arr Stack has no VPN container.')
       const cur = adapterFor(before.provider)

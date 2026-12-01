@@ -22,7 +22,7 @@ const guest = (type: string, vmid: string) => `${type === 'qemu' || type === 'vm
 const PLUGIN: Record<string, string> = {
   'home-assistant': 'Home Assistant', qnap: 'QNAP NAS', pihole: 'Pi-hole', adguard: 'AdGuard Home', asus: 'ASUS router',
   pbs: 'Proxmox Backup Server', nextcloud: 'Nextcloud', k3s: 'K3s cluster', homepage: 'Homepage', '3proxy': '3proxy',
-  'apt-cacher-ng': 'package cache', plex: 'Plex', immich: 'Immich', openwebui: 'Open WebUI', ollama: 'Ollama', lldap: 'LLDAP', authelia: 'Authelia', authentik: 'Authentik',
+  'apt-cacher-ng': 'package cache', plex: 'Plex', immich: 'Immich', openwebui: 'Open WebUI', ollama: 'Ollama', arrstack: 'the Arr Stack', lldap: 'LLDAP', authelia: 'Authelia', authentik: 'Authentik',
 }
 const pluginName = (id: string) => PLUGIN[id] ?? id
 
@@ -317,6 +317,9 @@ const RULES: Rule[] = [
   ['PUT', /^\/api\/plugins\/apt-cacher-ng\/use$/, (_m, _p, b) => b?.mode === 'off'
     ? 'Stop Updates using the package cache?' : 'Save how Updates uses the package cache for the guests it looks after?'],
   ['POST', /^\/api\/plugins\/immich\/actions$/, (_m, _p, b) => immichSentence(b)],
+  ['PUT', /^\/api\/plugins\/(ollama|authelia|arrstack)\/guest$/, (m, _p, b) => b?.vmid === null
+    ? `Forget the container you picked for ${pluginName(m[1])} and find it by its address again?`
+    : `Use this container as the one ${pluginName(m[1])} runs in? HyperProx enters it to update or restart ${pluginName(m[1])}, so pick the one it really runs in.`],
   ['POST', /^\/api\/plugins\/ollama\/actions$/, (_m, _p, b) => ollamaSentence(b)],
   ['POST', /^\/api\/plugins\/(lldap|authelia|authentik)\/actions$/, (m, _p, b) => ssoAppSentence(m[1] as 'lldap' | 'authelia' | 'authentik', b)],
   ['POST', /^\/api\/plugins\/openwebui\/actions$/, (_m, _p, b) => b?.action === 'close-signup'

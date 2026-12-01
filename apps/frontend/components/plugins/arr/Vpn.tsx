@@ -11,6 +11,7 @@
 //  the tab is visible. The VPN's login is never on this page.
 // =============================================================================
 
+import { GuestPicker } from '@/components/plugins/GuestPicker'
 import { useCallback, useEffect, useState } from 'react'
 import { apiJson, atLeast } from '@/lib/api'
 import { IN_PAGE } from '@/lib/confirm-bus'
@@ -152,6 +153,7 @@ export function ArrVpn({ vpn }: { vpn: VpnState }) {
     <Panel title="VPN" sub={v?.guest ? `GLUETUN · ${v.guest.toUpperCase()}` : 'GLUETUN'}>
       {err && <p className={c.bad} role="alert">{err}</p>}
       {v?.unavailable && <p className={c.note} role="status">{v.unavailable}</p>}
+      {canAct && v?.unavailable && /which container runs your Arr Stack/.test(v.unavailable) && <GuestPicker plugin="arrstack" question="Which container runs your Arr Stack?" onChanged={() => void load()} />}
       {result && (
         <div className={c.result} data-result={result.done ? 'queued' : 'removed-executable'} role="status">
           <p>{result.summary}</p>{result.notes.map(n => <p key={n} className={c.note}>{n}</p>)}

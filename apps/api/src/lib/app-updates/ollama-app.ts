@@ -1,22 +1,45 @@
 // =============================================================================
 //  HyperProx — App updates: Ollama
 //
-//  Ollama installed by its own install script (a binary under /usr/local/bin and a systemd unit named ollama). This
-//  provider finds it in a guest, reads the newest release from GitHub, and updates it by running the vendor's
-//  installer pinned to that exact version (lib/app-updates/upgrade-spec.ts). Models live outside the program and are
-//  not touched. The unit's own drop-ins (the listen address a catalogue install sets) are not touched either.
+//  Two ways Ollama is installed, one provider:
+//    - its own install script (a binary under /usr/local/bin and a systemd unit named ollama): updated by running the
+//      vendor's installer pinned to that exact version (lib/app-updates/upgrade-spec.ts);
+//    - the ollama/ollama Docker image in a compose project (HyperProx's own optional local AI is one): the tag in the
+//      compose file is swapped (and a digest pin re-pinned), the image pulled and the service recreated, by the shared
+//      compose provider (compose-app.ts), which keeps the old image and the old file for a way back.
+//  Models live outside the program (the unit's home, or the volume mounted at /root/.ollama) and are not touched. The
+//  unit's own drop-ins (the listen address a catalogue install sets) are not touched either.
 //
-//  Verified after: the program reports the planned version, the service runs steadily on it, the HTTP API inside the
-//  guest answers with it, and every model that was installed before still lists.
+//  Verified after, in both: the program reports the planned version, the service runs steadily on it, the HTTP API inside
+//  the guest answers with it, and every model that was installed before still lists.
 // =============================================================================
 
 import { createHash } from 'node:crypto'
 import type { AppContext, AppInstall, AppIssue, AppRelease, AppStepResult, AppUpdateProvider } from '../plugin-host'
 import { compareVersions, isStableVersion, isVersion } from './versions'
 import { describeUpgrade, upgradeScript, type UpgradeSpec } from './upgrade-spec'
+import { composeProvider, type ComposeAppDef } from './compose-app'
 
 export const OLLAMA_SPEC: UpgradeSpec = { kind: 'vendor-script', url: 'https://ollama.com/install.sh', versionEnv: 'OLLAMA_VERSION', service: 'ollama.service' }
 const GITHUB = 'ollama/ollama'
+
+/** The Docker image. Its version label names the Ubuntu release under it, so the label is not trusted; the API is asked instead. */
+export const OLLAMA_DOCKER: ComposeAppDef = {
+  id: 'ollama', name: 'Ollama',
+  services: [{ label: 'Ollama', image: 'ollama/ollama', repo: GITHUB, ignoreVersionLabel: true }],
+}
+const compose = composeProvider(OLLAMA_DOCKER)
+/** Facts of a Docker install carry the container; a script install's carry the binary. */
+const isDocker = (i: AppInstall) => typeof (i.facts as { ref?: unknown }).ref === 'string'
+const containerId = (i: AppInstall) => String((i.facts as { id?: unknown }).id ?? '')
+
+/** Where the container's API answers from inside the guest: its published port (the image's 11434 when none is read). */
+export function parsePublished(out: string): { host: string; port: number } {
+  const m = /^(\d{1,3}(?:\.\d{1,3}){3}|\[?[0-9a-f:]*\]?):(\d{2,5})$/m.exec(out.trim().split('\n')[0] ?? '')
+  const port = m ? Number(m[2]) : 0
+  const host = m && /^\d{1,3}(\.\d{1,3}){3}$/.test(m[1]) && m[1] !== '0.0.0.0' ? m[1] : '127.0.0.1'
+  return { host, port: port > 0 && port < 65536 ? port : 11434 }
+}
 const NOTE_MAX = 4000
 
 // Read-only. Prints HP_* lines; the parser below is the only reader.
@@ -77,7 +100,7 @@ async function modelNames(ctx: AppContext, port: number): Promise<string[] | nul
   try { return (JSON.parse(r.output).models ?? []).map((m: any) => String(m?.name ?? m?.model ?? '')).filter(Boolean) } catch { return null }
 }
 
-export const ollamaProvider: AppUpdateProvider = {
+const script: AppUpdateProvider = {
   id: 'ollama',
   name: 'Ollama',
 
@@ -164,4 +187,86 @@ echo "HP_LOADED=$(${apiScript(f.port, '/api/ps')} | grep -o '"name"' | wc -l)"`,
       ? `Roll the guest back to the snapshot ${snapshot}. Models pulled after the snapshot are gone with it; pull them again. Or run the installer again pinned to the old version.`
       : 'No snapshot was possible. Run the installer again pinned to the old version (curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION=<old> sh); models are kept either way.'
   },
+}
+
+// --- The Docker install: the shared compose provider, plus Ollama's own checks ----------------------------------------
+
+async function dockerEndpoint(ctx: AppContext, id: string): Promise<{ host: string; port: number }> {
+  if (!/^[a-f0-9]{12,64}$/.test(id)) return { host: '127.0.0.1', port: 11434 }
+  const r = await ctx.run(`docker port ${id} 11434/tcp 2>/dev/null | head -n1`, { timeoutMs: 20_000 })
+  return parsePublished(r.output)
+}
+
+const curlAt = (e: { host: string; port: number }, path: string) => `curl -fsS -m 8 http://${e.host}:${e.port}${path} 2>/dev/null`
+
+async function dockerModels(ctx: AppContext, e: { host: string; port: number }): Promise<string[] | null> {
+  const r = await ctx.run(curlAt(e, '/api/tags'), { timeoutMs: 20_000 })
+  if (r.code !== 0) return null
+  try { return (JSON.parse(r.output).models ?? []).map((m: any) => String(m?.name ?? m?.model ?? '')).filter(Boolean) } catch { return null }
+}
+
+const dockerProvider: AppUpdateProvider = {
+  ...compose,
+  id: 'ollama',
+  name: 'Ollama',
+
+  async preflight(install, target, ctx) {
+    const issues = await compose.preflight(install, target, ctx)
+    if (!target) return issues
+    const e = await dockerEndpoint(ctx, containerId(install))
+    const r = await ctx.run(`command -v curl >/dev/null 2>&1 && echo HP_CURL=1\necho "HP_LOADED=$(${curlAt(e, '/api/ps')} | grep -o '"name"' | wc -l)"`, { timeoutMs: 30_000 })
+    if (!/^HP_CURL=1$/m.test(r.output)) issues.push({ message: 'curl is not installed in the guest, which HyperProx uses to check Ollama after the update', blocking: true })
+    const loaded = Number(/^HP_LOADED=(\d+)$/m.exec(r.output)?.[1] ?? 0)
+    if (loaded > 0) issues.push({ message: `${loaded} model${loaded === 1 ? ' is' : 's are'} loaded in memory now; the restart unloads ${loaded === 1 ? 'it' : 'them'} and anything answering stops for a minute`, blocking: false })
+    return issues
+  },
+
+  async baseline(install, ctx) {
+    const base = (await compose.baseline?.(install, ctx)) as Record<string, unknown> | null
+    return { ...(base ?? {}), models: await dockerModels(ctx, await dockerEndpoint(ctx, containerId(install))) }
+  },
+
+  async verify(install, version, ctx, baseline) {
+    const first = await compose.verify(install, version, ctx, baseline)
+    if (!first.ok) return first
+    const notes: string[] = first.output ? [first.output] : []
+    // The container is up. The API must say the new version, steadily, and still list every model that was installed.
+    const e = await dockerEndpoint(ctx, containerId(install))
+    let seen: string | null = null
+    for (let i = 0; i < 20; i++) {
+      const r = await ctx.run(curlAt(e, '/api/version'), { timeoutMs: 20_000 })
+      try { seen = r.code === 0 ? JSON.parse(r.output).version ?? null : null } catch { seen = null }
+      if (seen === version) break
+      await ctx.sleep(3_000)
+    }
+    if (seen !== version) return { ok: false, message: `the container runs, but Ollama's API says ${seen ?? 'nothing'}, not ${version}` }
+    await ctx.sleep(3_000)
+    const again = await ctx.run(curlAt(e, '/api/version'), { timeoutMs: 20_000 })
+    if (again.code !== 0 || !again.output.includes(`"${version}"`)) return { ok: false, message: 'Ollama stopped answering a few seconds after it came up' }
+    notes.push(`the API answers on ${version} and stayed up`)
+    const before = (baseline as { models?: string[] | null } | null)?.models
+    const after = await dockerModels(ctx, e)
+    if (after === null) return { ok: false, message: 'the API answers but its model list cannot be read' }
+    if (before) {
+      const lost = before.filter(m => !after.includes(m))
+      if (lost.length) return { ok: false, message: `models that were installed no longer list: ${lost.slice(0, 5).join(', ')}` }
+      notes.push(`${before.length} installed model${before.length === 1 ? '' : 's'} still listed`)
+    }
+    return { ok: true, message: `Ollama ${version} verified`, output: notes.join('\n') }
+  },
+}
+
+/** Ollama, either way it is installed: the script's unit or the Docker image. */
+export const ollamaProvider: AppUpdateProvider = {
+  id: 'ollama',
+  name: 'Ollama',
+  async detect(ctx) { return [...(await script.detect(ctx)), ...(await compose.detect(ctx).catch(() => []))] },
+  latest: (i, ctx) => (isDocker(i) ? dockerProvider : script).latest(i, ctx),
+  preflight: (i, t, ctx) => (isDocker(i) ? dockerProvider : script).preflight(i, t, ctx),
+  baseline: (i, ctx) => (isDocker(i) ? dockerProvider : script).baseline!(i, ctx),
+  apply: (i, v, ctx) => (isDocker(i) ? dockerProvider : script).apply(i, v, ctx),
+  verify: (i, v, ctx, b) => (isDocker(i) ? dockerProvider : script).verify(i, v, ctx, b),
+  rollback: (i, snap) => (isDocker(i) ? dockerProvider : script).rollback(i, snap),
+  previous: async (i, ctx) => (isDocker(i) ? dockerProvider.previous!(i, ctx) : null),
+  restore: async (i, ctx) => (isDocker(i) ? dockerProvider.restore!(i, ctx) : { ok: false, message: 'a script install keeps no copy to go back to; run the installer pinned to the old version' }),
 }

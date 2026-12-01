@@ -55,6 +55,16 @@ export function stepWords(s: { action: string; detail?: string | null }, appName
 /** A failed update that put everything back as it was (its message says so): nothing needs undoing, only trying again. */
 export const isRestored = (text: string): boolean => /is back to how it was/.test(text)
 
+/** The daily check was still reading when the update was started: the server says so, and the dialog asks again by itself. */
+export const isQueued = (r: { status: number; code?: string }): boolean => r.status === 409 && r.code === 'check_busy'
+export const QUEUE_POLL_MS = 5_000
+export const QUEUE_GIVE_UP_MS = 15 * 60_000
+export const queuedWords = 'Starting as soon as the daily check finishes (about a minute)…'
+
+/** The button that puts an app back on the version HyperProx kept. */
+export const rollbackLabel = (name: string, to: string | null | undefined): string => (to ? `Roll back ${name} to ${to}` : `Roll back ${name}`)
+export const rollbackBody = (vmid: number, provider: string, key: string) => ({ vmid, provider, key })
+
 /** The button's own words. */
 export const updateLabel = (name: string, to: string | null) => (to ? `Update ${name} to ${to}` : `Update ${name}`)
 
@@ -73,6 +83,7 @@ export const startBody = (p: { select: string[]; approve: string[]; planHash?: s
 /** Why the API refused to start, in words. */
 export function startRefusal(r: { status: number; code?: string; error?: string }): string {
   if (r.code === 'read_timeout') return r.error ?? 'Reading the guest took too long, so nothing was planned and nothing was changed. Try again in a minute.'
+  if (r.code === 'rollback_failed') return r.error ?? 'The old version could not be put back. Nothing else was changed.'
   if (r.code === 'job_active') return 'Another update job is running. Wait for it to finish, then try again.'
   if (r.code === 'token_forbidden') return 'Sign in to do this; an API token cannot.'
   if (r.status === 403) return 'Updating an app needs the admin role.'

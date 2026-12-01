@@ -17,7 +17,7 @@ import { apiJson, type ApiResult } from '@/lib/api'
 import { apiRead } from '@/lib/updates-read'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { wsBase } from '@/lib/ws'
-import { IDLE_GIVE_UP_MS, IDLE_POLL_MS, idleWords, isBusy, planQuery, startBody, startRefusal, updateLabel, isRestored, viewOfJob, type AppUpdateStage, type ReadingProgress } from '@/lib/app-update'
+import { IDLE_GIVE_UP_MS, IDLE_POLL_MS, QUEUE_GIVE_UP_MS, QUEUE_POLL_MS, idleWords, isBusy, isQueued, queuedWords, rollbackBody, rollbackLabel, planQuery, startBody, startRefusal, updateLabel, isRestored, viewOfJob, type AppUpdateStage, type ReadingProgress } from '@/lib/app-update'
 import { ChangelogList } from './ChangelogList'
 import { PlanLoading } from './PlanLoading'
 import { Badge, Btn, ConfirmDialog, Notice } from './ui'
@@ -43,6 +43,9 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
   const [waitingSince, setWaitingSince] = useState<number | null>(null)
   const [waitedMs, setWaitedMs] = useState(0)
   const [reading, setReading] = useState<ReadingProgress | null>(null)
+  // Started while the daily check was reading: queued here, asked again every few seconds until it is accepted.
+  const [queuedSince, setQueuedSince] = useState<number | null>(null)
+  const [rolledBack, setRolledBack] = useState<string | null>(null)
   const ended = useRef(false)
   const jobId = useRef<string | null>(null)
 
@@ -110,9 +113,33 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
     setBusy(true); setError(null)
     const r: ApiResult<{ job: UpdatesJob }> = await apiJson('/api/updates/jobs', 'POST', startBody(p), IN_PAGE)
     setBusy(false)
+    if (isQueued(r)) { setQueuedSince(since => since ?? Date.now()); return }
+    setQueuedSince(null)
     if (!r.ok || !r.body?.job) { setError(startRefusal(r)); return }
     jobId.current = r.body.job.id
     setJob(r.body.job); setLogs([]); setStage('running')
+  }
+
+  // Queued behind the daily check: ask again every few seconds. It runs by itself the moment the check lets go.
+  useEffect(() => {
+    if (queuedSince === null || !plan) return
+    const t = setInterval(() => {
+      if (Date.now() - queuedSince > QUEUE_GIVE_UP_MS) { setQueuedSince(null); setError('The daily check is still running after 15 minutes. Nothing was changed; press the button again when it has finished.'); return }
+      void start(plan)
+    }, QUEUE_POLL_MS)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queuedSince, plan])
+
+  // "Roll back to <old version>": the old compose file and the old image, the service recreated and checked. Asks first.
+  const [rollbackNow, setRollbackNow] = useState(false)
+  const restoreOld = async () => {
+    if (!plan) return
+    setRollbackNow(false); setBusy(true); setError(null)
+    const r = await apiJson<{ message: string }>('/api/updates/apps/rollback', 'POST', rollbackBody(plan.guest.vmid, plan.app.provider, plan.app.key), IN_PAGE)
+    setBusy(false)
+    if (!r.ok) { setError(startRefusal(r)); return }
+    setRolledBack(r.body?.message ?? 'Rolled back.'); onChanged?.()
   }
 
   // While waiting: read the plan again every minute; start the moment nothing says someone is using the app.
@@ -176,6 +203,20 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
     )
   }
 
+  if (rollbackNow && plan) {
+    return (
+      <ConfirmDialog title={`Roll back ${plan.app.name}?`} onClose={() => setRollbackNow(false)}>
+        <p className="text-sm" style={{ color: 'var(--text)' }}>
+          Put {plan.app.name} in {plan.guest.name} ({plan.guest.vmid}) back on {plan.previous?.version ?? 'the version it had'}, the one it ran before HyperProx&apos;s last update? Its service is recreated from the old image and the old settings file, then checked. Nothing else in the guest changes.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Btn kind="danger" disabled={busy} onClick={() => void restoreOld()}>{rollbackLabel(plan.app.name, plan.previous?.version)}</Btn>
+          <Btn onClick={() => setRollbackNow(false)}>Not now</Btn>
+        </div>
+      </ConfirmDialog>
+    )
+  }
+
   const closing = stage === 'running' ? 'Close (it keeps running)' : stage === 'review' || stage === 'loading' ? 'Cancel' : 'Close'
   return (
     <ConfirmDialog title={title} onClose={onClose}>
@@ -205,7 +246,10 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
             </div>
           ))}
           <ChangelogList notes={plan.notes} notesUrl={plan.notesUrl} name={plan.app.name} />
-          <p className="text-xs" style={{ color: 'var(--text-muted)' }}><span style={{ color: 'var(--text-soft)' }}>If it goes wrong:</span> {plan.rollback}</p>
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}><span style={{ color: 'var(--text-soft)' }}>If it goes wrong:</span> {plan.rollbackWords ?? plan.rollback}</p>
+          {plan.rollbackWords && <details className="text-xs" style={{ color: 'var(--text-muted)' }}><summary style={{ cursor: 'pointer' }}>Technical details</summary><p className="mt-1">{plan.rollback}</p></details>}
+          {queuedSince !== null && <Notice tone="info">{queuedWords}</Notice>}
+          {rolledBack && <Notice tone="info">{rolledBack}</Notice>}
           {waitingSince !== null && <Notice tone="info">{idleWords(waitedMs)}</Notice>}
           <p style={{ color: 'var(--text)' }}>{plan.confirm}</p>
           {error && <Notice tone="crit">{error}</Notice>}
@@ -227,9 +271,13 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
                 ? null
                 : view.canRollback
                 ? <p style={{ color: 'var(--text-soft)' }}>Nothing was rolled back. The snapshot taken before the update is kept; you can put the guest back to it.</p>
-                : <p style={{ color: 'var(--text-soft)' }}>No snapshot can be restored automatically. {plan?.rollback}</p>}
+                : <>
+                  <p style={{ color: 'var(--text-soft)' }}>{plan?.previous ? `The earlier version (${plan.previous.version}) is still kept.` : 'No snapshot can be restored automatically.'}</p>
+                  {plan?.rollback && <details className="text-xs" style={{ color: 'var(--text-muted)' }}><summary style={{ cursor: 'pointer' }}>Technical details</summary><p className="mt-1">{plan.rollback}</p></details>}
+                </>}
               <div className="flex flex-wrap gap-2">
                 {isRestored(view.text) && <Btn kind="primary" disabled={busy} onClick={() => void retry()}>Retry</Btn>}
+                {plan?.previous && !isRestored(view.text) && <Btn kind="danger" disabled={busy} onClick={() => setRollbackNow(true)}>{rollbackLabel(plan.app.name, plan.previous.version)}</Btn>}
                 {view.canRollback && <Btn kind="danger" disabled={busy} onClick={() => setRollbackAsk(true)}>Roll back to the snapshot</Btn>}
                 {job && ACTIVE.includes(job.status) && <Btn disabled={busy} onClick={() => void jobAction('cancel')}>Leave it as it is (end the job)</Btn>}
               </div>
@@ -239,10 +287,12 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
       )}
 
       <div className="flex flex-wrap gap-2">
-        {stage === 'review' && plan && waitingSince === null && <Btn kind="primary" disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => void start()}>{isBusy(plan) ? `${updateLabel(plan.app.name, plan.app.latest)} anyway` : updateLabel(plan.app.name, plan.app.latest)}</Btn>}
+        {stage === 'review' && plan?.previous && queuedSince === null && !rolledBack && <Btn kind="danger" disabled={busy} onClick={() => setRollbackNow(true)}>{rollbackLabel(plan.app.name, plan.previous.version)}</Btn>}
+        {stage === 'review' && plan && waitingSince === null && queuedSince === null && <Btn kind="primary" disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => void start()}>{isBusy(plan) ? `${updateLabel(plan.app.name, plan.app.latest)} anyway` : updateLabel(plan.app.name, plan.app.latest)}</Btn>}
         {stage === 'review' && plan && waitingSince === null && isBusy(plan) && <Btn disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => { setWaitedMs(0); setWaitingSince(Date.now()) }}>Update when idle</Btn>}
         {stage === 'error' && <Btn kind="primary" onClick={() => void readPlan(fixes)}>Try again</Btn>}
         {stage === 'review' && waitingSince !== null && <Btn onClick={() => setWaitingSince(null)}>Stop waiting</Btn>}
+        {stage === 'review' && queuedSince !== null && <Btn onClick={() => setQueuedSince(null)}>Stop waiting</Btn>}
         <Btn onClick={onClose}>{closing}</Btn>
       </div>
     </ConfirmDialog>

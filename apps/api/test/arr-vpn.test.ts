@@ -313,7 +313,7 @@ test('watch: one alert after ten minutes down, then one all-clear; nothing while
 test('no guest found: the panel says so and every fix is refused', async () => {
   const { svc } = rig({ locate: async () => null })
   const s = await svc.status()
-  assert.equal(s.present, false); assert.match(s.unavailable!, /could not tell which container runs your Arr Stack/)
+  assert.equal(s.present, false); assert.match(s.unavailable!, /does not know which container runs your Arr Stack/)
   await assert.rejects(svc.act('reconnect', 'admin@example.com'), (e: any) => e.code === 'no_guest')
 })
 

@@ -28,6 +28,9 @@ export interface ModelView {
   loaded: LoadedView | null
   bench: BenchResult | null
 }
+/** The guest Ollama was found in, and how. */
+export interface GuestView { vmid: number; name: string; node: string; type: 'lxc' | 'qemu'; cluster: string | null; how: 'picked' | 'self' | 'config' | 'live' | 'name' }
+export interface GuestChoiceView { vmid: number; name: string; node: string; type: 'lxc' | 'qemu'; running: boolean; cluster: string | null }
 export interface Recommendation { id: string; name: string; note: string; sizeGb: number; kind: string; fit: Fit; fitWords: string; installed: boolean; pulling: boolean }
 export interface Consumer { id: string; name: string; detail: string; connected: boolean; usesThis: boolean | null; model: string | null; loadedNow: boolean; lastUsed: string | null }
 export type ProblemFixAction = 'restart-service' | 'pull'
@@ -37,7 +40,9 @@ export interface Problem {
   /** A page to go to instead of an automatic fix. */
   help: { label: string; href: string } | null
   /** The app-update button: this Ollama's guest and the version it would go to (the Updates machinery does the rest). */
-  app?: { provider: 'ollama'; vmid: number; version: string; label: string } | null
+  app?: { provider: 'ollama'; vmid: number; version: string; label: string; /** Set when the guest is on a remote cluster. */ cluster?: string | null } | null
+  /** "Which container runs Ollama?": the page shows the picker beside this problem. */
+  pick?: { label: string } | null
 }
 export interface Overview {
   answering: boolean
@@ -53,6 +58,9 @@ export interface Overview {
   consumers: Consumer[]
   pulls: PullView[]
   canRestart: boolean
+  /** Where Ollama runs; null when HyperProx cannot tell (the page then asks). */
+  guest: GuestView | null
+  guestChoices: GuestChoiceView[]
   problems: Problem[]
 }
 
@@ -139,8 +147,8 @@ export interface OllamaDeps {
   bench: BenchStore
   /** Whether the guest Ollama runs in is known and may be entered. */
   canRestart(): Promise<boolean>
-  /** The guest Ollama runs in, for the Update button; null when it is not known. */
-  guestVmid?(): Promise<number | null>
+  /** The guest Ollama runs in (null when it cannot be told) and every guest a person may pick. */
+  guestView?(): Promise<{ guest: GuestView | null; choices: GuestChoiceView[] }>
   /** Restart the service in its guest. Throws OllamaRefusal when it cannot. */
   restart(): Promise<void>
   audit(action: string, details: Record<string, unknown>): Promise<void>
@@ -161,7 +169,7 @@ export function newer(latest: string | null, current: string | null): boolean | 
 
 export function problemsOf(o: {
   answering: boolean; error: string | null; models: ModelView[]; host: HostFacts | null; canRestart: boolean; pulls: PullView[]
-  version: string | null; latestVersion: string | null; updateAvailable: boolean | null; vmid?: number | null
+  version: string | null; latestVersion: string | null; updateAvailable: boolean | null; guest?: GuestView | null
 }): Problem[] {
   const out: Problem[] = []
   if (!o.answering) {
@@ -170,6 +178,7 @@ export function problemsOf(o: {
       detail: `HyperProx cannot reach Ollama${o.error ? ` (${o.error})` : ''}. It may be stopped, or it may be listening only on its own machine.`,
       fix: o.canRestart ? { action: 'restart-service', label: 'Restart Ollama', confirm: 'Restart the Ollama service in its container? Anything it is answering stops, and loaded models are unloaded; installed models stay.' } : null,
       help: null,
+      pick: !o.guest ? { label: 'Which container runs Ollama?' } : null,
     })
     return out
   }
@@ -209,12 +218,16 @@ export function problemsOf(o: {
     }
   }
   if (o.updateAvailable) {
+    const g = o.guest ?? null
     out.push({ id: 'update', severity: 'warn', title: `Ollama ${o.latestVersion} is available`,
-      detail: o.vmid
-        ? `This Ollama runs ${o.version}. Update it here: a snapshot of its container is taken first where one is possible, the service is stopped, upgraded and checked, and installed models are kept.`
-        : `This Ollama runs ${o.version}, but HyperProx cannot tell which container it runs in, so it cannot update it. Run Ollama's install script again inside that container; installed models are kept.`,
-      fix: null, help: null,
-      app: o.vmid && o.latestVersion ? { provider: 'ollama', vmid: o.vmid, version: o.latestVersion, label: `Update to ${o.latestVersion}` } : null })
+      detail: g
+        ? `This Ollama runs ${o.version}, in ${g.name} (${g.type === 'lxc' ? 'container' : 'VM'} ${g.vmid}). Update it here: a snapshot is taken first where one is possible, it is stopped, upgraded and checked, and installed models are kept.`
+        : `This Ollama runs ${o.version}. HyperProx does not know which container it runs in yet. Pick it from the list and HyperProx updates it from here; installed models are kept.`,
+      fix: null, help: null, pick: g ? null : { label: 'Which container runs Ollama?' },
+      app: g && o.latestVersion ? { provider: 'ollama', vmid: g.vmid, version: o.latestVersion, label: `Update Ollama to ${o.latestVersion}`, cluster: g.cluster } : null })
+  } else if (!o.guest && !out.some(p => p.pick)) {
+    out.push({ id: 'no-guest', severity: 'warn', title: 'HyperProx does not know which container runs Ollama',
+      detail: 'Without it HyperProx cannot restart or update Ollama for you. Pick the container from the list; HyperProx remembers it.', fix: null, help: null, pick: { label: 'Which container runs Ollama?' } })
   }
   return out.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'bad' ? -1 : 1))
 }
@@ -255,10 +268,10 @@ export class OllamaService {
     ])
     const answering = !(ver as any)?.__error || !(tags as any)?.__error
     const error = answering ? null : text((ver as any).__error ?? (tags as any).__error)
-    const [host, latest, seeds, canRestart, vmid] = await Promise.all([
+    const [host, latest, seeds, canRestart, gv] = await Promise.all([
       this.d.host().catch(() => null), answering ? this.d.latest().catch(() => null) : Promise.resolve(null),
       this.d.consumers().catch(() => [] as ConsumerSeed[]), this.d.canRestart().catch(() => false),
-      this.d.guestVmid ? this.d.guestVmid().catch(() => null) : Promise.resolve(null),
+      this.d.guestView ? this.d.guestView().catch(() => null) : Promise.resolve(null),
     ])
     const version = answering && typeof (ver as any)?.version === 'string' ? String((ver as any).version).slice(0, 30) : null
     const models = answering && !(tags as any)?.__error ? parseModelsFromTags(tags) : []
@@ -281,8 +294,8 @@ export class OllamaService {
       answering, error, version, latestVersion: latest, updateAvailable, models,
       diskBytes: models.reduce((a, m) => a + m.sizeBytes, 0), loadedCount: loaded.size,
       host: host ? { name: host.name, ramBytes: host.ramBytes, gpu: host.gpu, vramBytes: host.vramBytes } : null,
-      recommendations, consumers, pulls, canRestart,
-      problems: problemsOf({ answering, error, models, host, canRestart, pulls, version, latestVersion: latest, updateAvailable, vmid }),
+      recommendations, consumers, pulls, canRestart, guest: gv?.guest ?? null, guestChoices: gv?.choices ?? [],
+      problems: problemsOf({ answering, error, models, host, canRestart, pulls, version, latestVersion: latest, updateAvailable, guest: gv?.guest ?? null }),
     }
   }
 
@@ -305,7 +318,7 @@ export class OllamaService {
     const io = await this.requireIo()
 
     if (action === 'restart-service') {
-      if (!(await this.d.canRestart().catch(() => false))) throw new OllamaRefusal('no_guest', 'HyperProx cannot tell which container Ollama runs in, so it cannot restart it.', 409)
+      if (!(await this.d.canRestart().catch(() => false))) throw new OllamaRefusal('no_guest', 'HyperProx does not know which container Ollama runs in, so it cannot restart it. Pick the container on this page first.', 409)
       await this.d.audit('ollama.restart-service', { by: actor })
       await this.d.restart()
       for (let i = 0; i < 15; i++) {

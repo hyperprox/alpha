@@ -348,6 +348,9 @@ export class UpdatesChecker {
     if (it) Object.assign(it, patch, patch.state ? { since: this.now().toISOString() } : {})
   }
 
+  /** The machines the running check is refreshing or reading this moment (`guest:<vmid>` / `node:<name>`). */
+  readingKeys(): string[] { return (this.progress?.items ?? []).filter(i => i.state === 'refreshing' || i.state === 'reading').map(i => i.key) }
+
   /** Stop the running check at the next machine (an Updates job is starting). What was read is kept. */
   abort(reason: string): void { if (this.current) this.abortReason = reason }
 

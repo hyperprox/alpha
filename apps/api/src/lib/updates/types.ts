@@ -171,7 +171,11 @@ export type UpdatesApp = {
   /** An update is waiting but no release notes could be read for it: the dialog says "No changelog available" with the link. */
   notesMissing?:  boolean
   issues:         UpdatesAppIssue[]
-  rollback:       string            // how to undo an update, in words
+  rollback:       string            // how to undo an update, in words (technical: the manual steps)
+  /** HyperProx puts the old version back by itself when the check after an update fails. */
+  autoRestore?:   boolean
+  /** The version HyperProx kept to go back to after its last update of this app, and when; null/absent: none kept. */
+  previous?:      { version: string | null; at: string } | null
   /** Send this id to approve the update to `latest` for one run; null when there is nothing to approve. */
   approvalId:     string | null
   error?:         string
@@ -204,7 +208,13 @@ export type UpdatesAppPlan = {
   notes:    UpdatesAppNote[]
   notesUrl?: string
   notesMissing?: boolean
+  /** The manual steps, for a "Technical details" fold. */
   rollback: string
+  /** What happens if the check after the update fails, in plain words. */
+  rollbackWords: string
+  /** HyperProx puts the old version back by itself, and a "Roll back" button is offered when a kept version exists. */
+  autoRestore?: boolean
+  previous?: { version: string | null; at: string } | null
   confirm:  string
   canStart: boolean
   blocked:  string | null

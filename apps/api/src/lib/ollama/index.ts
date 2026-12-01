@@ -7,14 +7,13 @@
 //  (coreTransport) that answers three GETs and nothing else. Speed results are kept in the Catalogue's small table.
 // =============================================================================
 
-import { lookup } from 'node:dns/promises'
 import { wizardStore } from '../catalogue-store'
 import { auditOrThrow } from '../audit'
 import { getCredential } from '../credentials'
 import { setPluginTransport, pluginEndpointClient } from '../plugin-host'
 import { homePve } from '../pve-env'
 import { listGuests, type ClusterGuest } from '../pve/guests'
-import { configAddresses } from '../wizard-placement'
+import { resolveGuest, forgetGuestResolution, guestChoices, type FoundHow, type GuestChoice } from '../guest-resolve'
 import { productionRemoteExecutor } from '../remote/executor'
 import { machineId } from '../guest-id'
 import { detectGpu } from '../guest-config/gpu'
@@ -25,7 +24,7 @@ import type { Machine } from '../remote/types'
 import type { ProxmoxClient } from '../proxmox-client'
 import type { HostFacts } from './catalog'
 import { baseOf, ollamaIo, type OllamaIo } from './client'
-import { OllamaRefusal, OllamaService, canon, type BenchResult, type BenchStore, type ConsumerSeed, type OllamaDeps } from './service'
+import { OllamaRefusal, OllamaService, canon, type GuestView, type BenchResult, type BenchStore, type ConsumerSeed, type OllamaDeps } from './service'
 
 export * from './service'
 export * from './catalog'
@@ -35,7 +34,6 @@ export type { OllamaIo } from './client'
 export const PLUGIN_ID = 'ollama'
 const ROW = 'ollama:bench:'
 const RELEASES = 'https://api.github.com/repos/ollama/ollama/releases/latest'
-const GUEST_TTL_MS = 5 * 60_000
 const LATEST_FAIL_MS = 10 * 60_000
 
 /** The address HyperProx knows for Ollama: the AI page's, else the OLLAMA_URL setting. Null when there is none. */
@@ -68,30 +66,21 @@ const homeFetch: Pick<ProxmoxClient, 'fetchStrict'> = {
   fetchStrict: <T>(path: string, method?: string, body?: string, timeoutMs?: number) => homePve().fetchStrict<T>(path, method, body, timeoutMs),
 }
 
-interface Found { guest: ClusterGuest; addr: string }
-let guestCache: { addr: string; at: number; found: Found | null } | null = null
+export interface Found { guest: ClusterGuest; addr: string; /** The remote cluster it is in; null for the home cluster. */ cluster: string | null; how: FoundHow }
 
-/** The running guest whose address is Ollama's, found from the cluster's own guest list. */
-export async function findOllamaGuest(addr: string, now = Date.now()): Promise<Found | null> {
-  if (guestCache && guestCache.addr === addr && now - guestCache.at < GUEST_TTL_MS) return guestCache.found
-  let host = ''
-  try { host = new URL(addr).hostname } catch { return null }
-  const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ? host : (await lookup(host, { family: 4 }).catch(() => null))?.address ?? null
-  let found: Found | null = null
-  if (ip) {
-    const pve = homePve()
-    const guests = (await listGuests(pve)).filter(g => g.running && !g.template)
-    const hits = await Promise.all(guests.map(async g => {
-      const cfg = await pve.getVMConfig(g.node, g.vmid, g.type).catch(() => null)
-      return configAddresses(cfg).includes(ip) ? g : null
-    }))
-    const g = hits.find(Boolean)
-    found = g ? { guest: g, addr } : null
-  }
-  guestCache = { addr, at: now, found }
-  return found
+/** The guest Ollama runs in (shared resolver: lib/guest-resolve.ts), or null with the reason it could not be told. */
+export async function findOllamaGuest(addr: string): Promise<Found | null> {
+  const r = await resolveGuest(addr, PLUGIN_ID)
+  return r.guest && r.how ? { guest: r.guest, addr, cluster: r.cluster, how: r.how } : null
 }
-export function _resetOllamaGuestCache(): void { guestCache = null }
+export function _resetOllamaGuestCache(): void { forgetGuestResolution() }
+
+/** The guest and the choices for the plug-in page: what was found, how, and (always) the list to pick from. */
+export async function guestView(): Promise<{ guest: GuestView | null; choices: GuestChoice[] }> {
+  const a = await ollamaAddress()
+  const f = a ? await findOllamaGuest(a).catch(() => null) : null
+  return { guest: f ? { vmid: f.guest.vmid, name: f.guest.name, node: f.guest.node, type: f.guest.type, cluster: f.cluster, how: f.how } : null, choices: await guestChoices().catch(() => []) }
+}
 
 async function vramOf(): Promise<number | null> {
   try {
@@ -109,7 +98,7 @@ async function hostFacts(): Promise<HostFacts | null> {
   const f = addr ? await findOllamaGuest(addr) : null
   if (!f) return null
   const g = f.guest
-  const cfg = await homePve().getVMConfig(g.node, g.vmid, g.type).catch(() => null)
+  const cfg = f.cluster ? null : await homePve().getVMConfig(g.node, g.vmid, g.type).catch(() => null)
   const gpu = cfg ? detectGpu(g.type, cfg as any).entries[0] : null
   return {
     name: g.name, ramBytes: Number(g.raw?.maxmem) > 0 ? Number(g.raw.maxmem) : null,
@@ -141,8 +130,13 @@ async function consumers(): Promise<ConsumerSeed[]> {
   return out
 }
 
-const RESTART = `if ! systemctl list-unit-files ollama.service 2>/dev/null | grep -q '^ollama.service'; then echo "no-unit"; exit 3; fi
-systemctl restart ollama.service && sleep 2 && systemctl is-active ollama.service`
+const RESTART = `if systemctl list-unit-files ollama.service 2>/dev/null | grep -q '^ollama.service'; then
+  systemctl restart ollama.service && sleep 2 && systemctl is-active ollama.service
+else
+  IDS=$(command -v docker >/dev/null 2>&1 && docker ps --format '{{.ID}} {{.Image}}' 2>/dev/null | awk '$2 ~ /(^|\\/)ollama\\/ollama(:|@|$)/ {print $1}')
+  [ "$(printf %s "$IDS" | grep -c .)" = 1 ] || { echo "no-unit"; exit 3; }
+  docker restart $IDS >/dev/null && sleep 2 && docker inspect --format '{{.State.Status}}' $IDS
+fi`
 
 export function productionOllama(): OllamaService {
   const executor = productionRemoteExecutor(homeFetch)
@@ -152,15 +146,16 @@ export function productionOllama(): OllamaService {
     latest: makeLatest(),
     consumers,
     bench: wizardBenchStore(),
-    canRestart: async () => { const a = await ollamaAddress(); return !!a && !!(await findOllamaGuest(a).catch(() => null)) },
-    guestVmid: async () => { const a = await ollamaAddress(); const f = a ? await findOllamaGuest(a).catch(() => null) : null; return f ? f.guest.vmid : null },
-    restart: async () => {
+    canRestart: async () => { const a = await ollamaAddress(); const f = a ? await findOllamaGuest(a).catch(() => null) : null; return !!f && !f.cluster },
+    guestView,
+        restart: async () => {
       const a = await ollamaAddress()
       const f = a ? await findOllamaGuest(a) : null
-      if (!f) throw new OllamaRefusal('no_guest', 'HyperProx cannot tell which container Ollama runs in.', 409)
+      if (!f) throw new OllamaRefusal('no_guest', 'HyperProx does not know which container Ollama runs in yet. Pick it on the plug-in page.', 409)
+      if (f.cluster) throw new OllamaRefusal('remote', 'Ollama runs on another cluster, and HyperProx restarts services only on the home cluster from here.', 409)
       const m: Machine = { id: machineId({ type: f.guest.type, vmid: f.guest.vmid }), kind: f.guest.type, name: f.guest.name, node: f.guest.node, vmid: f.guest.vmid, running: true }
       const r = await executor.run(m, RESTART, { timeoutMs: 60_000, maxOutputBytes: 20_000 }).catch((e: any) => { throw new OllamaRefusal('refused', `HyperProx could not enter the container (${String(e?.message ?? e).slice(0, 120)}).`, 409) })
-      if (/no-unit/.test(r.output)) throw new OllamaRefusal('no_service', 'Ollama does not run as a service named ollama in that container (it may run in Docker), so HyperProx did not restart it.', 409)
+      if (/no-unit/.test(r.output)) throw new OllamaRefusal('no_service', 'Ollama does not run as a service or as a single Docker container in that guest, so HyperProx did not restart it.', 409)
       if (r.code !== 0) throw new OllamaRefusal('failed', 'The restart command failed. Check the container.', 502)
     },
     audit: (a, d) => auditOrThrow(a, 'plugin:ollama', d),

@@ -255,7 +255,7 @@ test('starting it: an API token is refused; without a confirmation nothing runs;
   const job = (await app.inject({ method: 'GET', url: `/api/updates/jobs/${id}`, headers: { cookie } })).json().job
   assert.equal(job.status, 'done', job.pauseReason ?? '')
   assert.deepEqual(st.applied, ['1.2.0'])
-  assert.deepEqual(job.steps.filter((s: any) => s.target === '101').map((s: any) => `${s.action}:${s.status}`), ['snapshot:ok', 'app:ok'])
+  assert.deepEqual(job.steps.filter((s: any) => s.target === '101').map((s: any) => `${s.action}:${s.status}`), ['preflight:ok', 'snapshot:ok', 'app:ok'])
 })
 
 test('one job at a time: a second start while one is active is refused with the running job named', async () => {

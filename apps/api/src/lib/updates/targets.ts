@@ -28,6 +28,7 @@ import { type Policy, guestPolicy, nodePolicy } from './policy'
 import { isCephPackage, isGuardedKernelPackage, isComposeDir, composeKey, COMPOSE_NAME, PKG_NAME } from './commands'
 import { orderNodes, cephTarget, DETAIL, type PlanContext, type PlanStep } from './planner'
 import { appStepDetail } from './apps'
+import { selfMayUpdate } from './self-apps'
 import { compareVersions, isVersion } from '../app-updates/versions'
 
 // --- Ids ------------------------------------------------------------------------------------
@@ -309,7 +310,7 @@ export function buildTargets(inv: UpdatesInventory, policy: Policy, ctx: TargetC
       const fixes = a.issues.filter(i => i.fix)
       if (!newer(a) && !fixes.length) continue
       const open = a.issues.filter(i => i.blocking && !i.fix)
-      const pw = isSelf ? 'apps inside the HyperProx container are not updated by a run'
+      const pw = isSelf && !selfMayUpdate(a.provider) ? 'apps inside the HyperProx container are not updated by a run'
         : a.mode === 'off' ? `apps.${a.provider} is off in the policy`
         : !newer(a) ? 'already at the newest version'
         : !a.approvalId ? 'nothing to approve'
@@ -461,7 +462,7 @@ export function buildSelectedPlan(inv: UpdatesInventory, policy: Policy, ctx: Se
       const a = g.apps?.find(x => x.key === key)
       if (!a) { refuse([s.id], 'that app is no longer found in the guest (re-read the inventory)'); continue }
       const open = a.issues.filter(i => i.blocking && !(i.fix && fixSel.some(f => f.id === targetId.fix(vmid, i.fix!.id))))
-      const why = isSelf ? 'apps inside the HyperProx container are not updated by a run'
+      const why = isSelf && !selfMayUpdate(a.provider) ? 'apps inside the HyperProx container are not updated by a run'
         : a.mode === 'off' ? `apps.${a.provider} is off in the policy`
         : !newer(a) || !a.approvalId ? `${a.name} is already at the newest version`
         : open.length ? `${a.name}: ${open.map(i => i.message + (i.fix ? ' (choose the offered configuration change too)' : '')).join('; ')}` : null
@@ -473,8 +474,10 @@ export function buildSelectedPlan(inv: UpdatesInventory, policy: Policy, ctx: Se
     if (!aptWhole && !pkgs.length && !composeSel.length && !fixSel.length && !appSel.length) continue
 
     const t = String(vmid)
-    if (isSelf) {
-      // HyperProx's own guest: snapshot now, the upgrade itself last, through the handoff.
+    // HyperProx's own container: its packages go last, through the handoff. An app of its own (Ollama) is planned like any
+    // guest's, with its snapshot, unless the packages are chosen too: the handoff then comes first and the app waits.
+    if (isSelf && (aptWhole || pkgs.length || !appSel.length)) {
+      if (appSel.length) refuse(appSel.map(a => a.id), 'the HyperProx container is being upgraded in this run: update its apps in another run')
       selfApt = g
       continue
     }

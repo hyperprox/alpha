@@ -14,6 +14,7 @@ import type { UpdatesGuest, UpdatesInventory, UpdatesNode, UpdatesPlan, UpdatesS
 import { type Policy, guestPolicy, nodePolicy, unknownAppProviders } from './policy'
 import { isCephPackage } from './commands'
 import { appStepDetail } from './apps'
+import { selfMayUpdate } from './self-apps'
 import { compareVersions, isVersion } from '../app-updates/versions'
 
 export type PlanStep = Omit<UpdatesStep, 'id' | 'status'>
@@ -146,8 +147,10 @@ export function buildPlan(inv: UpdatesInventory, policy: Policy, ctx: PlanContex
     }
     const pol = guestPolicy(policy, g.vmid)
     if (g.keptBack?.length) warnings.push(`${g.vmid} (${g.name}): held or kept back, a run will not install: ${g.keptBack.join(', ')}`)
-    const appSteps = g.vmid === ctx.selfVmid ? [] : planApps(g, approvals, usedApprovals, warnings)
-    if (g.vmid === ctx.selfVmid && g.apps?.some(a => a.approvalId)) warnings.push(`${g.vmid} is HyperProx's container: apps inside it are not updated by a run`)
+    // HyperProx's own container: only the apps that cannot take HyperProx down are planned (lib/updates/self-apps.ts).
+    const isSelfGuest = g.vmid === ctx.selfVmid
+    const appSteps = isSelfGuest ? planApps({ ...g, apps: (g.apps ?? []).filter(a => selfMayUpdate(a.provider)) }, approvals, usedApprovals, warnings) : planApps(g, approvals, usedApprovals, warnings)
+    if (isSelfGuest && g.apps?.some(a => a.approvalId && !selfMayUpdate(a.provider))) warnings.push(`${g.vmid} is HyperProx's container: apps inside it are not updated by a run`)
     const aptWork = g.managed && pol.apt && g.pending.length > 0
     const dockerWork = pol.docker === 'auto' && pol.composeDirs.length > 0
     if (pol.docker === 'manual') {
@@ -158,6 +161,16 @@ export function buildPlan(inv: UpdatesInventory, policy: Policy, ctx: PlanContex
 
     const t = String(g.vmid)
     if (g.vmid === ctx.selfVmid) {
+      // An app of its own (Ollama) is planned like any guest's, with its snapshot, unless the container's own packages
+      // are also being upgraded: that goes through the handoff and the app waits for another run.
+      if (appSteps.length && !aptWork) {
+        add(t, 'snapshot', g.snapshotCapable ? 'before updating' : `${DETAIL.snapshotNone} — bind-mounted storage`)
+        for (const a of appSteps) add(t, a.action, a.detail)
+        if (pol.check) add(t, 'check', pol.check)
+        if (dockerWork) warnings.push(`${g.vmid} is HyperProx's container: HyperProx's own application is updated from the HyperProx card, not by this run`)
+        continue
+      }
+      if (appSteps.length) warnings.push(`${g.vmid} is HyperProx's container: its packages are upgraded through the handoff, so the app update waits for the next run`)
       // HyperProx's own guest: an apt run here can restart the API mid-step, so it goes through the handoff, last.
       if (aptWork) {
         selfGuestWork = g.pending.length

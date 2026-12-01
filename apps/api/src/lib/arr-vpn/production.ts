@@ -24,6 +24,8 @@ import type { ProxmoxClient } from '../proxmox-client'
 import { GuestExcludedRefusal, IGNORE_TAG, excludedMachineIds, guestExcluded } from '../guest-guard'
 import { machineId, type GuestRef } from '../guest-id'
 import { listGuests } from '../pve/guests'
+import { resolveGuest } from '../guest-resolve'
+import { addressOf } from '../plugin-guest'
 import { sightingsOf } from '../catalogue/sightings'
 import { ARR_RECIPE_ID } from '../arr/recipe'
 import type { Machine } from '../remote/types'
@@ -80,21 +82,21 @@ async function locate(): Promise<Located | null> {
   const rows = (await guestRows()).filter(r => r.type === 'lxc' && r.running && !r.ignored)
   let hit: Row | undefined
   let byAddress = false
+  let how: string | null = null
   if (host) {
-    const addr = new Map<number, string[]>()
-    for (const r of rows) {
-      const cfg = await homePve().fetchStrict<Record<string, unknown>>(`/nodes/${encodeURIComponent(r.node)}/lxc/${r.vmid}/config`).catch(() => null)
-      addr.set(r.vmid, cfg ? lxcAddresses(cfg) : [])
-    }
-    const hits = matchingGuests(rows, r => addr.get(r.vmid) ?? [], host)
-    if (hits.length > 1) {
+    // The shared resolver: a remembered pick, the address in the config or one the container reports, loopback.
+    const addr = await addressOf('arrstack')
+    const r = addr ? await resolveGuest(addr, 'arrstack').catch(() => null) : null
+    if (r && !r.guest && r.why && /will not guess/.test(r.why)) {
       // Never guess: the wrong container would get the fixes.
-      const error = `${hits.length} running containers have the address the Arr Stack plug-in uses (${hits.map(h => h.name).join(', ')}), so HyperProx will not guess which one runs it. Give one of them a different address.`
+      const error = `${r.why} Pick the one that runs the Arr Stack on the plug-in page.`
       located = { at: now, v: null, error }
       throw new VpnRefusal(409, 'ambiguous', error)
     }
-    hit = hits[0]
-    byAddress = !!hit
+    const g = r?.guest && !r.cluster && r.guest.type === 'lxc' ? rows.find(x => x.vmid === r.guest!.vmid) : undefined
+    hit = g
+    how = g && r ? r.how : null
+    byAddress = !!hit && (how === 'config' || how === 'live' || how === 'self')
   }
   if (!hit) {
     const { catalogue } = await sightingsOf(ARR_RECIPE_ID, 'sonarr', { guests: async () => rows, minVmid: 100, ignoreScanFailure: true }).catch(() => ({ catalogue: [] as any[] }))

@@ -153,7 +153,7 @@ export function autheliaIo(s: Record<string, string>, runner: Runner, fetchImpl:
 
 async function productionRunner(s: Record<string, string>): Promise<Runner> {
   const found = await findGuestByUrl(s.host ? `http://${s.host.trim()}` : baseUrl(s.url, 'Authelia'))
-  if (!found) throw new SsoPluginRefusal('no_guest', 'HyperProx cannot tell which machine Authelia runs in. Put the machine\'s address in the plug-in\'s settings.', 409)
+  if (!found) throw new SsoPluginRefusal('no_guest', 'HyperProx does not know which machine Authelia runs in. Pick it on the Authelia page; HyperProx remembers it.', 409)
   const g = found.guest
   const m: Machine = { id: machineId({ type: g.type, vmid: g.vmid }), kind: g.type, name: g.name, node: g.node, vmid: g.vmid, running: true }
   const executor = productionRemoteExecutor(homeFetch)

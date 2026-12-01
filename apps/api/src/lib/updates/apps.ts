@@ -157,7 +157,10 @@ async function readOneApp(p: AppUpdateProvider, install: AppInstall, ctx: AppCon
     mode, isSecurity: false, notes: [], issues: [],
     rollback: p.rollback(install, snapshotCapable ? 'hp-upd-* (taken just before the update)' : null),
     approvalId: null,
+    ...(p.restore ? { autoRestore: true } : {}),
   }
+  // The version kept from the last update, so the app can offer "Roll back to <it>". A read that fails is no rollback offered.
+  if (p.previous) row.previous = await deadline(p.previous(install, ctx), Math.min(ms, 10_000), `Reading what was kept of ${install.name}`).catch(() => null)
   let target: string | null = null
   try {
     const rel = await deadline(p.latest(install, ctx), ms, `Reading the newest ${install.name} version`)
@@ -268,8 +271,33 @@ export async function runAppStep(
   const now = (await p.detect(ctx)).find(i => i.key === d.key) ?? install
   const v = await p.verify(now, version, ctx, baseline)
   say(v.message)
+  if (!v.ok && p.restore) {
+    // The check failed: HyperProx puts the old version back itself, proves it healthy, and says so.
+    say(`The check failed (${v.message}). Putting ${install.installed} back.`)
+    const back = await p.restore(now, ctx).catch((e: any) => ({ ok: false, message: String(e?.message ?? e), output: '' }))
+    say(back.message)
+    const all = tail([out.join('\n'), v.output ?? '', back.output ?? ''].filter(Boolean).join('\n'))
+    if (back.ok) return { status: 'failed', reason: `${p.name} ${version} did not pass the check (${v.message}). HyperProx put ${install.installed} back and checked it: ${p.name} is back to how it was, on ${install.installed}.`, output: all }
+    return { status: 'failed', reason: withRollback(p, install, snapshot, `updated to ${version}, but the check failed: ${v.message}. HyperProx tried to put ${install.installed} back and could not: ${back.message}`), output: all }
+  }
   if (!v.ok) return { status: 'failed', reason: withRollback(p, install, snapshot, `updated to ${version}, but the check failed: ${v.message}`), output: tail([out.join('\n'), v.output ?? ''].join('\n')) }
   return { status: 'ok', output: tail([out.join('\n'), v.output ?? ''].filter(Boolean).join('\n')) }
+}
+
+/** A person asked to put an app back on the version HyperProx kept. The same restore the failed check does by itself. */
+export async function restoreApp(env: AppEnv, exec: UpdatesExecutor, guest: GuestRef, provider: string, key: string, log: LineSink): Promise<{ ok: boolean; message: string; output?: string; version?: string }> {
+  const reg = env.providers.find(r => r.provider.id === provider)
+  if (!reg || !reg.provider.restore) return { ok: false, message: 'that app cannot be rolled back by HyperProx' }
+  const p = reg.provider
+  const restore = p.restore!.bind(p)
+  const out: string[] = []
+  const ctx = await contextFor(env, exec, guest, reg, line => { out.push(line); log(line) })
+  const install = (await p.detect(ctx)).find(i => i.key === key)
+  if (!install) return { ok: false, message: `${p.name} is not found in ${guest.vmid} any more` }
+  const prev = await p.previous?.(install, ctx).catch(() => null)
+  if (!prev) return { ok: false, message: `HyperProx has no earlier version of ${install.name} to go back to` }
+  const r = await restore(install, ctx)
+  return { ...r, output: tail([...out, r.output ?? ''].filter(Boolean).join('\n')), ...(r.ok && prev.version ? { version: prev.version } : {}) }
 }
 
 // --- Production -----------------------------------------------------------------------------------

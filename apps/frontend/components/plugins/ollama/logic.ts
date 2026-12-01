@@ -18,13 +18,16 @@ export interface Problem {
   fix: { action: FixAction; model?: string; label: string; confirm: string } | null
   help: { label: string; href: string } | null
   /** The Update button: the guest and the version it goes to. The Updates machinery does the work (AppUpdateDialog). */
-  app?: { provider: string; vmid: number; version: string; label: string } | null
+  app?: { provider: string; vmid: number; version: string; label: string; cluster?: string | null } | null
+  /** "Which container runs Ollama?": the picker is drawn under the problem. */
+  pick?: { label: string } | null
 }
 export interface Overview {
   answering: boolean; error: string | null; version: string | null; latestVersion: string | null; updateAvailable: boolean | null
   models: Model[]; diskBytes: number; loadedCount: number
   host: { name: string | null; ramBytes: number | null; gpu: { vendor: string; via: string } | null; vramBytes: number | null } | null
   recommendations: Recommendation[]; consumers: Consumer[]; pulls: PullView[]; canRestart: boolean; problems: Problem[]
+  guest?: { vmid: number; name: string; node: string; type: 'lxc' | 'qemu'; cluster: string | null; how: string } | null
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`

@@ -9,6 +9,7 @@
 //  before every change. No password hash and no secret is ever shown. Admin only.
 // =============================================================================
 
+import { GuestPicker } from '@/components/plugins/GuestPicker'
 import { useState } from 'react'
 import { atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
@@ -84,6 +85,7 @@ export function AutheliaPage() {
       <PluginSwitcher current="authelia" />
       <HudHeader eyebrow="Plug-in · Sign-in portal" title="Authelia" icon="lock" chips={chips} />
       {d.error && <Notice kind="error">{d.error}</Notice>}
+      {d.error && !o && <Panel title="Which machine runs Authelia?"><GuestPicker plugin="authelia" question="Which machine runs Authelia?" onChanged={() => void d.load()} /></Panel>}
       {!o && !d.error && <BusyNote>Reading Authelia…</BusyNote>}
       {d.note && <p className="text-sm" role="status" style={{ color: d.note.ok ? 'var(--good)' : 'var(--warn-2)' }}>{d.note.text}</p>}
       {o && (<>
@@ -97,7 +99,7 @@ export function AutheliaPage() {
             {o.events.recent.slice(0, 8).map((e, i) => <li key={i}><Pill tone={e.ok ? 'good' : 'bad'}>{e.ok ? 'ok' : 'failed'}</Pill> {e.username} <span style={dim}>{ago(e.at, Date.now())}</span></li>)}
           </ul>}
         </Panel>
-        <Panel title="Configuration"><ConfigHealth c={o.config} /></Panel>
+        <Panel title="Configuration"><ConfigHealth c={o.config} /><div style={{ marginTop: 8 }}><GuestPicker plugin="authelia" question="Which machine runs Authelia?" onChanged={() => void d.load()} folded /></div></Panel>
         <Panel title="HyperProx sign-in" sub="Adds an OpenID client for HyperProx to Authelia's configuration">
           <ConnectPanel app="authelia" name="Authelia" connected={o.signIn.connected} body={rotate ? { rotateSecret: true } : {}} onDone={() => void d.load()} extra={
             <div><p className="text-sm" style={{ margin: 0, ...dim }}>The configuration file is backed up beside itself, checked by Authelia, and put back if the check or the restart fails. Authelia restarts for a few seconds.</p>

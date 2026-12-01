@@ -30,7 +30,7 @@ export function localIdentity(): LocalIdentity {
 }
 
 /** Every MAC and static IPv4 address in a guest's network config. */
-function guestIdentity(cfg: Record<string, unknown>): LocalIdentity {
+export function guestIdentity(cfg: Record<string, unknown>): LocalIdentity {
   const macs: string[] = [], ips: string[] = []
   for (const [k, v] of Object.entries(cfg)) {
     if (!/^net\d+$/.test(k) || typeof v !== 'string') continue

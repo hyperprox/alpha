@@ -87,6 +87,11 @@ export function buildAppPlanView(e: AppEntry, plan: UpdatesPlan & { planHash?: s
     ...(e.app.notesUrl ? { notesUrl: e.app.notesUrl } : {}),
     ...(e.app.notesMissing ? { notesMissing: true } : {}),
     rollback: e.app.rollback,
+    rollbackWords: e.app.autoRestore
+      ? `If the check fails, HyperProx puts ${e.app.installed} back by itself and checks that it works.`
+      : (snapshotTaken ? 'If the check fails, the job stops and you can roll the guest back to the snapshot taken first.' : 'If the check fails, the job stops and says how to undo it by hand.'),
+    ...(e.app.autoRestore ? { autoRestore: true } : {}),
+    ...(e.app.previous ? { previous: e.app.previous } : {}),
     confirm: confirmWords(e, to, snapshotTaken),
     canStart: blocked === null,
     blocked,

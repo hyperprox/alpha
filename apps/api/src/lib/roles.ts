@@ -316,6 +316,7 @@ const APTCACHE = /^\/api\/plugins\/apt-cacher-ng\/(caches|use|guests)(\/|$)/
 // Immich's users and what each stores); each gallery card (/api/plugins/<id>/data) stays a viewer read. Every fix is
 // confirmed on the page and audited by the route before it runs.
 const APP_PLUGINS = /^\/api\/plugins\/((immich|openwebui|lldap|authelia|authentik)\/(overview|actions)|ollama\/(overview|show|actions))$/
+const PLUGIN_GUEST = /^\/api\/plugins\/(ollama|authelia|arrstack)\/guest$/
 const APP_PLUGINS_FIX = /^\/api\/plugins\/(immich|openwebui|ollama|lldap|authelia|authentik)\/actions$/
 const APTCACHE_RECONFIRM = /^\/api\/plugins\/apt-cacher-ng\/(caches\/[^/]+\/settings|use|guests\/(repair|remove))$/
 // A plug-in's settings hold the address its stored credential is sent to: changing them is re-confirmed (which
@@ -514,6 +515,7 @@ export function requiredRole(method: string, path: string): Role | null {
   if (APTCACHE.test(p)) return 'admin'
   if (TEMPLATES.test(p)) return 'admin'
   if (APP_PLUGINS.test(p)) return 'admin'
+  if (PLUGIN_GUEST.test(p)) return 'admin'
   if (AUTO_CONNECT.test(p)) return 'admin'
   if (REMOVED_GUESTS.test(p)) return 'admin'
   if (CATALOGUE_DETECTED.test(p)) return 'admin'
@@ -658,6 +660,7 @@ export function needsConfirm(method: string, path: string, opts: { tokenPluginSc
   if (APTCACHE_RECONFIRM.test(p)) return true
   if (m === 'POST' && TEMPLATES_RECONFIRM.test(p)) return true
   if (APP_PLUGINS_FIX.test(p)) return true
+  if (m === 'PUT' && PLUGIN_GUEST.test(p)) return true
   if (m === 'PUT' && PLUGIN_SETTINGS.test(p)) return true
   // Disconnecting a plug-in deletes its vault item (every key it had).
   if (m === 'DELETE' && PLUGIN_SETTINGS.test(p)) return true

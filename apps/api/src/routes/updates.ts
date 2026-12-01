@@ -44,6 +44,7 @@ import { selfVmidOf } from '../lib/updates/inventory'
 import { planHash, PLAN_HASH } from '../lib/updates/plan-hash'
 import { AUTO_INSTALL_TIME, withAutoInstall, type AutoInstallStore } from '../lib/updates/auto-install'
 import { buildSelectedPlan, parseTargetId, targetId, MAX_SELECTION, type GuardContext } from '../lib/updates/targets'
+import { appOnlyGuests, yieldToCheck } from '../lib/updates/check-yield'
 import { buildAppPlanView, listAppEntries, pickEntry } from '../lib/updates/app-update'
 import { ReadJobs, ReadTimeoutError, excludedApps, overlayFresh, peekExcluded, withFreshApps, type FreshOpts } from '../lib/updates/fresh-apps'
 import type { ReadProgress } from '../lib/updates/apps'
@@ -423,6 +424,24 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     })
 
 
+    // "Roll back to <old version>": put one app back on the version HyperProx kept after its last update (the old compose file
+    // and the old image), then prove it healthy. Admin, confirmed on the page (never an API token), audited before it runs.
+    fastify.post<{ Body: { vmid?: unknown; provider?: unknown; key?: unknown } }>('/apps/rollback', async (req, reply) => {
+      const b = req.body ?? {}
+      if (typeof b.vmid !== 'number' || !Number.isInteger(b.vmid) || b.vmid < 100 || b.vmid > 999_999_999 || typeof b.provider !== 'string' || !APP_PROVIDER.test(b.provider) || typeof b.key !== 'string' || !/^[a-f0-9]{6,64}$/.test(b.key)) {
+        return sendRefusal(reply, 400, 'invalid_request', 'vmid, provider and key of the app are needed')
+      }
+      const s = svc()
+      if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are rolled back on the home cluster only.')
+      if (isTokenSession(req)) return sendRefusal(reply, 403, 'token_refused', 'An API token cannot roll an app back. Sign in to do this.')
+      if (!(await confirmed(req, reply, `Put ${b.provider.slice(0, 40)} in guest ${b.vmid} back on the version it had before HyperProx's last update? The service is recreated on the old image and checked.`))) return reply
+      try {
+        const r = await s.runner.restoreApp(b.vmid, b.provider, b.key, req.session?.email)
+        if (!r.ok) return sendRefusal(reply, 409, 'rollback_failed', r.message, { output: r.output })
+        return { ok: true, message: r.message, version: r.version ?? null }
+      } catch (e) { return sendError(reply, e) }
+    })
+
     // The Updates card of one plug-in: each program it can update (read from the guests, as the Updates page does) and
     // each it only shows, with versions, notes and the time the guests were read. `plan=1` adds the plan for "Update all in
     // this plug-in". Read-only; starting is POST /jobs with the plan's selection, approvals and hash.
@@ -503,7 +522,7 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
           if (!pv.steps.length) return sendRefusal(reply, 400, 'nothing_to_update', 'Nothing chosen can be updated', { refused: pv.refused ?? [] })
         } catch (e) { return sendError(reply, e) }
       }
-      if (!(await yieldCheck(reply))) return reply
+      if (!(await yieldCheck(reply, appOnlyGuests(select)))) return reply
       try {
         // "Reboot automatically in the next window" is queued only once the run actually starts running (confirmed, or its
         // plan matched the one confirmed): a plan that is cancelled or expires never leaves a reboot waiting.
@@ -655,13 +674,13 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     })
 
     // A person's run, Go ahead or Resume takes precedence over a check that is reading: the check stops at the next
-    // machine, keeping what it read (and is owed again afterwards). Refused only if it does not stop within a minute.
-    const yieldCheck = async (reply: FastifyReply): Promise<boolean> => {
-      if (!checker.running) return true
-      checker.abort('an Updates run was started')
-      await Promise.race([checker.idle(), new Promise(r => setTimeout(r, 60_000).unref?.())])
-      if (!checker.running) return true
-      sendRefusal(reply, 409, 'check_busy', 'The daily check is finishing the machine it is reading and stops after it. Try again in a minute.')
+    // machine, keeping what it read (and is owed again afterwards). A run that only updates apps does not touch what the
+    // check reads (package lists, pending packages) and need not stop it at all, unless the check is reading one of
+    // those very guests right now. When the check still has not stopped within a minute, the answer is "queued": the page
+    // waits and asks again by itself (retryMs), so nobody is told to come back later.
+    const yieldCheck = async (reply: FastifyReply, onlyGuests?: number[] | null): Promise<boolean> => {
+      if ((await yieldToCheck(checker, onlyGuests)) === 'go') return true
+      sendRefusal(reply, 409, 'check_busy', 'Starting as soon as the daily check finishes (about a minute).', { queued: true, retryMs: 5_000 })
       return false
     }
 

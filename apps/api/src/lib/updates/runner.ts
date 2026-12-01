@@ -51,7 +51,9 @@ import {
   buildSelectedPlan, parseTargetId, packagesOf, composeKeyOf, DEPENDS_ON, MAX_SELECTION, nodeGuarded, type GuardContext,
 } from './targets'
 import { handoffNodeOf, handoffTag, readHandoff, selfGuestScript, selfNodeRebootScript, startHandoff } from './handoff'
-import { type AppEnv, APPROVAL_ID, runAppStep } from './apps'
+import { type AppEnv, APPROVAL_ID, runAppStep, restoreApp } from './apps'
+import { selfMayUpdate } from './self-apps'
+import { registerLongJob, endLongJob } from '../long-jobs'
 import { ActiveJobError, TERMINAL, jobView, stepView, type JobRecord, type StepRecord, type UpdatesStore } from './store'
 import type { UpdatesJobStatus } from './types'
 import type { NotifyEventInput, Severity } from '../notify/types'
@@ -1130,6 +1132,30 @@ export class UpdatesRunner {
       if (out.status === 'failed') return this.skipRest(steps, step)
     }
     if (guest && snapshot) await this.pruneSnapshots(guest)
+  }
+
+  /**
+   * "Roll back to <old version>": put one app back on the version HyperProx kept (its old compose file and old image), and
+   * prove it healthy. Only on a person's request, never while a job runs, audited before it starts. Not a job: it is one
+   * guest's one service, and the answer comes back when it has been checked.
+   */
+  async restoreApp(vmid: number, provider: string, key: string, actor?: string): Promise<{ ok: boolean; message: string; output?: string; version?: string }> {
+    if (!this.deps.apps) throw new JobStateError('app updates are not available in this HyperProx')
+    if (await this.store.activeJob()) throw new JobStateError('Another update job is running. Wait for it to finish, then try again.')
+    const guest = (await this.guestMap()).get(vmid)
+    if (!guest) throw new JobStateError(`No guest ${vmid}`)
+    if (!guest.running) throw new JobStateError(`${guest.name} (${vmid}) is not running`)
+    const policy = this.deps.loadPolicy().policy
+    if (hasIgnoreTag(guest.tags)) throw new JobStateError('That guest is tagged hyperprox-ignore: left alone')
+    if (guestPolicy(policy, vmid).excluded) throw new JobStateError('That guest is excluded in the Updates policy: left alone')
+    const notInside = lookInsideReason(await lookInsideList(this.exec), guest)
+    if (notInside) throw new JobStateError(`${LOOK_INSIDE_WORDS[notInside]}: left alone`)
+    if (!selfMayUpdate(provider) && findSelfGuest(await this.exec.listGuests(), policy, this.deps.hostname)?.vmid === vmid) throw new JobStateError("That app is inside HyperProx's own container, which a run does not change")
+    await this.store.audit('updates.app.restore', String(vmid), { provider, key, ...auditBy(actor) })
+    const busy = `app-restore-${vmid}`
+    try { registerLongJob({ id: busy, owner: 'updates', label: `Putting an app back on its earlier version in guest ${vmid}`, detached: false }) } catch { /* the marker is a courtesy to deploys */ }
+    try { return await restoreApp(this.deps.apps, this.exec, guest, provider, key, line => this.log(line)) }
+    finally { try { endLongJob(busy) } catch { /* ignore */ } }
   }
 
   /** The hp-upd-* snapshot this job took of `target`, if it took one. */

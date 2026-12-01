@@ -20,6 +20,7 @@ import { NotSetUp, PluginSwitcher, ReadBar, useSetupState } from '@/components/p
 import { AppUpdateButton } from '@/components/updates/AppUpdateDialog'
 import { MODEL_NAME, anyPulling, expiry, fitTone, gaugeMax, modelFacts, placement, plural, shelfOrder, shownRecommendations, size, type Consumer, type Model, type Overview, type PullView, type Problem, type Recommendation } from './logic'
 import { PluginUpdatesLine } from '@/components/updates/PluginUpdates'
+import { GuestPicker } from '@/components/plugins/GuestPicker'
 
 const API = '/api/plugins/ollama'
 const dim = { color: 'var(--text-dim)' } as const
@@ -35,6 +36,7 @@ export function ProblemList({ problems, busy, onFix, onChanged }: { problems: Pr
           {p.fix && <button type="button" className={`${vs.btn} ${p.severity === 'bad' ? vs.btnPri : ''}`} disabled={busy === p.id} onClick={() => onFix(p)}>{busy === p.id ? 'Working…' : p.fix.label}</button>}
           {!p.fix && p.app && <AppUpdateButton app={{ vmid: p.app.vmid, provider: p.app.provider }} label={p.app.label} kind="primary" onChanged={onChanged} />}
           {!p.fix && p.help && <Link href={p.help.href} className={vs.btn} style={{ textDecoration: 'none' }}>{p.help.label}</Link>}
+          {p.pick && <div style={{ flexBasis: '100%', paddingLeft: 28 }}><GuestPicker plugin="ollama" question={p.pick.label} onChanged={onChanged} /></div>}
         </li>
       ))}
     </ul>
@@ -207,6 +209,7 @@ export function OllamaPage() {
               {o.updateAvailable && <> <Pill tone="warn">{`${o.latestVersion} is available`}</Pill></>}
               {o.updateAvailable === false && <> <Pill tone="good">up to date</Pill></>}
             </p>
+            {o.guest && <div style={{ marginTop: 6 }}><GuestPicker plugin="ollama" question="Which container runs Ollama?" onChanged={() => void load()} folded /></div>}
             {o.host && <p className="text-sm" style={{ margin: '6px 0 0', ...dim }}>Runs in {o.host.name ?? 'a container'}: {o.host.ramBytes ? `${size(o.host.ramBytes)} memory` : 'memory unknown'}, {o.host.gpu ? `${o.host.gpu.vendor} GPU shared` : 'no GPU shared'}.</p>}
           </Panel>
           <Panel title="What needs you"><ProblemList problems={o.problems} busy={busy} onFix={p => void fix(p)} onChanged={() => void load()} /><PluginUpdatesLine plugin="ollama" /></Panel>

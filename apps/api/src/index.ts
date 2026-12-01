@@ -67,6 +67,7 @@ import { templatesRoutes }       from './routes/templates'
 import { immichRoutes }         from './routes/immich'
 import { openWebuiRoutes }      from './routes/openwebui'
 import { ollamaRoutes as ollamaPluginRoutes } from './routes/ollama-plugin'
+import { pluginGuestRoutes } from './routes/plugin-guest'
 import { lldapRoutes }             from './routes/lldap-plugin'
 import { autheliaRoutes }          from './routes/authelia-plugin'
 import { authentikRoutes }         from './routes/authentik-plugin'
@@ -270,6 +271,7 @@ async function main() {
   await server.register(immichRoutes,          { prefix: '/api/plugins/immich' })
   await server.register(openWebuiRoutes,       { prefix: '/api/plugins/openwebui' })
   await server.register(ollamaPluginRoutes,    { prefix: '/api/plugins/ollama' })
+  await server.register(pluginGuestRoutes,     { prefix: '/api/plugins' })
   await server.register(lldapRoutes,           { prefix: '/api/plugins/lldap' })
   await server.register(autheliaRoutes,        { prefix: '/api/plugins/authelia' })
   await server.register(authentikRoutes,       { prefix: '/api/plugins/authentik' })

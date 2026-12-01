@@ -7,15 +7,13 @@
 // =============================================================================
 
 import { randomBytes } from 'node:crypto'
-import { lookup } from 'node:dns/promises'
 import type { FastifyPluginAsync } from 'fastify'
 import { getSettings, webAddressProblem } from '../plugin-host'
 import { stripAddresses } from '../redact-addresses'
 import { hasRole } from '../roles'
 import { sendFailure, sendRefusal } from '../failure'
-import { homePve } from '../pve-env'
-import { listGuests, type ClusterGuest } from '../pve/guests'
-import { configAddresses } from '../wizard-placement'
+import type { ClusterGuest } from '../pve/guests'
+import { resolveGuest, forgetGuestResolution } from '../guest-resolve'
 
 export class SsoPluginRefusal extends Error {
   constructor(public code: string, message: string, public status = 400) { super(message); this.name = 'SsoPluginRefusal' }
@@ -127,29 +125,12 @@ export function jsonClient(base: string, hide: string[], defaults: Record<string
 // ── the guest an address belongs to ────────────────────────────────────────
 
 export interface FoundGuest { guest: ClusterGuest }
-const guestCache = new Map<string, { at: number; found: FoundGuest | null }>()
-export function _resetGuestCache(): void { guestCache.clear() }
+export function _resetGuestCache(): void { forgetGuestResolution() }
 
-/** The running guest whose configured address is the host of `addr`, from the cluster's own guest list. */
-export async function findGuestByUrl(addr: string, now = Date.now()): Promise<FoundGuest | null> {
-  const hit = guestCache.get(addr)
-  if (hit && now - hit.at < 5 * 60_000) return hit.found
-  let host = ''
-  try { host = new URL(addr).hostname } catch { return null }
-  const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ? host : (await lookup(host, { family: 4 }).catch(() => null))?.address ?? null
-  let found: FoundGuest | null = null
-  if (ip) {
-    const pve = homePve()
-    const guests = (await listGuests(pve)).filter(g => g.running && !g.template)
-    const hits = await Promise.all(guests.map(async g => {
-      const cfg = await pve.getVMConfig(g.node, g.vmid, g.type).catch(() => null)
-      return configAddresses(cfg).includes(ip) ? g : null
-    }))
-    const g = hits.find(Boolean)
-    found = g ? { guest: g } : null
-  }
-  guestCache.set(addr, { at: now, found })
-  return found
+/** The running guest of the home cluster the address belongs to (lib/guest-resolve.ts: a pick, a fixed or reported address, a name). */
+export async function findGuestByUrl(addr: string, plugin = 'authelia'): Promise<FoundGuest | null> {
+  const r = await resolveGuest(addr, plugin)
+  return r.guest && !r.cluster ? { guest: r.guest } : null
 }
 
 // ── routes ─────────────────────────────────────────────────────────────────

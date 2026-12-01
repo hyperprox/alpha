@@ -373,6 +373,16 @@ export interface AppUpdateProvider {
   applyFix?(install: AppInstall, fixId: string, ctx: AppContext): Promise<AppStepResult>
   /** How to undo an update, in words a person can follow. */
   rollback(install: AppInstall, snapshot: string | null): string
+  /**
+   * Read-only: the version HyperProx kept to go back to after its last update of this app (the old file and the old
+   * image), and when. null: nothing is kept. A provider with `restore` has this too.
+   */
+  previous?(install: AppInstall, ctx: AppContext): Promise<{ version: string | null; at: string } | null>
+  /**
+   * Put that version back and prove it healthy: the old file, the old image, the service recreated, then the same check
+   * as after an update. Done by itself when the check after an update fails, and on a person's request.
+   */
+  restore?(install: AppInstall, ctx: AppContext): Promise<AppStepResult>
 }
 
 export interface RegisteredAppProvider { pluginId: string; provider: AppUpdateProvider }

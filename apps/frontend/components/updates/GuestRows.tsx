@@ -10,6 +10,7 @@ import { guestChips, guestOrder, guestSelection, guestsByNode, guestSummary, pkg
 import { Badge, Btn, Chevron } from './ui'
 import { PkgSummary } from './PkgList'
 import { AppUpdateButton } from './AppUpdateDialog'
+import { rollbackLabel } from '@/lib/app-update'
 
 function GuestRow({ g, targets, disabled, onUpdate, onAppUpdated }: { g: UpdatesGuest; targets: UpdatesTarget[] | null; disabled: boolean; onUpdate: (ids: string[]) => void; onAppUpdated?: () => void }) {
   const [all, setAll] = useState(false)
@@ -17,6 +18,7 @@ function GuestRow({ g, targets, disabled, onUpdate, onAppUpdated }: { g: Updates
   const sel = targets ? guestSelection(targets, g.vmid) : { ids: [], blocked: 'Still reading what can be updated.' }
   const images = (g.dockerImages ?? []).filter(i => i.latest !== null && i.latest !== i.current)
   const apps = (g.apps ?? []).filter(a => a.latest !== null && a.latest !== a.installed)
+  const rollbacks = (g.apps ?? []).filter(a => a.previous && a.mode !== 'off' && !(a.latest !== null && a.latest !== a.installed))
   const compose = g.compose ?? []
   return (
     <details className="group rounded-md border open:md:col-span-2" style={{ borderColor: 'var(--border-dim)' }}>
@@ -62,6 +64,16 @@ function GuestRow({ g, targets, disabled, onUpdate, onAppUpdated }: { g: Updates
                 {a.mode !== 'off' && (
                   <AppUpdateButton app={{ vmid: g.vmid, provider: a.provider, appKey: a.key }} small disabled={disabled} label="Update just this app" ariaLabel={`Update ${a.name} in ${g.name} to ${a.latest}`} onChanged={onAppUpdated} />
                 )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {rollbacks.length > 0 && (
+          <ul className="space-y-0.5 font-mono text-xs" aria-label="Earlier versions kept">
+            {rollbacks.map(a => (
+              <li key={a.key} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 truncate"><span style={{ color: 'var(--text-bright)' }}>{a.name}</span> <span style={{ color: 'var(--text-dim)' }}>{a.installed}, {a.previous!.version} is kept</span></span>
+                <AppUpdateButton app={{ vmid: g.vmid, provider: a.provider, appKey: a.key }} small disabled={disabled} label={rollbackLabel(a.name, a.previous!.version)} ariaLabel={`Roll ${a.name} in ${g.name} back to ${a.previous!.version}`} onChanged={onAppUpdated} />
               </li>
             ))}
           </ul>
