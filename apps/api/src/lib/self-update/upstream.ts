@@ -49,7 +49,7 @@ export interface Upstream {
 }
 
 /** The only files the check asks upstream for. */
-const READABLE_FILES = new Set(['CHANGELOG.md'])
+const READABLE_FILES = new Set(['CHANGELOG.md', 'scripts/history-rewrite-map.json'])
 const checkFile = (p: string) => { if (!READABLE_FILES.has(p)) throw new UpstreamError(`"${p}" is not a file this check reads`); return p }
 const MAX_FILE = 512 * 1024
 const fromBase64 = (j: any): string | null => {

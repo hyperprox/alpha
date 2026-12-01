@@ -323,3 +323,24 @@ test('version identity: describe from git, or from VERSION in an unpacked archiv
     assert.match(fs.readFileSync(path.join(root, '.gitattributes'), 'utf8'), /^VERSION export-subst$/m)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('alpha: an install from before a history rewrite is offered the update, compared from its new id', async () => {
+  const OLD = SHA_A, NEW = SHA_C
+  const routes = {
+    [`${R}/commits/main`]: { body: commit(SHA_B, 'after the rewrite') },
+    [`${R}/compare/${OLD}...${SHA_B}`]: { body: { status: 'diverged', total_commits: 1, commits: [commit(SHA_B, 'x')], files: [] } },
+    [`${R}/compare/${NEW}...${SHA_B}`]: { body: { status: 'ahead', total_commits: 2, commits: [commit(SHA_B, 'Fix a thing')], files: [] } },
+  }
+  const g = gh(routes)
+  const base = g.up
+  const withMap = (map: unknown): Upstream => ({ ...base, source: base.source, mirror: base.mirror, where: base.where, head: b => base.head(b), tag: t => base.tag(t), tags: () => base.tags(), releases: () => base.releases(), compare: (a, b) => base.compare(a, b),
+    file: async (_r: string, p: string) => p === 'scripts/history-rewrite-map.json' ? JSON.stringify({ map }) : null }) as Upstream
+  const r = await findUpdate(installed(), 'alpha', withMap({ [OLD]: NEW }))
+  assert.equal(r.available?.sha, SHA_B)
+  // not in the list, or a malformed new id: still not offered
+  assert.equal((await findUpdate(installed(), 'alpha', withMap({ [SHA_T]: NEW }))).available, null)
+  assert.equal((await findUpdate(installed(), 'alpha', withMap({ [OLD]: 'nope' }))).available, null)
+  // the rewritten id is already the newest commit
+  const same = await findUpdate(installed(), 'alpha', withMap({ [OLD]: SHA_B }))
+  assert.equal(same.available, null); assert.match(same.note, /newest commit/)
+})

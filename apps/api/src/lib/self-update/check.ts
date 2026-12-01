@@ -134,6 +134,23 @@ export async function changelogFor(up: Upstream, sha: string, installed: Install
   catch { return notesFor(null, fromDay) }
 }
 
+/** Where upstream lists the commits whose ids changed when its history was rewritten ({ map: { oldSha: newSha } }). */
+export const REWRITE_MAP_FILE = 'scripts/history-rewrite-map.json'
+
+/**
+ * An install built before upstream rewrote its history holds commits upstream no longer has, so every comparison says
+ * "diverged" and it would never be offered anything again. Upstream publishes old-to-new ids for exactly that; if this
+ * install's commit is in the list, its new id is what to compare from. Anything unreadable gives null: not offered.
+ */
+export async function rewrittenSha(up: Upstream, headSha: string, sha: string): Promise<string | null> {
+  if (!up.file) return null
+  try {
+    const text = await up.file(headSha, REWRITE_MAP_FILE)
+    const next = text ? (JSON.parse(text) as { map?: Record<string, unknown> })?.map?.[sha] : null
+    return typeof next === 'string' && /^[0-9a-f]{40}$/.test(next) ? next : null
+  } catch { return null }
+}
+
 /** Ask one upstream. Throws when it cannot answer (the caller tries the next). */
 export interface FindOptions { branch?: string; /** Stable: also offer GitHub pre-releases (the beta channel always does). */ includePrereleases?: boolean }
 
@@ -144,7 +161,15 @@ export async function findUpdate(installed: Installed, channel: Channel, up: Ups
   if (channel === 'alpha') {
     const head = await up.head(branch)
     if (head.sha === installed.sha) return { available: null, note: `You are on the newest commit on ${branch} (${head.sha.slice(0, 7)}).` }
-    const cmp = await up.compare(installed.sha, head.sha)
+    let cmp = await up.compare(installed.sha, head.sha)
+    if (cmp.status === 'diverged' || cmp.status === 'unknown') {
+      const moved = await rewrittenSha(up, head.sha, installed.sha)
+      if (moved) {
+        if (moved === head.sha) return { available: null, note: `You are on the newest commit on ${branch} (history was rewritten upstream; this is the same code).` }
+        installed = { ...installed, sha: moved }
+        cmp = await up.compare(moved, head.sha)
+      }
+    }
     if (cmp.status === 'identical') return { available: null, note: `You are on the newest commit on ${branch}.` }
     if (cmp.status === 'behind') return { available: null, note: `This install is ahead of ${branch} upstream (${installed.sha.slice(0, 7)} has commits ${branch} does not).` }
     // Only a head that contains this install is an update, as on the stable channel. Diverged or unknown history
