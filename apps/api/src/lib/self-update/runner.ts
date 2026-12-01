@@ -227,7 +227,7 @@ export async function runUpdate(job: UpdateJob, d: RunnerDeps): Promise<UpdateSt
     const fwd = await git('fetch', ['merge-base', '--is-ancestor', job.from.sha, job.target.sha], { quiet: true, ok: [0, 1, 128] })
     if (fwd.code !== 0) {
       if (!job.allowUnrelated || job.how === 'auto') throw new StepFailure('fetch', `${short(job.target.sha)} does not contain the installed ${short(job.from.sha)}: it is older, or from other history. Refused, so nothing was changed.`)
-      say(`! ${short(job.target.sha)} does not contain the installed ${short(job.from.sha)}; going ahead because ${job.by} confirmed it.`)
+      say(`! ${short(job.target.sha)} does not contain the installed ${short(job.from.sha)}; going ahead: ${job.by} started this update, and upstream rewrote its history (checked out by id, nothing merged).`)
     }
     const added = (await git('fetch', ['diff', '--name-only', '--diff-filter=A', job.from.sha, job.target.sha, '--', MIGRATIONS], { quiet: true, ok: [0, 128] })).stdout
     newMigrations = added.split('\n').filter(l => /\/migration\.sql$/.test(l)).length

@@ -60,6 +60,9 @@ export interface AvailableUpdate {
     keyholder:  boolean
     /** The installed commit is not on upstream (local commits, or upstream rewrote its history). */
     unknownBase: boolean
+    /** Upstream rewrote its history: the target does not contain the installed commit but is plainly newer. It is
+     *  fetched and checked out by id (never merged), only by hand, after the usual checks on the target. */
+    historyRewritten?: boolean
     /** Files changed was not available: the migration and keyholder flags are not known. */
     filesUnknown: boolean
   }
@@ -134,6 +137,12 @@ export async function changelogFor(up: Upstream, sha: string, installed: Install
   catch { return notesFor(null, fromDay) }
 }
 
+/** True when `a` is a later moment than `b`; false when either is missing or not a date. */
+function laterThan(a: string | null | undefined, b: string | null | undefined): boolean {
+  const x = a ? Date.parse(a) : NaN, y = b ? Date.parse(b) : NaN
+  return Number.isFinite(x) && Number.isFinite(y) && x > y
+}
+
 /** Where upstream lists the commits whose ids changed when its history was rewritten ({ map: { oldSha: newSha } }). */
 export const REWRITE_MAP_FILE = 'scripts/history-rewrite-map.json'
 
@@ -174,7 +183,10 @@ export async function findUpdate(installed: Installed, channel: Channel, up: Ups
     if (cmp.status === 'behind') return { available: null, note: `This install is ahead of ${branch} upstream (${installed.sha.slice(0, 7)} has commits ${branch} does not).` }
     // Only a head that contains this install is an update, as on the stable channel. Diverged or unknown history
     // (local commits, a rewritten branch, an install from another source) could be older: never offered.
-    if (cmp.status !== 'ahead') {
+    // The exception: upstream's history was rewritten (a force-push) so this install's commit is not in it. The
+    // update is fetched and checked out by id, never merged, so that is safe when the head is plainly newer.
+    const reshaped = (cmp.status === 'diverged' || cmp.status === 'unknown') && laterThan(head.date, installed.date)
+    if (cmp.status !== 'ahead' && !reshaped) {
       return { available: null, note: cmp.status === 'diverged'
         ? `This install (${installed.sha.slice(0, 7)}) and ${branch} upstream (${head.sha.slice(0, 7)}) have each moved on separately, so there is nothing to offer as an update.`
         : `Upstream ${branch} (${head.sha.slice(0, 7)}) does not contain this install's commit ${installed.sha.slice(0, 7)}, so it is not offered as an update.` }
@@ -185,9 +197,9 @@ export async function findUpdate(installed: Installed, channel: Channel, up: Ups
       available: {
         channel, sha: head.sha, ref: branch, label: `${branch} @ ${head.sha.slice(0, 7)}`, version: null, date: head.date,
         notes: null, changelog, url: null, commits: list.length ? list : [{ sha: head.sha, text: plainCommit(head.subject) ?? head.subject, date: head.date }],
-        totalCommits: total || 1, flags: flagsFrom(null, cmp), signature: null,
+        totalCommits: total || 1, flags: reshaped ? { ...flagsFrom(null, null), unknownBase: false, historyRewritten: true } : flagsFrom(null, cmp), signature: null,
       },
-      note: `${total || 1} new commit${total === 1 ? '' : 's'} on ${branch}.`,
+      note: reshaped ? `${branch} was rewritten upstream; the newest commit (${head.sha.slice(0, 7)}) is newer than this install, so it is offered. Your settings and data are kept.` : `${total || 1} new commit${total === 1 ? '' : 's'} on ${branch}.`,
     }
   }
 
@@ -210,7 +222,12 @@ export async function findUpdate(installed: Installed, channel: Channel, up: Ups
   if (cmpV < 0) return { available: null, note: `This install (${installed.version}) is newer than the newest release, ${best.tag}, so the ${channel} channel has nothing newer to offer. The developer "track main" channel follows main.` }
   const tag = await up.tag(best.tag)
   if (tag.commit === installed.sha) return { available: null, note: `You are on the newest release, ${best.tag}.` }
-  const cmp = await up.compare(installed.sha, tag.commit)
+  let cmp = await up.compare(installed.sha, tag.commit)
+  if (cmp.status === 'diverged' || cmp.status === 'unknown') {
+    // Upstream rewrote its history: compare from this install's commit as upstream now knows it (see rewrittenSha).
+    const moved = await rewrittenSha(up, tag.commit, installed.sha)
+    if (moved) { installed = { ...installed, sha: moved }; cmp = await up.compare(moved, tag.commit) }
+  }
   // A release is offered only when it contains the installed commit: never an older one, whatever its tag says.
   if (cmp.status !== 'ahead') {
     const why = cmp.status === 'behind' ? `this install already contains ${best.tag} and more`

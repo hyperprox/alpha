@@ -30,6 +30,7 @@ know or do before they install. Newest entry at the top.
 - The setup wizard calls a single server a server, with its own name and one node, instead of "no quorum".
 - Skipping node health monitoring no longer leaves a critical "Node is down" alert on the dashboard.
 - Installs made before the project's history was tidied up are offered updates again on the developer "track main" channel, instead of being told nothing can be offered.
+- If the project's history is ever rewritten again, an install on the developer "track main" channel is offered the newest commit when it is newer than the one it runs, and moves to it by hand-started update with its settings and data kept.
 
 ### Changed
 - `bootstrap.sh -y` no longer installs monitoring software on your Proxmox nodes by default; add `--host-monitoring` to switch it on, or say yes when it asks.

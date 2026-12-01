@@ -188,7 +188,7 @@ test('a target that does not contain the installed commit is refused; a person c
     assert.equal(plain.end.status, 'failed'); assert.match(plain.end.summary!, /does not contain the installed aaaaaaa/)
     assert.equal(plain.f.head, FROM)
     assert.equal(confirmed.end.status, 'succeeded', confirmed.end.summary)
-    assert.ok(confirmed.end.log.some(l => /because admin@example\.com confirmed it/.test(l)))
+    assert.ok(confirmed.end.log.some(l => /admin@example\.com started this update, and upstream rewrote its history/.test(l)))
     assert.equal(auto.end.status, 'failed', 'auto never moves to unrelated history'); assert.equal(auto.f.head, FROM)
   } finally { for (const r of [plain, confirmed, auto]) r.f.cleanup() }
 })
@@ -355,6 +355,71 @@ test('real git: a commit that is not reachable from main upstream is refused, on
     assert.equal(g(inst, 'symbolic-ref', '--short', 'HEAD'), 'main', 'still on the main branch')
     assert.equal(g(inst, 'rev-parse', 'refs/hyperprox-update/previous'), base)
     assert.equal(g(inst, 'worktree', 'list').split('\n').length, 1, 'the staging worktree is gone')
+  } finally {
+    delete process.env.HYPERPROX_UPDATE_INSECURE_UPSTREAM
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('real git: upstream force-pushed main to unrelated history; a person-started update checks out the new head, keeps .env and data, and an automatic one is refused', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hpx-git-rw-'))
+  const g = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...a], { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim()
+  try {
+    const up = path.join(root, 'up'); fs.mkdirSync(up)
+    g(up, 'init', '-q')
+    const files = ['deploy.sh', 'package.json', 'pnpm-lock.yaml', 'apps/api/package.json', 'apps/api/prisma/schema.prisma', 'apps/frontend/package.json']
+    const seed = (tag: string) => {
+      for (const f of files) {
+        fs.mkdirSync(path.dirname(path.join(up, f)), { recursive: true })
+        fs.writeFileSync(path.join(up, f), f === 'deploy.sh' ? 'prisma migrate deploy\nsystemctl restart hyperprox-api\n' : f.endsWith('.json') ? '{"version":"0.2.0"}' : '')
+      }
+      fs.writeFileSync(path.join(up, 'README'), tag)
+    }
+    seed('old'); g(up, 'add', '-A'); g(up, 'commit', '-qm', 'old history')
+    const oldHead = g(up, 'rev-parse', 'HEAD')
+    const inst = path.join(root, 'inst')
+    g(root, 'clone', '-q', up, inst)
+    fs.mkdirSync(path.join(inst, 'data', 'self-update'), { recursive: true })
+    fs.writeFileSync(path.join(inst, '.git', 'info', 'exclude'), 'data/\n.env\nbackups/\n')
+    fs.writeFileSync(path.join(inst, '.env'), 'POSTGRES_USER=u\nPOSTGRES_DB=d\nKEEP=me\n')
+    fs.writeFileSync(path.join(inst, 'data', 'keep.txt'), 'data')
+    // The force-push: main is replaced by an unrelated root commit.
+    g(up, 'checkout', '-q', '--orphan', 'rewritten'); seed('new'); g(up, 'add', '-A'); g(up, 'commit', '-qm', 'new history')
+    const newHead = g(up, 'rev-parse', 'HEAD')
+    g(up, 'branch', '-q', '-D', 'main'); g(up, 'branch', '-q', '-m', 'main')
+    fs.chmodSync(path.join(inst, 'deploy.sh'), 0o755)
+    const real = new RealShell()
+    let deployedHead = ''
+    const sh = {
+      async run(cmd: string, args: string[], opts: any = {}) {
+        if (cmd === 'git') return real.run(cmd, args, opts)
+        if (cmd === 'df') return { code: 0, stdout: 'h\n/dev/x 1 1 99999999 1% /\n', stderr: '' }
+        if (cmd === 'docker') { if (opts.stdoutFile) fs.writeFileSync(opts.stdoutFile, '-- PostgreSQL database dump complete\n'); return { code: 0, stdout: '', stderr: '' } }
+        if (cmd === 'bash') { deployedHead = g(inst, 'rev-parse', 'HEAD'); return { code: 0, stdout: '', stderr: '' } }
+        return { code: 0, stdout: '', stderr: '' }
+      },
+    }
+    const http = async (url: string) => ({ status: 200, body: url.endsWith('/health') ? JSON.stringify({ commit: deployedHead.slice(0, 7) }) : 'ok' })
+    const mk = (over: object) => {
+      const f = new FakeInstall({ channel: 'alpha' })
+      f.cleanup()
+      return { ...f.job(), dir: inst, from: { sha: oldHead, version: '0.2.0', branch: 'main' }, target: { sha: newHead, channel: 'alpha' as const, ref: 'main', label: `main @ ${newHead.slice(0, 7)}`, version: null },
+               repoUrl: up, stateFile: path.join(inst, 'data', 'self-update', 'state.json'), logFile: path.join(inst, 'data', 'self-update', 'log'), backupDir: path.join(root, 'bk'), ...over }
+    }
+    process.env.HYPERPROX_UPDATE_INSECURE_UPSTREAM = '1'
+    const auto = mk({ allowUnrelated: true, how: 'auto' })
+    const r0 = await runUpdate(auto, { sh, http, state: new MemoryStateSink(initialState(auto)), redact: s => s, sleep: async () => undefined })
+    assert.equal(r0.status, 'failed'); assert.equal(g(inst, 'rev-parse', 'HEAD'), oldHead)
+    const plain = mk({ allowUnrelated: false })
+    const r1 = await runUpdate(plain, { sh, http, state: new MemoryStateSink(initialState(plain)), redact: s => s, sleep: async () => undefined })
+    assert.equal(r1.status, 'failed'); assert.equal(g(inst, 'rev-parse', 'HEAD'), oldHead)
+    const job = mk({ allowUnrelated: true })
+    const r2 = await runUpdate(job, { sh, http, state: new MemoryStateSink(initialState(job)), redact: s => s, sleep: async () => undefined })
+    assert.equal(r2.status, 'succeeded', r2.summary)
+    assert.equal(g(inst, 'rev-parse', 'HEAD'), newHead)
+    assert.equal(g(inst, 'rev-parse', 'refs/hyperprox-update/previous'), oldHead, 'rollback stays available')
+    assert.match(fs.readFileSync(path.join(inst, '.env'), 'utf8'), /KEEP=me/)
+    assert.equal(fs.readFileSync(path.join(inst, 'data', 'keep.txt'), 'utf8'), 'data')
   } finally {
     delete process.env.HYPERPROX_UPDATE_INSECURE_UPSTREAM
     fs.rmSync(root, { recursive: true, force: true })

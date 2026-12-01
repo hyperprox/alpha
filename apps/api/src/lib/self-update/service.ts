@@ -355,7 +355,7 @@ export class SelfUpdateService {
       repoUrl: this.d.config.repoUrl, mirrorUrl: this.d.config.mirrorUrl, requireSigned: settings.requireSigned, trustedKeys: this.d.config.trustedKeys,
       stateFile: this.p.state, logFile: path.join(this.p.logs, `${id}.log`), backupDir: this.d.backupDir, keepBackups: 3, minFreeMiB: need,
       health: this.d.health ?? { api: 'http://127.0.0.1:3002/health', frontend: 'http://127.0.0.1:3000/login', nginx: 'https://127.0.0.1/login', timeoutMs: 180_000 },
-      lockHeld: true, createdAt: this.now().toISOString(), how, allowUnrelated: false,
+      lockHeld: true, createdAt: this.now().toISOString(), how, allowUnrelated: available!.flags.historyRewritten === true,
     }
     // One automatic attempt per release, kept on disk: a release that rolled back is not retried every minute, nor
     // after a restart (autoAttemptRefused).

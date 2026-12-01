@@ -344,3 +344,20 @@ test('alpha: an install from before a history rewrite is offered the update, com
   const same = await findUpdate(installed(), 'alpha', withMap({ [OLD]: SHA_B }))
   assert.equal(same.available, null); assert.match(same.note, /newest commit/)
 })
+
+test('alpha: a rewritten main whose head is newer than the install is offered as a rewritten-history update; an older head is not', async () => {
+  const mk = (headDate: string) => {
+    const routes = {
+      [`${R}/commits/main`]: { body: { ...commit(SHA_B, 'after the force-push'), commit: { message: 'after the force-push', author: { date: headDate }, committer: { date: headDate } } } },
+      [`${R}/compare/${SHA_A}...${SHA_B}`]: { status: 404, body: {} },
+    }
+    return gh(routes).up
+  }
+  const inst = installed({ date: '2026-11-20T00:00:00Z' })
+  const newer = await findUpdate(inst, 'alpha', mk('2026-12-01T00:00:00Z'))
+  assert.equal(newer.available?.sha, SHA_B)
+  assert.equal(newer.available?.flags.historyRewritten, true)
+  assert.equal(newer.available?.flags.unknownBase, false)
+  assert.equal((await findUpdate(inst, 'alpha', mk('2026-11-01T00:00:00Z'))).available, null)
+  assert.equal((await findUpdate(installed(), 'alpha', mk('2026-12-01T00:00:00Z'))).available, null, 'no install date: not offered')
+})
