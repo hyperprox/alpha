@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import type { UpdatesAppEntry } from '@hyperprox/types'
-import { apiJson } from '@/lib/api'
+import { apiRead } from '@/lib/updates-read'
 import { AppUpdateButton } from '@/components/updates/AppUpdateDialog'
 import { updateLabel } from '@/lib/app-update'
 
@@ -25,7 +25,7 @@ export function AppUpdates({ recipe, vmids }: { recipe: { id: string; name: stri
   const load = useCallback(async () => {
     const all: UpdatesAppEntry[] = []
     for (const v of key.split(',').filter(Boolean)) {
-      const r = await apiJson<{ apps: UpdatesAppEntry[] }>(`/api/updates/apps?vmid=${encodeURIComponent(v)}`)
+      const r = await apiRead<{ apps: UpdatesAppEntry[] }>(`/api/updates/apps?vmid=${encodeURIComponent(v)}`)
       if (r.ok && Array.isArray(r.body?.apps)) all.push(...r.body!.apps)
     }
     setEntries(entriesForRecipe(all, recipe))

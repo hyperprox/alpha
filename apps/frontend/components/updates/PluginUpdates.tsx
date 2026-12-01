@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { UpdatesAllPlan, UpdatesCard, UpdatesCardProgram, UpdatesJob } from '@hyperprox/types'
 import { apiJson } from '@/lib/api'
+import { apiRead } from '@/lib/updates-read'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { PLAN_TIMEOUT_MS, TIMED_OUT, withTimeout, cardQuery, checkedWords, needsWords, programState, startAllBody, startRefusal, stateWords, viewOfAllJob, waitingCount } from '@/lib/app-update'
 import { Badge, Btn, ConfirmDialog, Notice } from '@/components/updates/ui'
@@ -31,7 +32,7 @@ function useCard(plugin: string) {
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(async (refresh = false) => {
     setChecking(refresh); setError(null)
-    const r = await apiJson<{ card: UpdatesCard | null }>(cardQuery(plugin, { refresh }))
+    const r = await apiRead<{ card: UpdatesCard | null }>(cardQuery(plugin, { refresh }))
     setChecking(false)
     if (r.ok) setCard(r.body?.card ?? null)
     else if (r.status !== 403 && r.status !== 404) setError(startRefusal(r))
@@ -136,7 +137,7 @@ export function UpdateAllDialog({ plugin, onClose, onChanged }: { plugin: string
 
   const readPlan = useCallback(async () => {
     setStage('loading'); setError(null)
-    const r = await withTimeout(apiJson<{ all?: UpdatesAllPlan }>(cardQuery(plugin, { plan: true, refresh: true })), PLAN_TIMEOUT_MS)
+    const r = await withTimeout(apiRead<{ all?: UpdatesAllPlan }>(cardQuery(plugin, { plan: true, refresh: true })), PLAN_TIMEOUT_MS)
     if (!r) { setError(TIMED_OUT); setStage('failed'); return }
     if (!r.ok || !r.body?.all) { setError(startRefusal(r)); setStage('failed'); return }
     setPlan(r.body.all); setStage('review')

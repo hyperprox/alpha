@@ -22,6 +22,8 @@ import { pluginBadge, pluginKind, pluginWord } from '@/lib/plugin-status'
 interface Card {
   id: string; name: string; icon: string; hasDetail: boolean
   headline?: string
+  /** The server is still reading it; asked again in a few seconds. */
+  loading?: boolean
   tone?: 'good' | 'warn' | 'bad'
   /** not_configured: the plug-in has nothing to talk to yet (shown as Not set up). */
   code?: string
@@ -62,13 +64,15 @@ export function PluginCards({ heading = 'Plug-ins', rowLimit = 4, variant = 'car
             const data = d?.data ?? {}
             return data.ok
               ? { ...base, headline: data.headline, tone: data.tone, rows: data.rows }
-              : { ...base, error: data.error, code: data.code }
+              : data.loading ? { ...base, headline: 'Reading…', loading: true } : { ...base, error: data.error, code: data.code }
           } catch (e: any) {
             return { ...base, error: failureText(e) }
           }
         }))
 
         if (!cancelled) { setCards(next); setStale(false) }
+        // A card the server is still reading asks again in a few seconds, not at the next 30 s turn.
+        if (!cancelled && next.some((c: any) => c.loading)) setTimeout(() => { if (!cancelled && !document.hidden) void load() }, 3000)
       } catch {
         if (!cancelled) setStale(true)
         // Whatever page this sits on has its own job; plug-ins are additive and

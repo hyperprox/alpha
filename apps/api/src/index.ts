@@ -84,6 +84,7 @@ import { registerSiteMetrics } from './lib/site-metrics'
 import { setWizardStore, PrismaWizardStore } from './lib/catalogue-store'
 import { restoreWizardState, setInstallerLogger } from './lib/catalogue-installer'
 import { jobLog, setAppLog } from './lib/log-once'
+import { startLatencyLog } from './lib/latency'
 import { startCatalogueSync } from './lib/templates/catalogue-sync-prod'
 import { terminalWsRoutes }           from './routes/terminal-ws'
 import { updatesRoutes, updatesWsRoutes } from './routes/updates'
@@ -194,6 +195,10 @@ async function main() {
   void loadIdleLock().catch(e => server.log.warn({ err: e }, 'could not read the saved idle-lock length'))
   void loadSavedPublicUrl().catch(e => server.log.warn({ err: e }, 'could not read the saved HyperProx address for notifications'))
   server.addHook('onClose', async () => notify.stop())
+  // Response times per route, summed up in the log once an hour (lib/latency.ts).
+  const latency = startLatencyLog(m => server.log.info(m))
+  server.addHook('onResponse', async (req, reply) => { latency.record(`${req.method} ${req.routeOptions?.url ?? 'unmatched'}`, reply.elapsedTime) })
+  server.addHook('onClose', async () => { latency.flush(); latency.stop() })
 
   // -- Background services (lib/services/bootstrap.ts) --------------------------
   // Built and started in one place, before the routes that read them: the exclusion list and the compose owners are

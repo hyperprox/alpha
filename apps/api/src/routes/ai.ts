@@ -114,6 +114,9 @@ export async function saveOllamaModel(model: string,
 
 export const NEEDS_MODEL = 'That needs an AI model, and none is connected yet. Without one I answer from what HyperProx reads directly: try "Is my NAS healthy?", "What alerts are firing?" or "How is each cluster doing?". Connect a model in the Settings tab for more: planning deployments and open questions.'
 
+/** The model test answers within this, whatever the model is doing (its own timeout is minutes for a local model). */
+export const TEST_LIMIT_MS = 30_000
+
 const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'ollama']
 
 function isProvider(v: unknown): v is ProviderId {
@@ -142,6 +145,8 @@ export interface AiRouteDeps {
   /** Keeps the model picked on the AI page as the stored Ollama model. */
   saveModel(model: string): Promise<void>
   activeProvider(): Promise<ProviderId>
+  /** How long the model test may take before it answers "slow" (tests). Default TEST_LIMIT_MS. */
+  testLimitMs?: number
   listProviders(): Promise<ProviderInfo[]>
   /** The read-only knowledge sources a question can be answered from; built per request from its facts. */
   sources(facts: TemplateFacts, prisma?: unknown): AskSource[]
@@ -634,8 +639,15 @@ export function buildAiRoutes(overrides: Partial<AiRouteDeps> = {}): FastifyPlug
       const started = Date.now()
       try {
         // The smallest request that still exercises structured output end to end.
+        // A local model can take minutes to load or to answer. This probe answers in at most TEST_LIMIT_MS, with a plain
+        // reason, instead of holding the request until the model's own (much longer) timeout.
         const facts = await deps.facts()
-        const x = await deps.extract(deployService, 'Deploy Uptime Kuma. No domain yet.', facts, { provider: id })
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const limit = deps.testLimitMs ?? TEST_LIMIT_MS
+        const slow = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new ModelCallError(`The model has not answered in ${Math.max(1, Math.round(limit / 1000))} s. A local model that was idle is loaded again on its first question, so try once more in a minute; if it is still slow, the model's machine is busy.`, 'timeout')), limit) })
+        const call = deps.extract(deployService, 'Deploy Uptime Kuma. No domain yet.', facts, { provider: id })
+        call.catch(() => undefined)
+        const x = await Promise.race([call, slow]).finally(() => { if (timer) clearTimeout(timer) })
         return reply.send({
           ok: true,
           ms: Date.now() - started,
@@ -644,7 +656,7 @@ export function buildAiRoutes(overrides: Partial<AiRouteDeps> = {}): FastifyPlug
         })
       } catch (err: any) {
         req.log.warn({ err }, '[ai] model test failed')
-        return reply.status(502).send({ ok: false, ms: Date.now() - started, code: 'model_failed', error: err instanceof ModelCallError ? err.message : 'The model did not give a usable answer.', requestId: String(req.id) })
+        return reply.status(err instanceof ModelCallError && err.kind === 'timeout' ? 504 : 502).send({ ok: false, ms: Date.now() - started, code: err instanceof ModelCallError && err.kind === 'timeout' ? 'model_slow' : 'model_failed', error: err instanceof ModelCallError ? err.message : 'The model did not give a usable answer.', requestId: String(req.id) })
       }
     })
 

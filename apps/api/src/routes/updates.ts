@@ -359,21 +359,23 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     // --- One app: "Update <app> to <version>" ----------------------------------------------------------------
     // The apps the inventory found (optionally one guest's, or one provider's), each with the target id that selects it.
     // Read-only. `refresh=1` reads the guests again first.
-    fastify.get<{ Querystring: { vmid?: string; provider?: string; refresh?: string } }>('/apps', async (req, reply) => {
+    fastify.get<{ Querystring: { vmid?: string; provider?: string; refresh?: string; join?: string } }>('/apps', async (req, reply) => {
       const q = req.query
       if (q.vmid !== undefined && !/^\d{1,9}$/.test(q.vmid)) return sendRefusal(reply, 400, 'invalid_request', 'vmid is a guest id')
       if (q.provider !== undefined && !APP_PROVIDER.test(q.provider)) return sendRefusal(reply, 400, 'invalid_request', 'provider is an app id such as ollama')
       try {
         const s = svc()
         if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
-        const inv = await s.inventory(q.refresh === '1' || q.refresh === 'true')
+        const read = await inventoryWithin(s, q.refresh === '1' || q.refresh === 'true', joined(q))
+        if (read === STILL_READING) return stillReading(reply)
+        const inv = read
         return { refreshedAt: inv.refreshedAt, cluster: { ...s.ref }, apps: listAppEntries(inv, { vmid: q.vmid === undefined ? undefined : Number(q.vmid), provider: q.provider }) }
       } catch (e) { return sendError(reply, e) }
     })
 
     // What "Update this app" would do, read-only: the planner's plan for that one app (and any config changes named in
     // `fix`), in words, with the selection and approvals to send to POST /jobs. Nothing is started here.
-    fastify.get<{ Querystring: { vmid?: string; provider?: string; key?: string; fix?: string; refresh?: string } }>('/apps/plan', async (req, reply) => {
+    fastify.get<{ Querystring: { vmid?: string; provider?: string; key?: string; fix?: string; refresh?: string; join?: string } }>('/apps/plan', async (req, reply) => {
       const q = req.query
       if (!/^\d{1,9}$/.test(q.vmid ?? '') || !APP_PROVIDER.test(q.provider ?? '')) return sendRefusal(reply, 400, 'invalid_request', 'vmid and provider are needed')
       if (q.key !== undefined && !/^[a-f0-9]{6,64}$/.test(q.key)) return sendRefusal(reply, 400, 'invalid_request', 'key is an app key from /apps')
@@ -383,7 +385,9 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
         const s = svc()
         if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
         // Only this guest's apps are read again, not every guest (see lib/updates/fresh-apps.ts).
-        let inv = await s.inventory(false)
+        const read = await inventoryWithin(s, false, joined(q))
+        if (read === STILL_READING) return stillReading(reply)
+        let inv = read
         if ((q.refresh === '1' || q.refresh === 'true') && rt.apps) inv = await withFreshApps(inv, rt.apps, s.exec, s.loadPolicy().policy, [Number(q.vmid)])
         const { entry, why } = pickEntry(listAppEntries(inv, { vmid: Number(q.vmid), provider: q.provider, key: q.key }))
         if (!entry) return sendRefusal(reply, 404, 'not_found', why ?? 'No such app')
@@ -405,7 +409,7 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     // The Updates card of one plug-in: each program it can update (read from the guests, as the Updates page does) and
     // each it only shows, with versions, notes and the time the guests were read. `plan=1` adds the plan for "Update all in
     // this plug-in". Read-only; starting is POST /jobs with the plan's selection, approvals and hash.
-    fastify.get<{ Querystring: { plugin?: string; plan?: string; refresh?: string } }>('/plugin-apps', async (req, reply) => {
+    fastify.get<{ Querystring: { plugin?: string; plan?: string; refresh?: string; join?: string } }>('/plugin-apps', async (req, reply) => {
       const q = req.query
       const regs = rt.apps?.providers ?? []
       const plugin = PLUGINS.find(p => p.manifest.id === q.plugin)
@@ -418,7 +422,9 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
         if (plugin?.updateInfo) shown = await runPluginUpdateInfo(plugin).catch(() => [])
         if (!ids.length && !shown.length) return { cluster: { ...s.ref }, card: null }
         // The kept inventory, with only this plug-in's guests read again (a full read of every guest takes minutes).
-        let inv = await s.inventory(false)
+        const read = await inventoryWithin(s, false, joined(q))
+        if (read === STILL_READING) return stillReading(reply)
+        let inv = read
         if ((q.refresh === '1' || q.refresh === 'true') && rt.apps) {
           const mine = listAppEntries(inv, {}).filter(e => ids.includes(e.app.provider)).map(e => e.vmid)
           inv = await withFreshApps(inv, rt.apps, s.exec, s.loadPolicy().policy, [...new Set(mine)])

@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { UpdatesAppPlan, UpdatesJob } from '@hyperprox/types'
 import { apiJson, type ApiResult } from '@/lib/api'
+import { apiRead } from '@/lib/updates-read'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { wsBase } from '@/lib/ws'
 import { PLAN_TIMEOUT_MS, TIMED_OUT, withTimeout, IDLE_GIVE_UP_MS, IDLE_POLL_MS, idleWords, isBusy, planQuery, startBody, startRefusal, updateLabel, viewOfJob, type AppUpdateStage } from '@/lib/app-update'
@@ -46,7 +47,7 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
 
   const readPlan = useCallback(async (fix: string[]) => {
     setStage('loading'); setError(null)
-    const r = await withTimeout(apiJson<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey, fix })), PLAN_TIMEOUT_MS)
+    const r = await withTimeout(apiRead<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey, fix })), PLAN_TIMEOUT_MS)
     if (!r) { setError(TIMED_OUT); setStage('error'); return }
     if (!r.ok || !r.body) { setError(r.status === 404 ? 'HyperProx cannot find that app in its guest any more. Check the Updates page, then try again.' : startRefusal(r)); setStage('error'); return }
     setPlan(r.body); setStage('review')
@@ -120,7 +121,7 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
       const waited = Date.now() - waitingSince
       setWaitedMs(waited)
       if (waited > IDLE_GIVE_UP_MS) { setWaitingSince(null); setError('Gave up waiting after 6 hours. Nothing was changed.'); return }
-      const r = await apiJson<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey }))
+      const r = await apiRead<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey }))
       if (!r.ok || !r.body) return
       setPlan(r.body)
       if (!isBusy(r.body) && r.body.canStart) void start(r.body)

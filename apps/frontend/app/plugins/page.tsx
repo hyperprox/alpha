@@ -336,6 +336,12 @@ export default function PluginsPage() {
     try {
       const res = await fetch(`/api/plugins/${id}/data`).then(r => r.json())
       out = res.success ? res.data : { ok: false, error: res.error }
+      // Still being read on the server: ask again shortly (a few times) instead of showing it as a failure.
+      for (let i = 0; i < 20 && out && (out as any).loading; i++) {
+        await new Promise(r => setTimeout(r, 2500))
+        const again = await fetch(`/api/plugins/${id}/data`).then(r => r.json())
+        out = again.success ? again.data : { ok: false, error: again.error }
+      }
     } catch (e: any) {
       out = { ok: false, error: failureText(e) }
     }

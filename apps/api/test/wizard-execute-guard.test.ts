@@ -337,6 +337,22 @@ test("provider test extracts from a fixed request and counts the fields", async 
   assert.equal(res.json().provider, "openai")
 })
 
+test("provider test never hangs: a model that does not answer gets a plain 504 with a body", async () => {
+  const app = Fastify()
+  app.register(buildAiRoutes({
+    facts: async () => fixture(),
+    extract: () => new Promise(() => undefined),
+    activeProvider: async () => "ollama",
+    testLimitMs: 60,
+  }))
+  const t0 = Date.now()
+  const res = await app.inject({ method: "POST", url: "/provider/test", payload: {} })
+  assert.ok(Date.now() - t0 < 1000)
+  assert.equal(res.statusCode, 504)
+  assert.equal(res.json().code, "model_slow")
+  assert.match(res.json().error, /has not answered/)
+})
+
 test("PreparedStore ids are unguessable and single-use", () => {
   let now = 0
   const store = new PreparedStore<number>(1000, () => now)
