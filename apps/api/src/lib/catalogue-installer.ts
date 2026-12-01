@@ -1805,7 +1805,9 @@ export async function previewInstall(
   }
   await store.put({ id: preview.id, kind: 'preview', owner, data: preview, expiresAt: new Date(preview.expiresAt) })
   // The seven points of the Catalogue standard, with what this install will do about each.
-  const standard = planStandard(recipe, { publish: !!publish, mediaFolders: false, bindMounts: false }, standardChoices)
+  const picked = Boolean(mediaFolders?.length)
+  const accel = (recipe.options?.length ? checkOptions(recipe, input.options, { trustHidden: true }).values : {}) as Record<string, string>
+  const standard = planStandard(recipe, { publish: !!publish, mediaFolders: picked, bindMounts: picked, accelerator: accel.JF_ACCEL === 'vaapi' }, standardChoices)
   return { preview, ...r, standard }
 }
 

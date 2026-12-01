@@ -393,3 +393,18 @@ test('nextcloud: its own address and public name are trusted at install; the occ
   assert.match(s, /@@trusted/)
   for (const bad of ["a'; rm -rf /; '", 'a b', 'A.example.test', '$(id).test', '']) assert.throws(() => trustDomainScript(150, bad), /not a domain name/)
 })
+
+test('plan: a picked graphics card is shown as done by the install, not as an optional later step', () => {
+  const jf = findRecipe('jellyfin')!
+  const none = planStandard(jf, { publish: false, mediaFolders: false }, DEFAULT_CHOICES).find(i => i.id === 'accelerator')!
+  const chosen = planStandard(jf, { publish: false, mediaFolders: false, accelerator: true }, DEFAULT_CHOICES).find(i => i.id === 'accelerator')!
+  assert.equal(none.state, 'later')
+  assert.equal(chosen.state, 'will')
+  assert.match(chosen.detail, /passed to the guest/)
+})
+test('plan: picked media folders show the library point as done and the backup note says it is paused', () => {
+  const jf = findRecipe('jellyfin')!
+  const items = planStandard(jf, { publish: false, mediaFolders: true, bindMounts: true }, DEFAULT_CHOICES)
+  assert.equal(items.find(i => i.id === 'media')!.state, 'will')
+  assert.match(items.find(i => i.id === 'backup')!.detail, /bind mount/)
+})

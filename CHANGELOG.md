@@ -42,6 +42,8 @@ know or do before they install. Newest entry at the top.
 - Update HyperProx works again: since deploys became zero-downtime, the updater refused every new version as "not one it knows how to follow". It now accepts them.
 - If the project's history is ever rewritten again, an install on the developer "track main" channel is offered the newest commit when it is newer than the one it runs, and moves to it by hand-started update with its settings and data kept.
 
+- The Catalogue install review now shows picked media folders as part of the install (and the backup note says the guest is paused briefly), and a graphics card you chose is no longer described as something to add later.
+
 ### Changed
 - `bootstrap.sh -y` no longer installs monitoring software on your Proxmox nodes by default; add `--host-monitoring` to switch it on, or say yes when it asks.
 
