@@ -46,6 +46,8 @@ export interface WizardRecipe {
   /** The words people search for, and whether the wizard offers a public name; a virtual machine says so. */
   keywords?: string[]
   publishable?: boolean
+  /** HyperProx already includes this (its own monitoring): shown as built in, with a button to its page. */
+  builtIn?: { href: string; what: string } | null
   vm?: boolean
   /** Words, links, sizes and setup list from the API (lib/catalogue-info.ts). */
   info?: AppInfo | null

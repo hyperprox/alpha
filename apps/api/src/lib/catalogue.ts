@@ -201,6 +201,11 @@ export interface CatalogueRecipe {
    * HyperProx's own sign-in. Nothing is turned on by the install.
    */
   ssoApp?: 'lldap' | 'authelia' | 'authentik'
+  /**
+   * HyperProx already includes this itself (its own monitoring stack: Prometheus and Grafana). The Catalogue shows it as built in with
+   * a button to HyperProx's own page; a separate copy stays possible, tucked away, for people who want one.
+   */
+  builtIn?: { href: string; what: string }
   /** Words, links, sizes and what the install sets up (lib/catalogue-info.ts), added to every recipe below. */
   info?: CatalogueInfo
 }
@@ -827,6 +832,7 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
     minimum: { cores: 1, memoryMb: 512, diskGb: 8 },
     // Sign-ups are off, so a published server is not open to anyone who finds it. The owner signs in to
     // /admin with the generated token (shown once, kept in the vault) and invites users from there.
+    notes: ['HyperProx\'s own sign-in already uses a Vaultwarden it includes. This installs a separate server, for passwords of your own.'],
     firstRun: { kind: 'env-admin', passwordEnv: 'ADMIN_TOKEN', user: '/admin' },
     firstLogin: 'Open /admin and sign in with the admin token shown once after the install (it is kept in the vault). Sign-ups are off: invite each user from there.',
     // Not offered to the wizard until phase 5's first-run lock exists, for the same reason as Grafana:
@@ -924,6 +930,7 @@ echo "Ollama listening on 0.0.0.0:11434. No models pulled yet."` },
     name: 'Grafana',
     summary: 'Dashboards for metrics and logs.',
     category: 'monitoring',
+    builtIn: { href: '/monitoring', what: 'HyperProx\'s own monitoring: Prometheus and Grafana, with its dashboards and alerts' },
     port: 3000,
     publishable: true,
     healthPath: '/api/health',

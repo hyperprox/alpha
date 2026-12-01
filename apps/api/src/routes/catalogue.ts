@@ -157,6 +157,7 @@ export function buildCatalogueRoutes(overrides: Partial<CatalogueRouteDeps> = {}
       // fix for a problem the user does not have.
       installedAt,
       detectable: Boolean(r.detect?.length),
+      builtIn: r.builtIn ?? null,
       info: r.info ?? null,
     }))
     const [recipes, websites] = await Promise.all([

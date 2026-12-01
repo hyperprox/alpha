@@ -52,8 +52,8 @@ export function RecipeBrowser(p: {
   const closeRef = useRef<HTMLButtonElement>(null)
   const lastFocus = useRef<HTMLElement | null>(null)
   const hereOf = (r: BrowseRecipe) => p.running?.[r.id] ?? []
-  const isHere = (r: BrowseRecipe) => hereOf(r).length > 0 || !!r.installedAt
-  const state = (r: BrowseRecipe) => hereOf(r).length ? 'running' : r.installedAt ? 'installed, not found running now' : p.detectState === 'loading' ? 'looking…' : 'not found'
+  const isHere = (r: BrowseRecipe) => hereOf(r).length > 0 || !!r.installedAt || !!r.builtIn
+  const state = (r: BrowseRecipe) => r.builtIn ? 'Built in' : hereOf(r).length ? 'Running' : r.installedAt ? 'Installed, not seen running now' : p.detectState === 'loading' ? 'Looking…' : 'Not installed'
 
   const cats = [...new Set(p.recipes.map(r => r.category))]
   const chips: Array<{ id: string; label: string; n: number }> = [
@@ -73,7 +73,23 @@ export function RecipeBrowser(p: {
     return () => { window.removeEventListener('keydown', onKey); lastFocus.current?.focus() }
   }, [current])
 
-  const act = (r: BrowseRecipe) => (
+  /** Something HyperProx already includes: an Open button to its own page, and a separate copy tucked under the menu. */
+  const builtInAct = (r: BrowseRecipe) => (
+    <>
+      <Link href={r.builtIn!.href} onClick={e => e.stopPropagation()} className={`${styles.btn} ${styles.btnPri}`}
+        style={{ minHeight: 44, minWidth: 96, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }} aria-label={`Open ${r.name} in HyperProx`}>Open</Link>
+      <details className="cat-more" onClick={e => e.stopPropagation()}>
+        <summary aria-label={`More for ${r.name}`} className={styles.btn} style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', listStyle: 'none', cursor: 'pointer' }}>⋯</summary>
+        <div className="cat-more-body">
+          <p style={{ margin: '0 0 8px', fontSize: 12, lineHeight: 1.5, color: 'var(--text-soft)' }}>HyperProx already includes {r.builtIn!.what}. Install a separate copy only if you want one of your own, kept apart from HyperProx's.</p>
+          <button type="button" className={styles.btn} style={{ minHeight: 44 }} disabled={!p.canInstall || p.installing}
+            onClick={e => { e.stopPropagation(); p.onInstall(r) }} aria-label={`Install a separate copy of ${r.name}`}>Install a separate copy…</button>
+        </div>
+      </details>
+    </>
+  )
+
+  const act = (r: BrowseRecipe) => r.builtIn ? builtInAct(r) : (
     <button type="button" onClick={e => { e.stopPropagation(); p.onInstall(r) }} disabled={!p.canInstall || p.installing}
       className={`${styles.btn} ${isHere(r) ? '' : styles.btnPri}`}
       title={!p.canInstall ? 'Installing needs a node login. Add one under Node logins above.' : p.installing ? 'Another install is running. Wait for it to finish.' : undefined}
@@ -88,11 +104,16 @@ export function RecipeBrowser(p: {
       <style>{`
         .cat-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);min-height:60px}
         .cat-row:hover{border-color:var(--accent)}
-        .cat-row .cat-req{grid-column:2;}
+        .cat-row .cat-req{grid-column:2;display:flex;flex-wrap:wrap;gap:2px 0;font-size:11px;color:var(--text-dim)}
+        .cat-req>span{white-space:nowrap}
+        .cat-req>span+span::before{content:'·';margin:0 8px}
+        .cat-more{position:relative}
+        .cat-more[open] .cat-more-body{position:absolute;right:0;top:48px;z-index:5;width:min(280px,80vw);padding:10px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface)}
+        .cat-more>summary::-webkit-details-marker{display:none}
         .cat-row .cat-act{grid-row:1 / span 2;grid-column:3;display:flex;align-items:center;gap:8px}
         .cat-list{display:grid;gap:6px;grid-template-columns:1fr}
         @media (min-width:1100px){.cat-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
-        @media (max-width:640px){.cat-row{grid-template-columns:44px minmax(0,1fr)}.cat-row .cat-act{grid-row:auto;grid-column:1 / -1;justify-content:flex-end}.cat-row .cat-act button{flex:1}}
+        @media (max-width:640px){.cat-req{gap:2px 12px}.cat-req>span+span::before{content:none;margin:0}.cat-row{grid-template-columns:44px minmax(0,1fr)}.cat-row .cat-act{grid-row:auto;grid-column:1 / -1;justify-content:flex-end}.cat-row .cat-act button{flex:1}}
         .cat-main{all:unset;cursor:pointer;display:block;grid-column:2;min-width:0;box-sizing:border-box}
         .cat-link{color:var(--accent);text-decoration:underline;display:inline-block;padding:4px 2px}
         .cat-main:focus-visible .cat-name{outline:2px solid var(--accent);outline-offset:2px}
@@ -142,12 +163,12 @@ export function RecipeBrowser(p: {
                       <span style={{ display: 'block', fontSize: 13, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cardSummary(r)}</span>
                     </span>
                   </button>
-                  <span className="cat-req font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-                    {p.filter !== 'all' && <>{p.categoryLabel(r)} · </>}{requirementsLine(r)}{r.needsDocker ? ' · docker' : ''}{r.vm ? ' · VM' : ''}
-                    {quickLinks(r.info).map(l => <span key={l.label}> · <a className="cat-link" href={l.url} target="_blank" rel="noreferrer noopener" onClick={e => e.stopPropagation()}>{l.label}</a></span>)}
+                  <span className="cat-req font-mono">
+                    {[...(p.filter !== 'all' ? [p.categoryLabel(r)] : []), ...requirementsLine(r).split(' · '), ...(r.needsDocker ? ['docker'] : []), ...(r.vm ? ['VM'] : [])].map(t => <span key={t}>{t}</span>)}
+                    {quickLinks(r.info).map(l => <span key={l.label}><a className="cat-link" href={l.url} target="_blank" rel="noreferrer noopener" onClick={e => e.stopPropagation()}>{l.label}</a></span>)}
                   </span>
                   <span className="cat-act">
-                    {act(r)}{p.extra?.(r)}
+                    {act(r)}{r.builtIn ? null : p.extra?.(r)}
                   </span>
                 </li>
               )
@@ -174,6 +195,11 @@ export function RecipeBrowser(p: {
               <button ref={closeRef} type="button" onClick={() => setOpen(null)} className={styles.btn} style={{ minHeight: 44, minWidth: 44 }} aria-label="Close details">Close</button>
             </div>
             <p style={{ margin: '0 0 14px', fontSize: 15, lineHeight: 1.6, color: 'var(--text-soft)' }}>{current.info?.description ?? current.summary}</p>
+            {current.builtIn && (
+              <p className={styles.callout} style={{ margin: '0 0 14px', borderStyle: 'solid' }}>
+                HyperProx already includes {current.builtIn.what}. <Link href={current.builtIn.href} style={{ color: 'var(--accent)' }}>Open it</Link>. A separate copy is under the ⋯ menu for people who want one of their own.
+              </p>
+            )}
             {current.info && <Details info={current.info} name={current.name} />}
             {!current.info && (
               <p className="font-mono" style={{ margin: '0 0 14px', fontSize: 12, color: 'var(--text-dim)' }}>
