@@ -277,3 +277,9 @@ test('built-in graphics undo finds each render node by its recorded PCI address,
     assert.match(hw.parseResult(u.stdout).reason, /renderD129=640/)
   } finally { n.cleanup() }
 })
+
+test('targetsFor: no node-exporter target when node health is not wanted', () => {
+  const nodes = [{ node: 'a', gpus: [] }]
+  assert.equal(hw.targetsFor(nodes, n => n, { nodeHealth: false })['nodes.json'].length, 0)
+  assert.equal(hw.targetsFor(nodes, n => n)['nodes.json'].length, 1)
+})

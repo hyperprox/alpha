@@ -281,7 +281,8 @@ function targetsFor(nodes, addr = n => n, opts = {}) {
   const t = (port, node) => ({ targets: [port ? `${addr(node)}:${port}` : addr(node)], labels: { node } })
   const files = { 'nodes.json': [], 'pve.json': [], 'intel-gpu.json': [], 'nvidia.json': [], 'ceph.json': [] }
   for (const n of nodes ?? []) {
-    files['nodes.json'].push(t(9100, n.node))
+    // No node exporter wanted (or none installed): no target, or Prometheus reports every node as down.
+    if (opts.nodeHealth !== false) files['nodes.json'].push(t(9100, n.node))
     files['pve.json'].push(t(0, n.node))
     if (n.gpus.some(g => g.vendor === 'intel')) files['intel-gpu.json'].push(t(8081, n.node))
     if (n.gpus.some(g => g.vendor === 'nvidia')) files['nvidia.json'].push(t(9835, n.node))

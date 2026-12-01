@@ -224,8 +224,8 @@ async function checkFromHere(answers, nodes, addrs, sleep = ms => new Promise(r 
 // ── Finishing ────────────────────────────────────────────────────────────────
 
 /** Prometheus targets for what was found, merged into what is there. */
-function writeTargets(dir, nodes, addrs) {
-  const wanted = hw.targetsFor(nodes, n => addrs[n] || n)
+function writeTargets(dir, nodes, addrs, opts = {}) {
+  const wanted = hw.targetsFor(nodes, n => addrs[n] || n, opts)
   fs.mkdirSync(dir, { recursive: true })
   for (const [file, list] of Object.entries(wanted)) {
     const p = path.join(dir, file)

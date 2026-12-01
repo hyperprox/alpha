@@ -1311,7 +1311,7 @@ async function finishSetup(answers, svc = { applied: [] }) {
   const ctx = await clusterCtx().catch(() => null)
   const nodes = onboard.job.nodes.length ? onboard.job.nodes : ctx ? await onboard.detectFromProxmox(ctx.pve, ctx.nodes, ctx.addrs) : []
   try {
-    onboard.writeTargets(path.join(HPX_DIR, 'config/prometheus/targets'), nodes, ctx ? ctx.addrs : {})
+    onboard.writeTargets(path.join(HPX_DIR, 'config/prometheus/targets'), nodes, ctx ? ctx.addrs : {}, { nodeHealth: answers['node-health'] !== false })
     try { require('../../packages/hardware/dashboard').writeClusterDashboard(HPX_DIR, require('../../packages/hardware/dashboard').vendorsOf(nodes)) } catch {}
     add('Metrics list', 'done', `${nodes.length} node(s), with their GPUs; kept up to date by HyperProx from now on`)
   } catch (e) { add('Metrics list', 'failed', e.message) }
@@ -1694,7 +1694,10 @@ const server = http.createServer(async (req, res) => {
       if (!env.PROXMOX_HOST || !env.PROXMOX_TOKEN_SECRET) errors.push('Proxmox not configured')
       if (errors.length) return sendJson(res, 400, { ok: false, errors })
       if (finish && finish.status === 'running') return sendJson(res, 200, { ok: true })
-      const answers = { ...(onboard.bootstrapAnswers(HPX_DIR) || {}).answers, ...sanitizeAnswers(body.answers) }
+      const boot = (onboard.bootstrapAnswers(HPX_DIR) || {}).answers || {}
+      const answers = { ...boot, ...sanitizeAnswers(body.answers) }
+      // What bootstrap.sh was told not to do on the nodes stays not done: the wizard's own defaults must not turn it back on.
+      for (const k of ['node-health', 'power', 'gpu']) if (boot[k] === false) answers[k] = false
       const services = sanitizeServices(body.services)
       const serviceHosts = sanitizeServiceHosts(body.serviceHosts)
       const svc = applyServices(services, serviceHosts)
