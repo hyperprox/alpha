@@ -72,8 +72,12 @@ export function buildAllPlanView(plugin: string, entries: CardEntry[], plan: Upd
   ].filter(Boolean).join(' ')
   const refused = plan.refused ?? []
   const blocked = !run.length ? 'Nothing here can be updated right now.' : refused.length ? refused.map(r => r.reason).join('; ') : !plan.steps.length ? 'Nothing is planned.' : null
+  // Apps that could not be read in time (or at all): named, each with the `provider:key` to retry just that one.
+  const problems = entries.filter(e => e.app.error || e.app.issues.some(i => /pre-flight could not run/.test(i.message)))
+    .map(e => ({ name: e.app.name, guest: `${e.guestName} (${e.vmid})`, why: e.app.error ?? e.app.issues.find(i => /pre-flight could not run/.test(i.message))!.message, retry: `${e.app.provider}:${e.app.key}` }))
   return {
     plugin,
+    ...(problems.length ? { problems } : {}),
     programs: run.map(e => ({ name: e.app.name, guest: `${e.guestName} (${e.vmid})`, installed: e.app.installed, latest: e.app.latest ?? '?', notes: e.app.notes, ...(e.app.notesUrl ? { notesUrl: e.app.notesUrl } : {}) })),
     skipped, select, approve, ...(plan.planHash ? { planHash: plan.planHash } : {}), snapshots,
     confirm: `Update ${run.map(e => e.app.name).join(', ')}, one at a time, in the order listed? ${snapshots} Each service stops while it is replaced, then its version and health are checked. If one fails the run stops there and the rest are left as they are.`,

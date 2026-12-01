@@ -45,7 +45,8 @@ import { planHash, PLAN_HASH } from '../lib/updates/plan-hash'
 import { AUTO_INSTALL_TIME, withAutoInstall, type AutoInstallStore } from '../lib/updates/auto-install'
 import { buildSelectedPlan, parseTargetId, targetId, MAX_SELECTION, type GuardContext } from '../lib/updates/targets'
 import { buildAppPlanView, listAppEntries, pickEntry } from '../lib/updates/app-update'
-import { ReadTimeoutError, withFreshApps } from '../lib/updates/fresh-apps'
+import { ReadJobs, ReadTimeoutError, excludedApps, overlayFresh, peekExcluded, withFreshApps, type FreshOpts } from '../lib/updates/fresh-apps'
+import type { ReadProgress } from '../lib/updates/apps'
 import { buildAllPlanView, buildCard, providerIdsOf, runnable, type CardEntry } from '../lib/updates/plugin-card'
 import { PLUGINS } from '../plugins'
 import { runPluginUpdateInfo, type ShownUpdate } from '../lib/plugin-host'
@@ -207,8 +208,22 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
       return r
     }
     const joined = (q: { join?: string }) => q.join === '1' || q.join === 'true'
-    const stillReading = (reply: FastifyReply) => reply.status(202).send({ reading: true, message: 'HyperProx is still reading the machines. This page asks again by itself.' })
+    const stillReading = (reply: FastifyReply, progress?: ReadProgress | null) => reply.status(202).send({ reading: true, message: 'HyperProx is still reading the machines. This page asks again by itself.', ...(progress ? { progress } : {}) })
+    // Reading a few guests' apps again ("Check now", the plan of an update) carries on in the background, whatever the
+    // request does: the request answers within a moment, 202 with how far it is, and the page asks again with join=1.
+    const freshReads = new ReadJobs<Awaited<ReturnType<ClusterUpdates['inventory']>>>()
+    const freshInventory = async (key: string, refresh: boolean, join: boolean, base: Awaited<ReturnType<ClusterUpdates['inventory']>>, start: (progress: (p: ReadProgress) => void) => Promise<Awaited<ReturnType<ClusterUpdates['inventory']>>>) => {
+      if (refresh) freshReads.start(key, start)
+      if (!refresh && !join) return { inv: overlayFresh(base) }
+      const r = await freshReads.wait(key, readWait)
+      if (!r) return { inv: overlayFresh(base) }
+      if (r.state === 'running') return { reading: r.progress ?? null }
+      if (r.state === 'failed') throw r.error
+      return { inv: r.value }
+    }
     const guardsFor = (s: ClusterUpdates): Promise<GuardContext> => rt.guardsFor(s)
+    // Plans and read-only pages use the plug-ins' answers from the last minute; only starting a run reads them live.
+    const guardsRead = (s: ClusterUpdates): Promise<GuardContext> => rt.guardsForRead(s)
     const treeFor = (s: ClusterUpdates, inv: Parameters<UpdatesRuntime['treeFor']>[1], guards?: GuardContext) => rt.treeFor(s, inv, guards)
 
     fastify.addHook('preHandler', adminOnly)
@@ -310,7 +325,7 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
         const read = await inventoryWithin(s, req.query.refresh === '1' || req.query.refresh === 'true', joined(req.query))
         if (read === STILL_READING) return stillReading(reply)
         const inv = read
-        return { refreshedAt: inv.refreshedAt, cluster: { ...s.ref }, targets: treeFor(s, inv, await guardsFor(s)).targets }
+        return { refreshedAt: inv.refreshedAt, cluster: { ...s.ref }, targets: treeFor(s, inv, await guardsRead(s)).targets }
       } catch (e) { return sendError(reply, e) }
     })
 
@@ -324,7 +339,7 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
         const read = await inventoryWithin(s, false, joined(req.query), !joined(req.query))
         if (read === STILL_READING) return stillReading(reply)
         const inv = read
-        return { refreshedAt: inv.refreshedAt, cluster: { ...s.ref }, targets: treeFor(s, inv, await guardsFor(s)).targets }
+        return { refreshedAt: inv.refreshedAt, cluster: { ...s.ref }, targets: treeFor(s, inv, await guardsRead(s)).targets }
       } catch (e) { return sendError(reply, e) }
     })
 
@@ -343,7 +358,7 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
         const read = await inventoryWithin(s, false, joined(req.query))
         if (read === STILL_READING) return stillReading(reply)
         const inv = read
-        const { load, selfVmid, guards } = treeFor(s, inv, await guardsFor(s))
+        const { load, selfVmid, guards } = treeFor(s, inv, await guardsRead(s))
         const plan = buildSelectedPlan(inv, load.policy, {
           ...guards, selection: select, approvals: approve as string[], selfVmid, remote: s.remote || undefined,
           policyNote: load.loaded ? undefined : `${load.error ?? 'No policy file'} — runs are refused until the policy file loads.`,
@@ -384,11 +399,13 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
       try {
         const s = svc()
         if (s.remote) return sendRefusal(reply, 400, 'not_available', 'Apps are updated on the home cluster only.')
-        // Only this guest's apps are read again, not every guest (see lib/updates/fresh-apps.ts).
+        // Only this guest's apps are read again, not every guest (see lib/updates/fresh-apps.ts), in the background.
         const read = await inventoryWithin(s, false, joined(q))
         if (read === STILL_READING) return stillReading(reply)
-        let inv = read
-        if ((q.refresh === '1' || q.refresh === 'true') && rt.apps) inv = await withFreshApps(inv, rt.apps, s.exec, s.loadPolicy().policy, [Number(q.vmid)])
+        const fr = await freshInventory(`app:${q.vmid}`, (q.refresh === '1' || q.refresh === 'true') && !!rt.apps, joined(q), read,
+          progress => withFreshApps(read, rt.apps!, s.exec, s.loadPolicy().policy, [Number(q.vmid)], { force: true, onProgress: progress }))
+        if ('reading' in fr) return stillReading(reply, fr.reading)
+        const inv = fr.inv
         const { entry, why } = pickEntry(listAppEntries(inv, { vmid: Number(q.vmid), provider: q.provider, key: q.key }))
         if (!entry) return sendRefusal(reply, 404, 'not_found', why ?? 'No such app')
         // Only config changes this app really offers.
@@ -396,7 +413,7 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
         const fixIds = fixes.filter(f => offered.has(f))
         const select = [entry.targetId, ...fixIds.map(f => targetId.fix(entry.vmid, f))]
         const approve = [...(entry.app.approvalId ? [entry.app.approvalId] : []), ...fixIds]
-        const { load, selfVmid, guards } = treeFor(s, inv, await guardsFor(s))
+        const { load, selfVmid, guards } = treeFor(s, inv, await guardsRead(s))
         const plan = buildSelectedPlan(inv, load.policy, {
           ...guards, selection: select, approvals: approve, selfVmid,
           policyNote: load.loaded ? undefined : `${load.error ?? 'No policy file'} — runs are refused until the policy file loads.`,
@@ -409,7 +426,7 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     // The Updates card of one plug-in: each program it can update (read from the guests, as the Updates page does) and
     // each it only shows, with versions, notes and the time the guests were read. `plan=1` adds the plan for "Update all in
     // this plug-in". Read-only; starting is POST /jobs with the plan's selection, approvals and hash.
-    fastify.get<{ Querystring: { plugin?: string; plan?: string; refresh?: string; join?: string } }>('/plugin-apps', async (req, reply) => {
+    fastify.get<{ Querystring: { plugin?: string; plan?: string; refresh?: string; join?: string; only?: string } }>('/plugin-apps', async (req, reply) => {
       const q = req.query
       const regs = rt.apps?.providers ?? []
       const plugin = PLUGINS.find(p => p.manifest.id === q.plugin)
@@ -421,24 +438,29 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
         let shown: ShownUpdate[] = []
         if (plugin?.updateInfo) shown = await runPluginUpdateInfo(plugin).catch(() => [])
         if (!ids.length && !shown.length) return { cluster: { ...s.ref }, card: null }
-        // The kept inventory, with only this plug-in's guests read again (a full read of every guest takes minutes).
+        // The kept inventory, with only this plug-in's guests read again (a full read of every guest takes minutes). The
+        // read runs in the background and answers 202 with progress; `only` retries just those apps (`provider:key`).
         const read = await inventoryWithin(s, false, joined(q))
         if (read === STILL_READING) return stillReading(reply)
-        let inv = read
-        if ((q.refresh === '1' || q.refresh === 'true') && rt.apps) {
-          const mine = listAppEntries(inv, {}).filter(e => ids.includes(e.app.provider)).map(e => e.vmid)
-          inv = await withFreshApps(inv, rt.apps, s.exec, s.loadPolicy().policy, [...new Set(mine)])
-        }
-        const { load, selfVmid, guards } = treeFor(s, inv, await guardsFor(s))
+        const only = (q.only ?? '').split(',').filter(Boolean)
+        if (only.length > 20 || !only.every(o => /^[a-z0-9-]{1,41}:[a-f0-9]{6,64}$/.test(o))) return sendRefusal(reply, 400, 'invalid_request', 'only is a comma-separated list of provider:key from /apps')
+        const mine = [...new Set(listAppEntries(read, {}).filter(e => ids.includes(e.app.provider) && (!only.length || only.includes(`${e.app.provider}:${e.app.key}`))).map(e => e.vmid))]
+        // "Check now" and a retry read again; a plan reuses what was read in the last few minutes.
+        const force = q.plan !== '1' || only.length > 0
+        const fr = await freshInventory(`plugin:${q.plugin}${only.length ? `:${only.join(',')}` : ''}`, (q.refresh === '1' || q.refresh === 'true') && !!rt.apps, joined(q), read,
+          progress => withFreshApps(read, rt.apps!, s.exec, s.loadPolicy().policy, mine, { force, only: only.length ? only : undefined, onProgress: progress }))
+        if ('reading' in fr) return stillReading(reply, fr.reading)
+        const inv = fr.inv
+        const { load, selfVmid, guards } = treeFor(s, inv, await guardsRead(s))
         const entries: CardEntry[] = ids.flatMap(id => listAppEntries(inv, { provider: id }))
-        // A guest the policy excludes is not planned, but its programs are still read (read-only) so the card can show
-        // the version and the changelog, and say why there is no button.
+        // A guest the policy excludes is never planned, and a plan does not touch it. The card shows its programs (read-only,
+        // so it can show the version and why there is no button) from a kept read that is renewed in the background.
         if (rt.apps && ids.length) {
           const env: AppEnv = { ...rt.apps, providers: regs.filter(r => r.pluginId === q.plugin) }
           for (const g of inv.guests) {
             if (g.unmanagedReason !== 'excluded' || !g.running) continue
-            const r = await readGuestApps(env, s.exec, load.policy, { vmid: g.vmid, type: g.type, node: g.node, name: g.name }, g.snapshotCapable).catch(() => null)
-            if (r?.apps.length) entries.push(...listAppEntries({ guests: [{ ...g, apps: r.apps }] }).map(e => ({ ...e, excluded: true })))
+            const apps = q.plan === '1' ? peekExcluded(`${q.plugin}:${g.vmid}`) : await excludedApps(`${q.plugin}:${g.vmid}`, async () => (await readGuestApps(env, s.exec, load.policy, { vmid: g.vmid, type: g.type, node: g.node, name: g.name }, g.snapshotCapable)).apps)
+            if (apps.length) entries.push(...listAppEntries({ guests: [{ ...g, apps }] }).map(e => ({ ...e, excluded: true })))
           }
         }
         const card = buildCard(q.plugin!, entries, shown, inv.refreshedAt)

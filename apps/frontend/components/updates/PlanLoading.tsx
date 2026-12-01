@@ -4,9 +4,9 @@
 // and the seconds so far. Never a bare "Reading..." that could be stuck.
 
 import { useEffect, useState } from 'react'
-import { LOADING_STEPS, loadingStep } from '@/lib/app-update'
+import { LOADING_STEPS, loadingStep, readingWords, type ReadingProgress } from '@/lib/app-update'
 
-export function PlanLoading() {
+export function PlanLoading({ progress }: { progress?: ReadingProgress | null }) {
   const [s, setS] = useState(0)
   useEffect(() => { const t = setInterval(() => setS(x => x + 1), 1000); return () => clearInterval(t) }, [])
   const at = loadingStep(s)
@@ -19,7 +19,7 @@ export function PlanLoading() {
           </li>
         ))}
       </ol>
-      <p className="text-xs">{s} s so far. It gives up after 60 s and changes nothing.</p>
+      <p className="text-xs" aria-live="polite">{readingWords(progress)} {s} s so far. Nothing is changed while it reads.</p>
     </div>
   )
 }

@@ -129,6 +129,13 @@ case "$*" in
   *"image inspect"*) echo "sha256:old@digest"; exit 0 ;;
   inspect*"{{.Id}}"*) echo ${'f'.repeat(64)}; exit 0 ;;
   inspect*) echo sha256:oldimage; exit 0 ;;
+  *" config -q"*)
+    # What real compose does: a project name must be plain, and a VAR reference with no default must be in the .env beside the file.
+    p=""; f=""; prev=""
+    for a in "$@"; do [ "$prev" = -p ] && p="$a"; [ "$prev" = -f ] && f="$a"; prev="$a"; done
+    case "$p" in ""|*[!a-z0-9_-]*) echo "invalid project name \"$p\": must consist only of lowercase alphanumeric characters, hyphens, and underscores" >&2; exit 1 ;; esac
+    for v in $(grep -o '[$][{][A-Za-z_][A-Za-z0-9_]*[}]' "$f" | tr -d '$\{\}'); do grep -q "^$v=" "$(dirname "$f")/.env" 2>/dev/null || { echo "required variable $v is missing a value" >&2; exit 1; }; done
+    exit 0 ;;
   *" up "*) n=$(cat "${dir}/ups" 2>/dev/null || echo 0); echo $((n+1)) > "${dir}/ups"; [ "\${FAIL_UP:-0}" = 1 ] && [ "$n" = 0 ] && exit 1; exit 0 ;;
   *) exit 0 ;;
 esac
@@ -372,4 +379,34 @@ test('registry: every updatable plug-in declares its providers, ids are unique',
     assert.ok(p?.updateInfo, `${id} shows its versions`)
     assert.equal(providerIdsOf(regs, id).length, 0, `${id} has no one-click update`)
   }
+})
+
+
+test('compose update: the file check names the project plainly and reads ${VAR} from the .env beside the file (the quoted-name bug)', () => {
+  const sb = sandbox('services:\n  sonarr:\n    image: lscr.io/linuxserver/sonarr:4.0.20\n    environment:\n      - TZ=${TZ}\n', 'TZ=UTC\n')
+  const p = (planUpgrade(facts(sb.proj), '4.0.21', false) as any).plan
+  const r = sb.run(applyScript(p, '20261201-030000'), { LABEL: '4.0.21' })
+  assert.equal(r.code, 0, r.out)
+  assert.match(r.calls, /compose -p stack -f \S+docker-compose\.yml config -q/, 'the project name has no quotes in it')
+  assert.match(sb.read('docker-compose.yml'), /sonarr:4\.0\.21/)
+  assert.match(r.calls, /up -d --no-deps sonarr/)
+})
+
+test('compose update: a file that really does not read is put back, and the failure says what state things are in', async () => {
+  // ${TZ} has no value (no .env), so compose refuses the file: the change is undone and the script says so in a marker line.
+  const sb = sandbox('services:\n  sonarr:\n    image: lscr.io/linuxserver/sonarr:4.0.20\n    environment:\n      - TZ=${TZ}\n')
+  const p = (planUpgrade(facts(sb.proj), '4.0.21', false) as any).plan
+  const r = sb.run(applyScript(p, '20261201-030000'), { LABEL: '4.0.21' })
+  assert.equal(r.code, 1)
+  assert.match(r.out, /HP_RESTORED=1/)
+  assert.match(sb.read('docker-compose.yml'), /sonarr:4\.0\.20/, 'the file is back as it was')
+  assert.doesNotMatch(r.calls, / up /, 'nothing was started')
+  const { composeProvider } = await import('../src/lib/app-updates/compose-app')
+  const prov = composeProvider((await import('../src/lib/app-updates/app-sources')).ARRSTACK_APP)
+  const res = await prov.apply({ key: 'k', name: 'Sonarr', installed: '4.0.20', location: sb.proj, runAs: 'root', service: null, running: true, how: '', facts: facts(sb.proj) as any }, '4.0.21',
+    { run: async (script: string) => { const x = sb.run(script, { LABEL: '4.0.21' }); return { code: x.code ?? 1, output: x.out, timedOut: false } }, log: () => {} } as any)
+  assert.equal(res.ok, false)
+  assert.equal(res.restored, true)
+  assert.match(res.message, /Your compose file is back to how it was; Sonarr is still on 4\.0\.20 and running\./)
+  assert.doesNotMatch(res.message, /Nothing was rolled back|restore it by hand/i)
 })

@@ -28,7 +28,7 @@ import { setCheckSummarySource } from './check-summary'
 import { setTargetsSource } from './targets-summary'
 import { selfVmidOf } from './inventory'
 import { buildTargets, type GuardContext } from './targets'
-import { guardsFrom, homeGuards } from './guards'
+import { guardsFrom, homeGuards, homeGuardsCached } from './guards'
 import { lastComposeOwnership } from '../compose-owners'
 import { busyJobs } from '../long-jobs'
 import { productionAptCacheHook, type AptCacheHook } from './apt-cache'
@@ -142,6 +142,9 @@ export class UpdatesRuntime {
 
   /** What the plug-ins say about home guests now: the compose projects their pages manage, their long jobs. */
   async guardsFor(s: ClusterUpdates): Promise<GuardContext> { return s.remote ? {} : (this.guardsDep ?? homeGuards)() }
+
+  /** For plans and read-only pages: the same from a read within the last minute, never waiting on a slow plug-in (a run reads live). */
+  async guardsForRead(s: ClusterUpdates): Promise<GuardContext> { return s.remote ? {} : (this.guardsDep ?? homeGuardsCached)() }
 
   /** The same, from what was read last, for callers that cannot wait (the assistant's summary). */
   lastGuards(s: ClusterUpdates): GuardContext { return s.remote ? {} : guardsFrom(lastComposeOwnership(), busyJobs()) }

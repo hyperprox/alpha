@@ -256,10 +256,12 @@ function checkPlan(p: UpgradePlan): void {
   }
 }
 
+// `C` is a function, not a string: the quotes shq puts round the names would stay in a string, and compose would be asked
+// for a project called 'arrstack' with the quotes in it (it refuses that: "invalid project name").
 const head = (f: ComposeFacts) => `set -u
 cd ${shq(f.workdir)} || { echo "the project folder ${f.workdir} is gone; nothing was changed"; exit 1; }
 if docker compose version >/dev/null 2>&1; then DC="docker compose"; elif command -v docker-compose >/dev/null 2>&1; then DC="docker-compose"; else echo "docker compose is not installed in this guest; nothing was changed"; exit 1; fi
-C="$DC -p ${shq(f.project)} -f ${shq(f.file)}"
+C() { $DC -p ${shq(f.project)} -f ${shq(f.file)} "$@"; }
 `
 
 /** The read-only check before an update: can each edit be made, is there room, is compose there. Prints HP_ lines. */
@@ -287,7 +289,7 @@ export function applyScript(p: UpgradePlan, stamp: string): string {
   const pulls = p.images.map(i => `docker pull ${shq(i)} || { echo "could not pull ${i}; nothing was changed"; exit 1; }`).join('\n')
   const labelCheck = p.floating ? '' : p.images.map(i => `LBL=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' ${shq(i)} 2>/dev/null | head -n1)
 case "$LBL" in ''|*${p.version}*) ;; *) echo "${i} reports version $LBL, not ${p.version}; nothing was changed"; exit 1 ;; esac`).join('\n')
-  const swaps = p.swaps.map(s => `awk -v old=${shq(s.old)} -v neu=${shq(s.neu)} -v lead=${shq(s.lead)} ${shq(SWAP_AWK)} ${shq(s.file)} > ${shq(`${s.file}.hp-new`)} || { echo "could not find ${s.old} exactly once in ${s.file}; restoring"; rm -f ${shq(`${s.file}.hp-new`)}; ${restore}; exit 1; }
+  const swaps = p.swaps.map(s => `awk -v old=${shq(s.old)} -v neu=${shq(s.neu)} -v lead=${shq(s.lead)} ${shq(SWAP_AWK)} ${shq(s.file)} > ${shq(`${s.file}.hp-new`)} || { echo "could not find ${s.old} exactly once in ${s.file}; putting it back"; rm -f ${shq(`${s.file}.hp-new`)}; ${restore}; echo HP_RESTORED=1; exit 1; }
 cat ${shq(`${s.file}.hp-new`)} > ${shq(s.file)} && rm -f ${shq(`${s.file}.hp-new`)}`).join('\n')
   const svc = p.services.map(shq).join(' ')
   const backups = files.map(x => `cp -p ${shq(x)} ${shq(`${x}.hp-before-${stamp}`)} || { echo "could not keep a copy of ${x}; nothing was changed"; exit 1; }`).join('\n')
@@ -305,14 +307,15 @@ docker tag "$OLDIMG" ${shq(`hyperprox-previous/${f.service.toLowerCase()}:${oldT
 printf '{"at":"%s","project":%s,"service":%s,"oldRef":%s,"oldImageId":"%s","oldDigests":"%s","filesKept":%s}\\n' "${stamp}" ${shq(JSON.stringify(f.project))} ${shq(JSON.stringify(f.service))} ${shq(JSON.stringify(f.ref))} "$OLDIMG" "$OLDDIG" ${shq(JSON.stringify(files.map(x => `${x}.hp-before-${stamp}`)))} > ${shq(`${RECORD_DIR}/${f.project}-${f.service}.json`)}
 ${backups}
 ${swaps}
-$C config -q || { echo "the compose file no longer reads cleanly after the change; restoring"; ${restore}; exit 1; }
-if ! $C up -d --no-deps ${svc}; then
+C config -q || { echo "the compose file no longer reads cleanly after the change; putting it back"; ${restore}; echo HP_RESTORED=1; exit 1; }
+if ! C up -d --no-deps ${svc}; then
   echo "the service did not come up on the new image; putting the old files back"
   ${restore}
-  $C up -d --no-deps ${svc} || true
+  C up -d --no-deps ${svc} || true
+  echo HP_RESTORED=retried
   exit 1
 fi
-${p.dependents ? `if [ -n "$DEPS" ]; then echo "recreating what shares its network: $DEPS"; $C up -d --no-deps --force-recreate $DEPS || { echo "could not recreate $DEPS"; exit 1; }; fi` : ''}
+${p.dependents ? `if [ -n "$DEPS" ]; then echo "recreating what shares its network: $DEPS"; C up -d --no-deps --force-recreate $DEPS || { echo "could not recreate $DEPS"; exit 1; }; fi` : ''}
 echo "updated ${f.service} to ${p.version}"
 `
 }
@@ -399,7 +402,14 @@ export function composeProvider(def: ComposeAppDef, opts: ComposeProviderOptions
       const r = await ctx.run(applyScript(plan, stamp()), { timeoutMs: 1_200_000 })
       const out = r.output.slice(-6000)
       if (r.timedOut) return { ok: false, message: 'the update did not finish in 20 minutes; check the service by hand', output: out }
-      if (r.code !== 0) return { ok: false, message: (r.output.trim().split('\n').slice(-1)[0] ?? 'the update failed').slice(0, 200), output: out }
+      if (r.code !== 0) {
+        const why = r.output.split('\n').filter(l => l.trim() && !/^HP_RESTORED=/.test(l)).slice(-1)[0] ?? 'the update failed'
+        const restored = /^HP_RESTORED=(1|retried)$/m.exec(r.output)?.[1]
+        // Said plainly: what state the files and the service are in, so nobody restores by hand what is already restored.
+        if (restored === '1') return { ok: false, restored: true, message: `${install.name} was not updated: ${why.slice(0, 160)}. Your compose file is back to how it was; ${install.name} is still on ${install.installed} and running.`, output: out }
+        if (restored === 'retried') return { ok: false, restored: true, message: `${install.name} was not updated: ${why.slice(0, 160)}. Your compose file is back to how it was, and ${install.name} was started again on ${install.installed}.`, output: out }
+        return { ok: false, message: why.slice(0, 200), output: out }
+      }
       return { ok: true, message: `${install.name} recreated on ${version}`, output: out }
     },
 

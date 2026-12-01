@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import './css-stub'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { UpdatesCard, UpdatesCardProgram, UpdatesJob, UpdatesStep } from '@hyperprox/types'
-import { LOADING_STEPS, TIMED_OUT, loadingStep, startRefusal, withTimeout, cardQuery, changelogView, checkedWords, idleWords, isBusy, needsWords, programState, stateWords, viewOfAllJob, waitingCount } from '../lib/app-update'
+import { LOADING_STEPS, loadingStep, readingWords, startRefusal, cardQuery, changelogView, checkedWords, idleWords, isBusy, needsWords, programState, stateWords, viewOfAllJob, waitingCount } from '../lib/app-update'
 import { ChangelogList } from '../components/updates/ChangelogList'
 
 const prog = (over: Partial<UpdatesCardProgram> = {}): UpdatesCardProgram => ({ kind: 'update', name: 'Sonarr', installed: '4.0.20', latest: '4.0.21', updateAvailable: true, notes: [], notesUrl: null, blocked: null, ...over })
@@ -77,11 +77,27 @@ test('update all: it stops at the first failure and says how far it got', () => 
   assert.equal(viewOfAllJob(job('awaiting-confirm', [step('app', 'pending')]), ['a']).stage, 'awaiting')
 })
 
-test('reading the plan: three steps shown, a 60 second limit, and the timeout in plain words', async () => {
+test('reading the plan: three steps shown, progress in words, and no bare timeout', async () => {
   assert.equal(LOADING_STEPS.length, 3)
   assert.deepEqual([0, 5, 30].map(loadingStep), [0, 1, 2])
-  assert.equal(await withTimeout(new Promise<string>(r => setTimeout(() => r('late'), 80)), 10), null)
-  assert.equal(await withTimeout(Promise.resolve('fast'), 50), 'fast')
-  assert.match(TIMED_OUT, /60 seconds[\s\S]*nothing was changed/)
+  assert.equal(readingWords(null), 'Looking for the apps in the guest…')
+  assert.equal(readingWords({ total: 5, done: 2, name: 'Sonarr', slow: [] }), 'Reading 3 of 5 apps (Sonarr)…')
+  assert.equal(readingWords({ total: 1, done: 0, name: 'Seerr', slow: [] }), 'Reading 1 of 1 app (Seerr)…')
+  assert.match(readingWords({ total: 5, done: 5, name: null, slow: ['Radarr'] }), /Reading 5 of 5 apps….*Slow: Radarr/)
+  assert.equal(cardQuery('arrstack', { plan: true, refresh: true, only: ['a:b', 'c:d'] }), '/api/updates/plugin-apps?plugin=arrstack&plan=1&refresh=1&only=a%3Ab%2Cc%3Ad')
   assert.match(startRefusal({ status: 504, code: 'read_timeout', error: 'Reading the guest took longer than 45 seconds' }), /longer than 45/)
+})
+
+test('apiRead tells each 202 body to the caller, so a dialog can show how far the server is', async () => {
+  const { apiRead } = await import('../lib/updates-read')
+  const seen: unknown[] = []
+  const g = globalThis as any
+  const real = g.fetch
+  let n = 0
+  g.fetch = async () => new Response(JSON.stringify(n++ < 2 ? { reading: true, progress: { total: 5, done: n } } : { ok: 1 }), { status: n <= 2 ? 202 : 200, headers: { 'content-type': 'application/json' } })
+  try {
+    const r = await apiRead('/api/x', 'GET', undefined, { sleep: async () => {}, onReading: b => seen.push(b.progress.done) })
+    assert.equal(r.ok, true)
+    assert.deepEqual(seen, [1, 2])
+  } finally { g.fetch = real }
 })

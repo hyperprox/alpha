@@ -98,51 +98,89 @@ async function contextFor(env: AppEnv, exec: UpdatesExecutor, guest: GuestRef, r
 
 export interface GuestAppsResult { apps: UpdatesApp[]; errors: string[] }
 
-/** Read-only: every app every provider finds in this guest, with its latest version and pre-flight. */
-export async function readGuestApps(env: AppEnv, exec: UpdatesExecutor, policy: Policy, guest: GuestRef, snapshotCapable: boolean): Promise<GuestAppsResult> {
-  const apps: UpdatesApp[] = []
+/** How a read of one guest's apps goes: which apps, how long each may take, how many at once, and what to tell as it goes. */
+export interface ReadGuestOpts {
+  /** Only these apps (`provider:key`); the others are not read at all. */
+  only?: string[]
+  /** One app's read (latest version, release notes, pre-flight) gives up after this long and names the app. */
+  appTimeoutMs?: number
+  /** Apps of one guest read at the same time. */
+  concurrency?: number
+  /** Called when the apps found are counted (`done` 0) and each time one finishes. */
+  onProgress?: (p: ReadProgress) => void
+}
+export interface ReadProgress { total: number; done: number; name: string | null; slow: string[] }
+
+export const APP_READ_MS = 20_000
+const deadline = <T>(p: Promise<T>, ms: number, what: string): Promise<T> => {
+  let t: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([p, new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(`${what} took longer than ${Math.round(ms / 1000)} seconds`)), ms) })]).finally(() => clearTimeout(t))
+}
+
+/** Read-only: every app every provider finds in this guest, with its latest version and pre-flight. The apps are read at the same time, each with its own time limit. */
+export async function readGuestApps(env: AppEnv, exec: UpdatesExecutor, policy: Policy, guest: GuestRef, snapshotCapable: boolean, opts: ReadGuestOpts = {}): Promise<GuestAppsResult> {
   const errors: string[] = []
+  const ms = opts.appTimeoutMs ?? APP_READ_MS
+  const found: Array<{ p: AppUpdateProvider; install: AppInstall; ctx: AppContext }> = []
   for (const reg of env.providers) {
     const p = reg.provider
     const ctx = await contextFor(env, exec, guest, reg, () => {})
     let installs: AppInstall[]
     try { installs = await p.detect(ctx) }
     catch (e: any) { errors.push(`${p.name}: ${e.message}`); continue }
-    for (const install of installs) {
-      const mode = appMode(policy, p.id)
-      const row: UpdatesApp = {
-        provider: p.id, name: install.name, key: install.key, installed: install.installed, latest: null,
-        location: install.location, runAs: install.runAs, service: install.service, running: install.running, how: install.how,
-        mode, isSecurity: false, notes: [], issues: [],
-        rollback: p.rollback(install, snapshotCapable ? 'hp-upd-* (taken just before the update)' : null),
-        approvalId: null,
-      }
-      let target: string | null = null
-      try {
-        const rel = await p.latest(install, ctx)
-        row.latest = rel.latest
-        row.notes = annotateNotes(rel.notes.slice(0, 15))
-        if (rel.notesUrl) row.notesUrl = rel.notesUrl
-        row.isSecurity = rel.isSecurity
-        if (rel.securityNote) row.securityNote = rel.securityNote
-        if (rel.latest && isVersion(rel.latest) && isVersion(install.installed) && compareVersions(rel.latest, install.installed) > 0) target = rel.latest
-      } catch (e: any) { row.error = `latest version could not be read: ${e.message}` }
-      try {
-        row.issues = (await p.preflight(install, target, ctx)).map(i => ({
-          message: i.message, blocking: i.blocking, ...(i.busy ? { busy: true } : {}),
-          ...(i.fix ? { fix: { ...i.fix, id: fixApprovalId(guest.vmid, p.id, install.key, i.fix.id) } } : {}),
-        }))
-      } catch (e: any) { row.issues = [{ message: `pre-flight could not run: ${e.message}`, blocking: true }] }
-      // A new major version is where the breaking changes are: say so even when no note's wording does.
-      if (target && isVersion(install.installed) && majorOf(target) > majorOf(install.installed)) {
-        row.issues.push({ message: `${target} is a new major version (${install.installed} is ${majorOf(install.installed)}.x). Read the notes for breaking changes before updating.`, blocking: false })
-      }
-      if (target && !row.notes.length) row.notesMissing = true
-      if (target && mode !== 'off') row.approvalId = updateApprovalId(guest.vmid, p.id, install.key, target)
-      apps.push(row)
+    for (const install of installs) if (!opts.only || opts.only.includes(`${p.id}:${install.key}`)) found.push({ p, install, ctx })
+  }
+  const prog: ReadProgress = { total: found.length, done: 0, name: null, slow: [] }
+  opts.onProgress?.({ ...prog, slow: [] })
+  const rows: UpdatesApp[] = new Array(found.length)
+  let next = 0
+  const worker = async () => {
+    while (next < found.length) {
+      const i = next++
+      const { p, install, ctx } = found[i]
+      prog.name = install.name
+      rows[i] = await readOneApp(p, install, ctx, guest, policy, snapshotCapable, ms)
+      if (rows[i].error?.includes('took longer than')) prog.slow.push(install.name)
+      prog.done++
+      opts.onProgress?.({ ...prog, slow: [...prog.slow] })
     }
   }
-  return { apps, errors }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.concurrency ?? 4, found.length)) }, worker))
+  return { apps: rows, errors }
+}
+
+async function readOneApp(p: AppUpdateProvider, install: AppInstall, ctx: AppContext, guest: GuestRef, policy: Policy, snapshotCapable: boolean, ms: number): Promise<UpdatesApp> {
+  const mode = appMode(policy, p.id)
+  const row: UpdatesApp = {
+    provider: p.id, name: install.name, key: install.key, installed: install.installed, latest: null,
+    location: install.location, runAs: install.runAs, service: install.service, running: install.running, how: install.how,
+    mode, isSecurity: false, notes: [], issues: [],
+    rollback: p.rollback(install, snapshotCapable ? 'hp-upd-* (taken just before the update)' : null),
+    approvalId: null,
+  }
+  let target: string | null = null
+  try {
+    const rel = await deadline(p.latest(install, ctx), ms, `Reading the newest ${install.name} version`)
+    row.latest = rel.latest
+    row.notes = annotateNotes(rel.notes.slice(0, 15))
+    if (rel.notesUrl) row.notesUrl = rel.notesUrl
+    row.isSecurity = rel.isSecurity
+    if (rel.securityNote) row.securityNote = rel.securityNote
+    if (rel.latest && isVersion(rel.latest) && isVersion(install.installed) && compareVersions(rel.latest, install.installed) > 0) target = rel.latest
+  } catch (e: any) { row.error = `latest version could not be read: ${e.message}` }
+  try {
+    row.issues = (await deadline(p.preflight(install, target, ctx), ms, `Checking ${install.name} in ${guest.name || guest.vmid}`)).map(i => ({
+      message: i.message, blocking: i.blocking, ...(i.busy ? { busy: true } : {}),
+      ...(i.fix ? { fix: { ...i.fix, id: fixApprovalId(guest.vmid, p.id, install.key, i.fix.id) } } : {}),
+    }))
+  } catch (e: any) { row.issues = [{ message: `pre-flight could not run: ${e.message}`, blocking: true }] }
+  // A new major version is where the breaking changes are: say so even when no note's wording does.
+  if (target && isVersion(install.installed) && majorOf(target) > majorOf(install.installed)) {
+    row.issues.push({ message: `${target} is a new major version (${install.installed} is ${majorOf(install.installed)}.x). Read the notes for breaking changes before updating.`, blocking: false })
+  }
+  if (target && !row.notes.length) row.notesMissing = true
+  if (target && mode !== 'off') row.approvalId = updateApprovalId(guest.vmid, p.id, install.key, target)
+  return row
 }
 
 // --- Step details ----------------------------------------------------------------------------
@@ -224,6 +262,7 @@ export async function runAppStep(
   say(`updating ${p.name} ${install.installed} → ${version}`)
   const applied = await p.apply(install, version, ctx)
   say(applied.message)
+  if (!applied.ok && applied.restored) return { status: 'failed', reason: applied.message, output: tail([out.join('\n'), applied.output ?? ''].join('\n')) }
   if (!applied.ok) return { status: 'failed', reason: withRollback(p, install, snapshot, `update failed: ${applied.message}`), output: tail([out.join('\n'), applied.output ?? ''].join('\n')) }
 
   const now = (await p.detect(ctx)).find(i => i.key === d.key) ?? install

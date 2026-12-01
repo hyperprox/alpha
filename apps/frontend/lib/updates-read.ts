@@ -14,10 +14,11 @@ export function joinUrl(path: string): string {
 
 export const isReading = (r: ApiResult<any>): boolean => r.ok && (r.body as any)?.reading === true
 
-export async function apiRead<T = any>(path: string, method = 'GET', payload?: unknown, opts: { everyMs?: number; maxTries?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<ApiResult<T>> {
+export async function apiRead<T = any>(path: string, method = 'GET', payload?: unknown, opts: { everyMs?: number; maxTries?: number; sleep?: (ms: number) => Promise<void>; onReading?: (body: any) => void } = {}): Promise<ApiResult<T>> {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)))
   let r = await apiJson<T>(path, method, payload)
   for (let i = 0; i < (opts.maxTries ?? 300) && isReading(r); i++) {
+    opts.onReading?.(r.body)
     await sleep(opts.everyMs ?? 2000)
     r = await apiJson<T>(joinUrl(path), method, payload)
   }

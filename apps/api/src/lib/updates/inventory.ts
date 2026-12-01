@@ -49,6 +49,8 @@ export interface InventoryOptions {
   backups?: boolean
   /** A guest that cannot be snapshotted gets an id a person must approve to update it anyway (remote clusters). */
   noSnapshotAck?: boolean
+  /** Read only these guests and the nodes they run on: a run that updates one app does not read the whole cluster. */
+  onlyGuests?: Set<number>
   /** Read the nodes only; no guest is looked inside (the daily check without a policy file). */
   noGuests?: boolean
   /**
@@ -331,7 +333,8 @@ export async function readInventory(exec: UpdatesExecutor, policy: Policy, opts:
     exec.listGuests(),
     exec.haResources(),
   ])
-  const guests = opts.noGuests ? [] : listing.filter(g => !g.template)
+  const guests = opts.noGuests ? [] : listing.filter(g => !g.template && (!opts.onlyGuests || opts.onlyGuests.has(g.vmid)))
+  const scopedNodes = opts.onlyGuests ? new Set(guests.map(g => g.node)) : null
   let stopped: string | null = null
   const stop = async (): Promise<string | null> => {
     if (stopped || !opts.stopCheck) return stopped
@@ -354,7 +357,7 @@ export async function readInventory(exec: UpdatesExecutor, policy: Policy, opts:
     opts.onItem?.({ key, state: s.error === SKIPPED ? 'skipped' : s.error ? 'failed' : 'done', packages: s.packages, security: s.security, ...(s.error ? { reason: s.error } : {}) })
     return r
   }
-  const nodeRows = await inBatches(status.nodes, opts.nodeBatch ?? Math.max(1, status.nodes.length), async n => {
+  const nodeRows = await inBatches(scopedNodes ? status.nodes.filter(n => scopedNodes.has(n.name)) : status.nodes, opts.nodeBatch ?? Math.max(1, status.nodes.length), async n => {
     const why = await stop()
     if (why) return { node: unansweredNode(policy, n, self?.node ?? null, pendingSet, `not checked: ${why}`), facts: null }
     return tracked(`node:${n.name}`, () => withDeadline(

@@ -17,7 +17,7 @@ import type { UpdatesAllPlan, UpdatesCard, UpdatesCardProgram, UpdatesJob } from
 import { apiJson } from '@/lib/api'
 import { apiRead } from '@/lib/updates-read'
 import { IN_PAGE } from '@/lib/confirm-bus'
-import { PLAN_TIMEOUT_MS, TIMED_OUT, withTimeout, cardQuery, checkedWords, needsWords, programState, startAllBody, startRefusal, stateWords, viewOfAllJob, waitingCount } from '@/lib/app-update'
+import { cardQuery, readingWords, checkedWords, needsWords, programState, startAllBody, startRefusal, stateWords, viewOfAllJob, waitingCount, type ReadingProgress } from '@/lib/app-update'
 import { Badge, Btn, ConfirmDialog, Notice } from '@/components/updates/ui'
 import { StepList } from '@/components/updates/JobPanel'
 import { AppUpdateButton } from '@/components/updates/AppUpdateDialog'
@@ -30,15 +30,16 @@ function useCard(plugin: string) {
   const [card, setCard] = useState<UpdatesCard | null>(null)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [reading, setReading] = useState<ReadingProgress | null>(null)
   const load = useCallback(async (refresh = false) => {
-    setChecking(refresh); setError(null)
-    const r = await apiRead<{ card: UpdatesCard | null }>(cardQuery(plugin, { refresh }))
+    setChecking(refresh); setError(null); setReading(null)
+    const r = await apiRead<{ card: UpdatesCard | null }>(cardQuery(plugin, { refresh }), 'GET', undefined, { onReading: b => setReading(b?.progress ?? null) })
     setChecking(false)
     if (r.ok) setCard(r.body?.card ?? null)
     else if (r.status !== 403 && r.status !== 404) setError(startRefusal(r))
   }, [plugin])
   useEffect(() => { void load(false) }, [load])
-  return { card, checking, error, load }
+  return { card, checking, error, load, reading }
 }
 
 const stateTone = (p: UpdatesCardProgram) => { const s = programState(p); return s === 'current' || s === 'show-current' ? 'good' as const : s === 'unknown' ? 'muted' as const : 'warn' as const }
@@ -86,12 +87,12 @@ function Program({ p, onChanged }: { p: UpdatesCardProgram; onChanged: () => voi
 
 /** The card. Renders nothing when the plug-in has nothing to update or show, or when the viewer is not an admin. */
 export function PluginUpdates({ plugin }: { plugin: string }) {
-  const { card, checking, error, load } = useCard(plugin)
+  const { card, checking, error, load, reading } = useCard(plugin)
   const [all, setAll] = useState(false)
   if (!card || !card.programs.length) return error ? <Page className="!pb-0"><Notice tone="warn">{error}</Notice></Page> : null
   const n = waitingCount(card)
   return (
-    <Page className="!pb-0"><Panel title="Updates" sub={checking ? 'CHECKING THE GUESTS…' : `${checkedWords(card.checkedAt).toUpperCase()}${n ? ` · ${needsWords(n).toUpperCase()}` : ''}`} actions={
+    <Page className="!pb-0"><Panel title="Updates" sub={checking ? readingWords(reading).toUpperCase() : `${checkedWords(card.checkedAt).toUpperCase()}${n ? ` · ${needsWords(n).toUpperCase()}` : ''}`} actions={
       <div className="flex flex-wrap gap-2">
         {card.updateAll && <Btn kind="primary" small disabled={checking} onClick={() => setAll(true)}>Update all ({card.updatable})</Btn>}
         <Btn small disabled={checking} onClick={() => void load(true)}>{checking ? 'Checking…' : 'Check now'}</Btn>
@@ -135,10 +136,12 @@ export function UpdateAllDialog({ plugin, onClose, onChanged }: { plugin: string
   const [rollbackAsk, setRollbackAsk] = useState<string | null>(null)
   const jobId = useRef<string | null>(null)
 
-  const readPlan = useCallback(async () => {
-    setStage('loading'); setError(null)
-    const r = await withTimeout(apiRead<{ all?: UpdatesAllPlan }>(cardQuery(plugin, { plan: true, refresh: true })), PLAN_TIMEOUT_MS)
-    if (!r) { setError(TIMED_OUT); setStage('failed'); return }
+  const [reading, setReading] = useState<ReadingProgress | null>(null)
+  // The server reads this plug-in's apps in the background and answers 202 with how far it is; this asks again until the
+  // plan is ready. `only` asks again for just those apps (provider:key), keeping what the others read as.
+  const readPlan = useCallback(async (only?: string[]) => {
+    setStage('loading'); setError(null); setReading(null)
+    const r = await apiRead<{ all?: UpdatesAllPlan }>(cardQuery(plugin, { plan: true, refresh: true, only }), 'GET', undefined, { onReading: b => setReading(b?.progress ?? null) })
     if (!r.ok || !r.body?.all) { setError(startRefusal(r)); setStage('failed'); return }
     setPlan(r.body.all); setStage('review')
   }, [plugin])
@@ -207,7 +210,7 @@ export function UpdateAllDialog({ plugin, onClose, onChanged }: { plugin: string
 
   return (
     <ConfirmDialog title="Update all in this plug-in" onClose={onClose}>
-      {stage === 'loading' && <PlanLoading />}
+      {stage === 'loading' && <PlanLoading progress={reading} />}
       {error && <Notice tone="crit">{error}</Notice>}
       {plan && stage === 'review' && (
         <div className="space-y-3 text-sm" style={{ color: 'var(--text-soft)' }}>
@@ -221,6 +224,12 @@ export function UpdateAllDialog({ plugin, onClose, onChanged }: { plugin: string
               </li>
             ))}
           </ol>
+          {(plan.problems ?? []).map(pr => (
+            <Notice key={pr.retry} tone="warn">
+              <span>{pr.name} in {pr.guest} could not be read: {pr.why}. </span>
+              <Btn small onClick={() => void readPlan([pr.retry])}>Retry {pr.name}</Btn>
+            </Notice>
+          ))}
           {plan.skipped.length > 0 && <Notice tone="warn">Not included: {plan.skipped.map(s => `${s.name} (${s.why})`).join('; ')}</Notice>}
           <p style={{ color: 'var(--text)' }}>{plan.confirm}</p>
         </div>

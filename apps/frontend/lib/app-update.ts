@@ -37,8 +37,23 @@ export function viewOfJob(job: UpdatesJob | null, vmid: number, appName: string)
   if (job.status === 'failed') return { stage: 'failed', text: job.pauseReason ?? 'The run failed.', canRollback: false, rolledBack: false }
   if (job.status === 'paused') return { stage: 'failed', text: job.pauseReason ?? 'The run is paused.', canRollback: false, rolledBack: false }
   const now = job.steps.find(s => s.status === 'running')
-  return { stage: 'running', text: now ? `${now.action === 'snapshot' ? 'Taking the snapshot' : now.action === 'app' ? `Updating ${appName}` : 'Working'}…` : `Updating ${appName}…` }
+  return { stage: 'running', text: now ? stepWords(now, appName) : `Updating ${appName}…` }
 }
+
+/** What a running step is doing, in plain words (the preflight step already carries its own, e.g. "Checking the arrstack container…"). */
+export function stepWords(s: { action: string; detail?: string | null }, appName: string): string {
+  switch (s.action) {
+    case 'preflight': return /…$/.test(s.detail ?? '') ? s.detail! : 'Checking that the cluster is healthy…'
+    case 'refresh': return 'Reading the guest again…'
+    case 'snapshot': return 'Taking the snapshot of the guest…'
+    case 'app': return `Pulling ${appName} and restarting it…`
+    case 'app-config': return `Changing ${appName}'s settings…`
+    default: return 'Working…'
+  }
+}
+
+/** A failed update that put everything back as it was (its message says so): nothing needs undoing, only trying again. */
+export const isRestored = (text: string): boolean => /is back to how it was/.test(text)
 
 /** The button's own words. */
 export const updateLabel = (name: string, to: string | null) => (to ? `Update ${name} to ${to}` : `Update ${name}`)
@@ -57,7 +72,7 @@ export const startBody = (p: { select: string[]; approve: string[]; planHash?: s
 
 /** Why the API refused to start, in words. */
 export function startRefusal(r: { status: number; code?: string; error?: string }): string {
-  if (r.code === 'read_timeout') return r.error ?? TIMED_OUT
+  if (r.code === 'read_timeout') return r.error ?? 'Reading the guest took too long, so nothing was planned and nothing was changed. Try again in a minute.'
   if (r.code === 'job_active') return 'Another update job is running. Wait for it to finish, then try again.'
   if (r.code === 'token_forbidden') return 'Sign in to do this; an API token cannot.'
   if (r.status === 403) return 'Updating an app needs the admin role.'
@@ -135,8 +150,8 @@ export const waitingCount = (card: UpdatesCard | null): number => (card?.program
 
 export const needsWords = (n: number): string => `${n} update${n === 1 ? '' : 's'} available`
 
-export const cardQuery = (plugin: string, o: { plan?: boolean; refresh?: boolean } = {}): string =>
-  `/api/updates/plugin-apps?plugin=${encodeURIComponent(plugin)}${o.plan ? '&plan=1' : ''}${o.refresh ? '&refresh=1' : ''}`
+export const cardQuery = (plugin: string, o: { plan?: boolean; refresh?: boolean; only?: string[] } = {}): string =>
+  `/api/updates/plugin-apps?plugin=${encodeURIComponent(plugin)}${o.plan ? '&plan=1' : ''}${o.refresh ? '&refresh=1' : ''}${o.only?.length ? `&only=${encodeURIComponent(o.only.join(','))}` : ''}`
 
 /** The plan body for "Update all": exactly what the plan said, bound to its hash. */
 export const startAllBody = (p: { select: string[]; approve: string[]; planHash?: string }) => startBody(p)
@@ -151,21 +166,25 @@ export function viewOfAllJob(job: UpdatesJob | null, names: string[]): { stage: 
   if (job.status === 'done') return { stage: 'done', text: `All ${names.length} updated and checked.`, failedVmid: null }
   if (job.status === 'awaiting-confirm') return { stage: 'awaiting', text: 'The plan is ready and waits for your go-ahead.', failedVmid: null }
   if (job.status === 'failed' || job.status === 'cancelled') return { stage: 'failed', text: job.pauseReason ?? 'The run did not finish.', failedVmid: null }
-  const now = apps.find(s => s.status === 'running')
-  return { stage: 'running', text: now ? `Updating (${done} of ${apps.length} done)…` : `Working (${done} of ${apps.length} done)…`, failedVmid: null }
+  const now = job.steps.find(s => s.status === 'running')
+  // The name after the arrow of the step's words: "demoapp 1.2.0 key — Demo 1.0.0 → 1.2.0".
+  const name = (now?.detail ?? '').split(' — ').pop()?.split(' ')[0] || 'the app'
+  return { stage: 'running', text: now ? `${stepWords(now, name)} (${done} of ${apps.length} done)` : `Working (${done} of ${apps.length} done)…`, failedVmid: null }
 }
 
 // --- Reading the plan ------------------------------------------------------------------------------------------------
 
-/** How long the dialogs wait for a plan before saying so. */
-export const PLAN_TIMEOUT_MS = 60_000
-export const LOADING_STEPS = ['Reading the versions in the guest', 'Reading what changed', 'Planning the snapshot and the order']
-/** Which of the steps it is on, from the seconds so far (the work is one request; this is a progress hint). */
-export const loadingStep = (elapsedS: number): number => (elapsedS < 4 ? 0 : elapsedS < 12 ? 1 : 2)
-export const TIMED_OUT = 'The plan took longer than 60 seconds to read, so nothing was planned and nothing was changed. Try again; if it keeps happening, open the Updates page and press Check now.'
+/** What the server says while it reads the apps in the background (a 202 body's `progress`). */
+export type ReadingProgress = { total: number; done: number; name: string | null; slow: string[] }
 
-/** The promise's value, or null when it has not finished in `ms`. */
-export async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
-  let t: ReturnType<typeof setTimeout> | undefined
-  try { return await Promise.race([p, new Promise<null>(res => { t = setTimeout(() => res(null), ms) })]) } finally { clearTimeout(t) }
+/** "Reading 3 of 5 apps (Sonarr)…", with the slow ones named. Before the apps are counted: "Looking for the apps…". */
+export function readingWords(p: ReadingProgress | null | undefined): string {
+  if (!p || !p.total) return 'Looking for the apps in the guest…'
+  const now = Math.min(p.total, p.done + 1)
+  return `Reading ${p.done >= p.total ? p.total : now} of ${p.total} app${p.total === 1 ? '' : 's'}${p.name && p.done < p.total ? ` (${p.name})` : ''}…${p.slow.length ? ` Slow: ${p.slow.join(', ')}.` : ''}`
 }
+
+/** The planning steps, with where the read is: the first is the read itself. */
+export const LOADING_STEPS = ['Reading the versions in the guest', 'Reading what changed', 'Planning the snapshot and the order']
+/** Which of the steps it is on, from the seconds so far (a hint when the server has not said how far it is). */
+export const loadingStep = (elapsedS: number): number => (elapsedS < 4 ? 0 : elapsedS < 12 ? 1 : 2)

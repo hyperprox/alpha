@@ -607,6 +607,8 @@ export type UpdatesAllPlan = {
   plugin:   string
   programs: { name: string; guest: string; installed: string; latest: string; notes: UpdatesAppNote[]; notesUrl?: string }[]
   skipped:  { name: string; why: string }[]
+  /** Apps that could not be read (slow or failed), named; `retry` is the `provider:key` to ask again for just that one. */
+  problems?: { name: string; guest: string; why: string; retry: string }[]
   select:   string[]
   approve:  string[]
   planHash?: string

@@ -796,18 +796,25 @@ export class UpdatesRunner {
     const chosenGuests = new Set(chosen ? chosen.flatMap(t => ('vmid' in t ? [t.vmid] : [])) : [])
     // Guests whose compose projects were chosen are read as projects again, wherever the policy stands on docker.
     const composeFor = new Set(chosen ? chosen.flatMap(t => (t.kind === 'compose' ? [t.vmid] : [])) : [])
-    const readInv = () => this.inventory(policy, composeFor.size ? composeFor : undefined)
+    // A run that only updates programs a plug-in installed (apps and their config fixes) looks at those guests and their
+    // nodes only: no cluster-wide read, no apt refresh, no Ceph, holds or pin checks. Nothing it does touches them.
+    const appOnly = !!chosen && chosen.length > 0 && chosen.every(t => t.kind === 'app' || t.kind === 'app-fix')
+    const readInv = () => this.inventory(policy, composeFor.size ? composeFor : undefined, appOnly ? chosenGuests : undefined)
     const makePlan = (inv: InventoryResult, extra: { policyNote?: string }) => selection
       ? buildSelectedPlan(inv.inventory, policy, { ...this.planContext(inv, policy, { ...extra, ...appPlan }), ...guards, selection })
       : buildPlan(inv.inventory, policy, this.planContext(inv, policy, { ...extra, scope, ...appPlan }))
     const load = this.deps.loadPolicy()
     const policy = load.policy
     const policyNote = load.loaded ? undefined : `${load.error ?? 'No policy file'} — this plan uses the built-in safe defaults.`
-    const [preStep] = await this.store.addSteps(jobId, [{ seq: 1, target: 'cluster', action: 'preflight', detail: 'quorum, Ceph health, HA, nodes reachable, free space, holds and pin' }])
+    const names = appOnly ? await this.guestMap().catch(() => new Map<number, GuestListing>()) : null
+    const where = appOnly ? [...chosenGuests].map(v => names?.get(v)?.name ?? String(v)).join(', ') : ''
+    const [preStep] = await this.store.addSteps(jobId, [{ seq: 1, target: appOnly ? [...chosenGuests].join(',') : 'cluster', action: 'preflight',
+      detail: appOnly ? `Checking the ${where} ${chosenGuests.size > 1 ? 'guests' : 'container'}…` : 'quorum, Ceph health, HA, nodes reachable, free space, holds and pin' }])
 
     const box: { inv: InventoryResult | null } = { inv: null }
     const pre = await this.runStep(jobId, preStep, async () => {
       box.inv = await readInv()
+      if (appOnly) return this.appOnlyPreflight(box.inv, chosenGuests)
       // Chosen targets: the per-node gates cover the nodes it will act on and can (a node it cannot act on is refused
       // in the plan, with the reason, instead of stopping the run for every other target).
       const facts = box.inv.facts
@@ -848,8 +855,10 @@ export class UpdatesRunner {
     if (pre.status !== 'ok') return void await this.finish(jobId, 'failed', `Preflight stopped the run before anything changed: ${pre.reason}`)
     if (this.cancelRequested.has(jobId)) return this.cancelNow(jobId)
 
-    const [refresh] = await this.store.addSteps(jobId, [{ seq: 2, target: 'cluster', action: 'refresh', detail: 'apt update on every node and managed guest, then re-read' }])
+    const [refresh] = await this.store.addSteps(jobId, [{ seq: 2, target: 'cluster', action: 'refresh', detail: appOnly ? 'No package lists to refresh: only a program is updated' : 'apt update on every node and managed guest, then re-read' }])
     const ref = await this.runStep(jobId, refresh, async (log) => {
+      // The guests were just read, with their apps, by the check above: nothing is read again.
+      if (appOnly) return { status: 'ok', output: 'not needed: only a program is updated, so no apt lists change' }
       const lines: string[] = []
       if (scope === 'all') {
         for (const n of box.inv!.inventory.nodes.filter(x => x.online && (allNodes || chosenNodes.has(x.node)))) {
@@ -2363,16 +2372,35 @@ export class UpdatesRunner {
     return new Map((await this.exec.listGuests()).map(g => [g.vmid, g]))
   }
 
-  private async inventory(policy: Policy, composeFor?: Set<number>): Promise<InventoryResult> {
+  /**
+   * The check before a run that only updates programs: each guest was read and answers, is running, and has no read
+   * error. The plug-in's own pre-flight (disk space, health, who is using it) is part of the app's read and the plan.
+   * Quorum and HA are asked (two quick questions); nothing else of the cluster is.
+   */
+  private async appOnlyPreflight(r: InventoryResult, guests: Set<number>): Promise<{ status: 'ok'; output: string } | { status: 'failed'; reason: string }> {
+    const bad: string[] = []
+    for (const v of guests) {
+      const g = r.inventory.guests.find(x => x.vmid === v)
+      if (!g) bad.push(`${v}: not found on this cluster`)
+      else if (!g.running) bad.push(`${v} (${g.name}) is not running`)
+      else if (g.error) bad.push(`${v} (${g.name}): ${g.error}`)
+    }
+    const [qa, ...ha] = await quorumHaGates(this.exec, this.remote)
+    for (const x of [qa, ...ha]) if (!x.ok) bad.push(x.reason)
+    return bad.length ? { status: 'failed', reason: bad.join('; ') } : { status: 'ok', output: `${[...guests].join(', ')} answered; ${qa.reason}` }
+  }
+
+  private async inventory(policy: Policy, composeFor?: Set<number>, onlyGuests?: Set<number>): Promise<InventoryResult> {
     const opts = this.inventoryOptions()
     if (composeFor) opts.discoverCompose = composeFor
+    if (onlyGuests) opts.onlyGuests = onlyGuests
     const r = await readInventory(this.exec, policy, { rebootPending: this.rebootPending, hostname: this.deps.hostname, apps: this.deps.apps, ...opts })
     this.deps.onInventory?.(r)
     return r
   }
 
   /** How this cluster's inventory is read: home as always; a remote through apt's simulation, with backups. */
-  inventoryOptions(): { noSelf?: boolean; nodePreview?: 'apt-simulation'; backups?: boolean; noSnapshotAck?: boolean; apps?: undefined; discoverCompose?: 'policy' | 'all' | Set<number> } {
+  inventoryOptions(): { noSelf?: boolean; nodePreview?: 'apt-simulation'; backups?: boolean; noSnapshotAck?: boolean; apps?: undefined; discoverCompose?: 'policy' | 'all' | Set<number>; onlyGuests?: Set<number> } {
     const compose = this.deps.discoverCompose ? { discoverCompose: 'policy' as const } : {}
     return this.remote ? { noSelf: true, nodePreview: 'apt-simulation', backups: true, noSnapshotAck: true, apps: undefined, ...compose } : compose
   }

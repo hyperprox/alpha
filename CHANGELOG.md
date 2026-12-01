@@ -31,6 +31,14 @@ know or do before they install. Newest entry at the top.
 - Start and Unload are admin actions, confirmed on the page and written to the audit log.
     - Technical: `GET /api/ai/operator/local`, `POST /api/ai/operator/local/start` (`mode`: auto, cpu, anyway; 409 `gpu_tight` with `options` when free VRAM is short) and `POST /api/ai/operator/local/stop`. A llama-server service is found from the address's port and started or stopped with systemctl through Remote access; "on CPU" uses a drop-in under /run that is gone at the next reboot. New setting `localAutoUnloadMin`.
 
+## 2026-12-01 — Updating one app is quick, and a failed one tells you where things stand
+### Fixed
+- "Update all" in a plug-in no longer times out after 60 seconds. It reads only that plug-in's own apps, shows "Reading 3 of 5 apps…" while it works, and names any app that was slow with a Retry for just that one.
+- Updating one app no longer waits minutes for a check of the whole cluster. It checks only the guest the app lives in, skips the package-list refresh it never needed, and the screen says what it is doing ("Checking the arrstack container…", "Pulling FlareSolverr and restarting it…").
+- Updating an app from a compose file no longer fails with "the compose file no longer reads cleanly". The check was given the project name with stray quotes in it. The same slip is fixed in the Nextcloud update.
+- When an update fails and puts your compose file back, it now says so plainly (your file is back as it was and the app is still on its old version), and offers Retry instead of telling you to restore by hand.
+    - Technical: plugin-apps reads run as background jobs (202 with progress, join=1), per-app 20 s limits, guest reads 5 min cache, plan guards cached 60 s (a run still reads them live), excluded guests are never read by a plan; scoped `onlyGuests` inventory for app-only runs; compose `C` is a shell function.
+
 ## 2026-12-01 — The Deck lists your other servers
 
 ### New

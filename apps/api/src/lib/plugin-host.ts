@@ -319,7 +319,8 @@ export interface AppIssue {
   busy?:    boolean
 }
 
-export interface AppStepResult { ok: boolean; message: string; output?: string }
+/** `restored`: the step failed and put everything back as it was (files restored, service untouched): the message says so and nothing needs undoing. */
+export interface AppStepResult { ok: boolean; message: string; output?: string; restored?: boolean }
 
 export interface AppHttpResult { status: number; headers: Record<string, string>; body: string }
 

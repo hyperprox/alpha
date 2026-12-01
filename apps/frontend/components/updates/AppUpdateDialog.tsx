@@ -17,7 +17,7 @@ import { apiJson, type ApiResult } from '@/lib/api'
 import { apiRead } from '@/lib/updates-read'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { wsBase } from '@/lib/ws'
-import { PLAN_TIMEOUT_MS, TIMED_OUT, withTimeout, IDLE_GIVE_UP_MS, IDLE_POLL_MS, idleWords, isBusy, planQuery, startBody, startRefusal, updateLabel, viewOfJob, type AppUpdateStage } from '@/lib/app-update'
+import { IDLE_GIVE_UP_MS, IDLE_POLL_MS, idleWords, isBusy, planQuery, startBody, startRefusal, updateLabel, isRestored, viewOfJob, type AppUpdateStage, type ReadingProgress } from '@/lib/app-update'
 import { ChangelogList } from './ChangelogList'
 import { PlanLoading } from './PlanLoading'
 import { Badge, Btn, ConfirmDialog, Notice } from './ui'
@@ -42,13 +42,14 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
   // "Update when idle": the window polls the plan once a minute and starts the update when nobody is using the app.
   const [waitingSince, setWaitingSince] = useState<number | null>(null)
   const [waitedMs, setWaitedMs] = useState(0)
+  const [reading, setReading] = useState<ReadingProgress | null>(null)
   const ended = useRef(false)
   const jobId = useRef<string | null>(null)
 
   const readPlan = useCallback(async (fix: string[]) => {
-    setStage('loading'); setError(null)
-    const r = await withTimeout(apiRead<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey, fix })), PLAN_TIMEOUT_MS)
-    if (!r) { setError(TIMED_OUT); setStage('error'); return }
+    setStage('loading'); setError(null); setReading(null)
+    // The server reads the app in the background and answers 202 with how far it is; this asks again until it has the plan.
+    const r = await apiRead<UpdatesAppPlan>(planQuery({ vmid: app.vmid, provider: app.provider, key: app.appKey, fix }), 'GET', undefined, { onReading: b => setReading(b?.progress ?? null) })
     if (!r.ok || !r.body) { setError(r.status === 404 ? 'HyperProx cannot find that app in its guest any more. Check the Updates page, then try again.' : startRefusal(r)); setStage('error'); return }
     setPlan(r.body); setStage('review')
   }, [app.vmid, app.provider, app.appKey])
@@ -139,6 +140,13 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
     else if (r.body?.job) setJob(r.body.job)
   }
 
+  // The update put everything back as it was: end that job and read the plan again, so the next press is a fresh run.
+  const retry = async () => {
+    await jobAction('cancel')
+    jobId.current = null; ended.current = false; setJob(null); setLogs([])
+    await readPlan(fixes)
+  }
+
   const rollBack = async () => {
     if (!jobId.current) return
     setRollbackAsk(false); setBusy(true); setError(null)
@@ -171,7 +179,7 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
   const closing = stage === 'running' ? 'Close (it keeps running)' : stage === 'review' || stage === 'loading' ? 'Cancel' : 'Close'
   return (
     <ConfirmDialog title={title} onClose={onClose}>
-      {stage === 'loading' && <PlanLoading />}
+      {stage === 'loading' && <PlanLoading progress={reading} />}
       {stage === 'error' && <Notice tone="crit">{error}</Notice>}
 
       {plan && stage === 'review' && (
@@ -215,10 +223,13 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
           {error && <Notice tone="crit">{error}</Notice>}
           {stage === 'failed' && view.stage === 'failed' && !view.rolledBack && (
             <div className="space-y-2">
-              {view.canRollback
+              {isRestored(view.text)
+                ? null
+                : view.canRollback
                 ? <p style={{ color: 'var(--text-soft)' }}>Nothing was rolled back. The snapshot taken before the update is kept; you can put the guest back to it.</p>
                 : <p style={{ color: 'var(--text-soft)' }}>No snapshot can be restored automatically. {plan?.rollback}</p>}
               <div className="flex flex-wrap gap-2">
+                {isRestored(view.text) && <Btn kind="primary" disabled={busy} onClick={() => void retry()}>Retry</Btn>}
                 {view.canRollback && <Btn kind="danger" disabled={busy} onClick={() => setRollbackAsk(true)}>Roll back to the snapshot</Btn>}
                 {job && ACTIVE.includes(job.status) && <Btn disabled={busy} onClick={() => void jobAction('cancel')}>Leave it as it is (end the job)</Btn>}
               </div>

@@ -39,6 +39,9 @@ export interface ComposeOwnership {
 type Source = { page: string; list: () => Promise<Array<Omit<ManagedCompose, 'owner' | 'page'>>> }
 const sources = new Map<string, Source>()
 let last: ComposeOwnership = { entries: [], unknown: [] }
+let lastAt = 0
+let inflight: Promise<ComposeOwnership> | null = null
+let backoffUntil = 0
 
 /** A plug-in's list of what it manages. Returns a function that takes it away again. */
 export function registerComposeOwner(owner: string, page: string, list: Source['list']): () => void {
@@ -59,7 +62,28 @@ export async function composeOwnership(): Promise<ComposeOwnership> {
     } catch { out.unknown.push(s.page) }
   }))
   last = out
+  lastAt = Date.now()
   return out
+}
+
+/**
+ * For plans (read-only): what was read within `maxAgeMs`, else a fresh read that is not waited for longer than `waitMs`.
+ * Past that, the last read is used while the new one finishes in the background, and with no read at all every
+ * owner counts as unreadable, which refuses their compose projects (fail closed). A run asks again, live, before it
+ * starts and before each pull, so a plan from the kept read never lets anything through.
+ */
+export async function composeOwnershipCached(maxAgeMs = 60_000, waitMs = 4_000): Promise<ComposeOwnership> {
+  if (lastAt && Date.now() - lastAt < maxAgeMs) return last
+  // A read that was too slow a moment ago is not waited for again at once: the answer is what is known (or "unreadable").
+  const fallback = (): ComposeOwnership => (lastAt ? last : { entries: [], unknown: [...sources.values()].map(x => x.page) })
+  if (Date.now() < backoffUntil) return fallback()
+  inflight ??= composeOwnership().finally(() => { inflight = null })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const r = await Promise.race([inflight.catch(() => null), new Promise<null>(res => { timer = setTimeout(() => res(null), waitMs) })])
+  if (timer) clearTimeout(timer)
+  if (r) return r
+  backoffUntil = Date.now() + maxAgeMs
+  return fallback()
 }
 
 /** What was read last (empty before the first read). */
@@ -83,4 +107,4 @@ export function composeOwnerRefusal(o: ComposeOwnership, vmid: number, project: 
 }
 
 /** For tests. */
-export function resetComposeOwners(): void { sources.clear(); last = { entries: [], unknown: [] } }
+export function resetComposeOwners(): void { sources.clear(); last = { entries: [], unknown: [] }; lastAt = 0; inflight = null; backoffUntil = 0 }

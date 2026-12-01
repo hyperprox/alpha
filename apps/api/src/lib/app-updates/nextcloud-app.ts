@@ -71,7 +71,7 @@ export function upgradeScript(f: NextcloudFacts, version: string, stamp: string)
   if (!/^\d+\.\d+\.\d+$/.test(version) || !isVersion(version) || !/^\d{8}-\d{6}$/.test(stamp)) throw new Error('nextcloud update inputs')
   if (!NAME.test(f.project) || !NAME.test(f.service) || !isSafeAbsPath(f.workdir) || !isSafeAbsPath(f.file)) throw new Error('nextcloud facts')
   const dump = f.dbService && NAME.test(f.dbService)
-    ? `DBC=$($C ps -q ${shq(f.dbService)} | head -n1)
+    ? `DBC=$(C ps -q ${shq(f.dbService)} | head -n1)
 [ -n "$DBC" ] || { echo "the database container is not running; nothing was changed"; exit 1; }
 umask 077
 mkdir -p ${shq(`${f.workdir}/hyperprox-backups`)}
@@ -87,15 +87,15 @@ docker pull "$BASE" || { echo "could not pull $BASE; nothing was changed"; exit 
 BV=$(docker run --rm --entrypoint php "$BASE" -r 'require "/usr/src/nextcloud/version.php"; echo $OC_VersionString;' 2>/dev/null)
 case "$BV" in ${majorOf(version)}.*) ;; *) echo "the base image $BASE now carries Nextcloud $BV, which is not a ${majorOf(version)}.x release; taking it would skip a major version; nothing was changed"; exit 1 ;; esac
 echo "base image carries $BV"` : ''
-  const build = f.builds ? `$C build --pull ${shq(f.service)} || { echo "the build failed; nothing was changed"; exit 1; }` : `$C pull ${shq(f.service)} || { echo "could not pull the image; nothing was changed"; exit 1; }`
+  const build = f.builds ? `C build --pull ${shq(f.service)} || { echo "the build failed; nothing was changed"; exit 1; }` : `C pull ${shq(f.service)} || { echo "could not pull the image; nothing was changed"; exit 1; }`
   return `set -u
 cd ${shq(f.workdir)} || exit 1
 if docker compose version >/dev/null 2>&1; then DC="docker compose"; else DC="docker-compose"; fi
-C="$DC -p ${shq(f.project)} -f ${shq(f.file)}"
+C() { $DC -p ${shq(f.project)} -f ${shq(f.file)} "$@"; }
 ${dump}
 ${base}
 ${build}
-$C up -d --no-deps ${shq(f.service)} || { echo "the app service did not come up"; exit 1; }
+C up -d --no-deps ${shq(f.service)} || { echo "the app service did not come up"; exit 1; }
 echo "recreated ${f.service}"
 `
 }

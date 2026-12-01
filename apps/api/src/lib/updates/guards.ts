@@ -10,7 +10,7 @@
 //  before each guest and before each pull.
 // =============================================================================
 
-import { composeOwnerRefusal, composeOwnership, type ComposeOwnership } from '../compose-owners'
+import { composeOwnerRefusal, composeOwnership, composeOwnershipCached, type ComposeOwnership } from '../compose-owners'
 import { busyInGuest, busyJobs, busyWords, type LongJob } from '../long-jobs'
 import type { GuardContext } from './targets'
 
@@ -28,4 +28,9 @@ export function guardsFrom(owners: ComposeOwnership, busy: LongJob[]): Required<
 /** Read now: the plug-ins' compose projects and the long jobs running. */
 export async function homeGuards(): Promise<Required<GuardContext>> {
   return guardsFrom(await composeOwnership(), busyJobs())
+}
+
+/** For plans: the same, from a read within the last minute (never waits long for a slow plug-in). A run still reads live. */
+export async function homeGuardsCached(): Promise<Required<GuardContext>> {
+  return guardsFrom(await composeOwnershipCached(), busyJobs())
 }
