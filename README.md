@@ -37,7 +37,7 @@ More: [hyperprox.dev](https://hyperprox.dev) (tour, comparison, roadmap) · [Doc
 - **Websites**: from a domain to a live HTTPS site (WordPress, Ghost or static), with privacy-friendly metrics.
 - **Monitoring and alerts**: bundled Prometheus and Grafana, with alerts to Discord, Slack, Teams, ntfy, Gotify, Telegram or a webhook.
 - **Storage and backups**: every storage on every node, Ceph health, and Proxmox Backup Server health.
-- **Terminal**: browser SSH with persistent tmux sessions, split panes and saved layouts.
+- **Terminal (the Deck)**: browser SSH with persistent tmux sessions, split panes and saved layouts, for your cluster and for every other server you connect, each under its own heading.
 - **Single sign-on**: sign in with Authentik, Authelia, Pocket ID, Keycloak or Google (OIDC), or a directory such as LLDAP or Active Directory (LDAP), with groups mapped to roles. It never unlocks the vault, and your vault account always works.
 - **Plug-ins**: Arr Stack, Plex, Home Assistant, MikroTik, QNAP, Nextcloud, Pi-hole, LLDAP, Authelia, Authentik and more, none of them with access to your credentials.
 - **AI assistant**: ask about your cluster, or describe a deploy in plain language and confirm it.

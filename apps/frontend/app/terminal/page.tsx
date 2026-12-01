@@ -12,7 +12,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { TerminalPane, type PaneState } from '@/components/terminal/TerminalPane'
 import { AddHostDialog, ConnectDialog, SaveLayoutDialog, type CredentialDraft } from '@/components/terminal/TerminalDialogs'
-import { HostPalette } from '@/components/terminal/HostPalette'
+import { HostPalette, type PaletteRemote } from '@/components/terminal/HostPalette'
+import { RemoteAccessDialog, type RemoteAccessTarget } from '@/components/terminal/RemoteAccessDialog'
 import { HostKeyPanel, type HostKeyChange } from '@/components/terminal/HostKeyPanel'
 import { useSession } from '@/lib/session'
 import { atLeast, failureText } from '@/lib/api'
@@ -23,11 +24,16 @@ import { NodeLoginAction } from '@/components/vault/NodeLoginAction'
 
 interface TerminalHost {
   id: string; name: string; vmid: number; node: string
-  type: 'lxc' | 'qemu' | 'manual'; status: string
+  type: 'lxc' | 'qemu' | 'manual' | 'node'; status: string
   ip: string | null; port?: number; hasCredential: boolean
-  source: 'cluster' | 'manual' | 'plugin'
+  source: 'cluster' | 'manual' | 'plugin' | 'remote'
   tmux?: boolean
   hint?: string
+  remote?: { clusterId: string; clusterName: string; access: boolean }
+}
+
+interface RemoteCluster extends PaletteRemote {
+  hosts: Array<{ id: string; name: string; vmid: number; node: string; type: 'node' | 'lxc' | 'qemu'; status: string; access: boolean; hint?: string }>
 }
 
 interface AttachInfo {
@@ -117,6 +123,30 @@ export default function TerminalPage() {
   // panes stay connected either way; this only decides what is shown.
   const [narrow,    setNarrow]    = useState(false)
   const [hasShared, setHasShared] = useState(false)
+
+  // Connected remote servers, each under its own heading. Read again whenever the palette opens, the window regains
+  // focus and once a minute, so a server added or removed elsewhere appears or goes without a reload.
+  const [remotes,    setRemotes]    = useState<RemoteCluster[]>([])
+  const [accessFor,  setAccessFor]  = useState<RemoteAccessTarget | null>(null)
+  const loadRemotes = useCallback(async (fresh = false) => {
+    try {
+      const res = await fetch(`/api/terminal/remote-clusters${fresh ? '?fresh=1' : ''}`).then(r => r.json())
+      if (res.success) setRemotes(res.data)
+    } catch { /* the remote list is read again shortly; the home hosts never wait for it */ }
+  }, [])
+  useEffect(() => {
+    void loadRemotes()
+    const t = setInterval(() => void loadRemotes(), 60_000)
+    const f = () => void loadRemotes()
+    window.addEventListener('focus', f)
+    return () => { clearInterval(t); window.removeEventListener('focus', f) }
+  }, [loadRemotes])
+  const remoteHosts: TerminalHost[] = useMemo(() => remotes.flatMap(r => r.hosts.map(h => ({
+    id: h.id, name: h.name, vmid: h.vmid, node: h.node, type: h.type, status: h.status, ip: null, hasCredential: h.access,
+    source: 'remote' as const, hint: h.hint, tmux: h.type === 'node', remote: { clusterId: r.id, clusterName: r.name, access: h.access },
+  }))), [remotes])
+  const allHosts = useMemo(() => [...hosts, ...remoteHosts], [hosts, remoteHosts])
+  useEffect(() => { if (palette) void loadRemotes() }, [palette, loadRemotes])
 
   const [sessions,  setSessions]  = useState<Session[]>([])
   const [activeKey, setActiveKey] = useState<string | null>(null)
@@ -208,6 +238,16 @@ export default function TerminalPage() {
   }
 
   const open = (host: TerminalHost) => {
+    if (host.source === 'remote') {
+      // No login to type: a remote's access is its own key. Without it the row offers the setup, right here.
+      if (!host.hasCredential) {
+        if (!admin) return setNotice(`Terminal access for ${host.remote?.clusterName} is not set up yet. An admin can set it up from the host list.`)
+        return setAccessFor({ clusterId: host.remote!.clusterId, clusterName: host.remote!.clusterName, node: host.node, mode: 'setup' })
+      }
+      const again = sessions.find(s => s.host.id === host.id)
+      if (again) return setActiveKey(again.key)
+      return openSession(host, host.remote?.clusterName ?? '', 22)
+    }
     if (!host.hasCredential || !host.ip) return setCredentialFor(host)
 
     // Clicking a host you already have open focuses that tab rather than
@@ -373,7 +413,7 @@ export default function TerminalPage() {
     const opened: Session[] = layout.panes.map(pane => {
       // Prefer the live host record — its status and name may have moved on —
       // but keep the pane if the guest is gone, rather than silently dropping it.
-      const live = hosts.find(h => h.id === pane.hostId)
+      const live = allHosts.find(h => h.id === pane.hostId)
       const host: TerminalHost = live ?? {
         id: pane.hostId, name: pane.name, vmid: 0, node: 'unknown',
         type: 'manual', status: 'unknown', ip: pane.address,
@@ -513,7 +553,7 @@ export default function TerminalPage() {
                     tmux · {active.attach.session}
                   </span>
                 )}
-                {active.attach?.persistent && (
+                {active.attach?.persistent && active.host.source !== 'remote' && (
                   <div className="relative">
                     <button onClick={() => listTmux(active)}
                       title="Sessions already running on this host. Opening one attaches it in its own pane, so tmux is never nested."
@@ -554,7 +594,7 @@ export default function TerminalPage() {
                     )}
                   </div>
                 )}
-                {active.attach && !active.attach.persistent && (
+                {active.attach && !active.attach.persistent && active.host.source !== 'remote' && (
                   <button
                     onClick={() => enablePersistence(active)}
                     disabled={enabling}
@@ -785,7 +825,13 @@ export default function TerminalPage() {
       )}
       {palette && (
         <HostPalette
-          hosts={hosts}
+          hosts={allHosts}
+          remotes={remotes}
+          admin={admin}
+          onRemoteAccess={(clusterId, node, mode) => {
+            const r = remotes.find(x => x.id === clusterId)
+            if (r) setAccessFor({ clusterId, clusterName: r.name, node, mode })
+          }}
           openIds={openIds}
           activeHostId={active?.host.id ?? null}
           loading={loading}
@@ -793,6 +839,13 @@ export default function TerminalPage() {
           onRemove={removeHost}
           onAddManual={() => setAddingHost(true)}
           onClose={() => setPalette(false)}
+        />
+      )}
+      {accessFor && (
+        <RemoteAccessDialog
+          target={accessFor}
+          onClose={() => setAccessFor(null)}
+          onDone={async (message) => { setAccessFor(null); setNotice(message); await loadRemotes(true) }}
         />
       )}
       {addingHost && <AddHostDialog onSave={addHost} onClose={() => setAddingHost(false)} />}

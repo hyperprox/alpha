@@ -21,6 +21,15 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-01 — The Deck lists your other servers
+
+### New
+- The Deck now lists every server you have connected to HyperProx, each under its own heading with its nodes, containers and VMs, and a one-click terminal for each.
+- Each server has a "Set up terminal access" button (admins only, with a confirm). It adds HyperProx's own key, one labelled line, to that node's root `authorized_keys`, and says so plainly. "Remove terminal access" takes exactly that line out again.
+- Every Deck session on another server is recorded in the audit log: who, which server, which host, and when it started and ended.
+- A server that cannot be reached is shown as unreachable with the reason in words, and the list follows servers as you add or remove them.
+    - Technical: `GET /api/terminal/remote-clusters`; `POST|DELETE /api/clusters/:id/deck/:node` (admin, re-confirmed). The key lives in the vault under `cluster-ssh/<id>` as `deck-<node>`; panes use ids `rc-<id>-node-<node>`, `rc-<id>-lxc-<vmid>`, `rc-<id>-qemu-<vmid>`, and guests are entered through their node with `pct enter` or `qm terminal`. Audit actions: `cluster.deck_access.setup|remove`, `deck.remote.session.start|end|failed`.
+
 ## 2026-12-01 — Installing on a single standalone Proxmox server
 
 ### Fixed

@@ -21,19 +21,30 @@ export interface PaletteHost {
   name: string
   vmid: number
   node: string
-  type: 'lxc' | 'qemu' | 'manual'
+  type: 'lxc' | 'qemu' | 'manual' | 'node'
   status: string
   ip: string | null
   port?: number
   hasCredential: boolean
-  source: 'cluster' | 'manual' | 'plugin'
+  source: 'cluster' | 'manual' | 'plugin' | 'remote'
   hint?: string
+  /** A host on a connected remote server: its terminal access is per node. */
+  remote?: { clusterId: string; clusterName: string; access: boolean }
+}
+
+/** A connected remote server as the palette draws its heading: reachable or not, and which nodes have access. */
+export interface PaletteRemote {
+  id: string; name: string; reachable: boolean; reason?: string
+  nodes: Array<{ node: string; status: string; access: boolean }>
 }
 
 export function HostPalette({
-  hosts, openIds, activeHostId, loading, onOpen, onRemove, onAddManual, onClose,
+  hosts, remotes = [], admin = false, openIds, activeHostId, loading, onOpen, onRemove, onAddManual, onClose, onRemoteAccess,
 }: {
   hosts: PaletteHost[]
+  remotes?: PaletteRemote[]
+  admin?: boolean
+  onRemoteAccess?: (clusterId: string, node: string, mode: 'setup' | 'remove') => void
   openIds: Set<string>
   activeHostId?: string | null
   loading: boolean
@@ -58,13 +69,16 @@ export function HostPalette({
     for (const h of filtered) {
       const k = h.source === 'manual' ? 'Added by hand'
               : h.source === 'plugin' ? 'From plug-ins'
+              : h.source === 'remote' ? `${h.remote?.clusterName ?? 'Remote server'} (remote)`
               : h.node
       if (!byGroup.has(k)) byGroup.set(k, [])
       byGroup.get(k)!.push(h)
     }
-    const last = (k: string) => k === 'Added by hand' ? 2 : k === 'From plug-ins' ? 1 : 0
+    // A remote with nothing to list (down, or no match for the filter on a reachable one) still has its heading.
+    for (const r of remotes) if (!q || !r.reachable) { const k = `${r.name} (remote)`; if (!byGroup.has(k)) byGroup.set(k, []) }
+    const last = (k: string) => k === 'Added by hand' ? 4 : k === 'From plug-ins' ? 3 : k.endsWith(' (remote)') ? 2 : 0
     return [...byGroup.entries()].sort((a, b) => last(a[0]) - last(b[0]) || a[0].localeCompare(b[0]))
-  }, [hosts, query])
+  }, [hosts, remotes, query])
 
   // One flat order for the keyboard, matching what is rendered — a cursor over
   // the grouped structure would skip or repeat rows at every group boundary.
@@ -127,6 +141,20 @@ export function HostPalette({
               <div className="px-2 pb-1 pt-1 font-mono text-[10px] uppercase tracking-[0.18em]" style={{ color: 'var(--text-muted)' }}>
                 {group}
               </div>
+              {(() => {
+                const r = remotes.find(x => `${x.name} (remote)` === group)
+                if (!r) return null
+                if (!r.reachable) return <p role="status" className="px-2 pb-1 text-[12px]" style={{ color: 'var(--warn)' }}>Unreachable: {r.reason ?? 'it did not answer.'}</p>
+                return r.nodes.filter(n => n.access).length && admin ? (
+                  <div className="flex flex-wrap gap-2 px-2 pb-1">
+                    {r.nodes.filter(n => n.access).map(n => (
+                      <button key={n.node} onClick={() => { onClose(); onRemoteAccess?.(r.id, n.node, 'remove') }} className="text-[11px] underline" style={{ color: 'var(--text-dim)' }}>
+                        Remove terminal access ({n.node})
+                      </button>
+                    ))}
+                  </div>
+                ) : null
+              })()}
               <div className="flex flex-col gap-px">
                 {list.map(host => {
                   idx += 1
@@ -155,7 +183,7 @@ export function HostPalette({
                           style={{ color: onCursor || activeHostId === host.id ? ACCENT : running ? 'var(--text)' : 'var(--text-dim)' }}>
                           {host.name}
                         </span>
-                        {host.ip && (
+                        {host.ip && host.source !== 'remote' && (
                           <span className="flex-shrink-0 truncate font-mono text-[10px] tabular-nums" style={{ color: 'var(--text-dimmest)', maxWidth: 120 }}>
                             {host.ip}
                           </span>
@@ -164,6 +192,11 @@ export function HostPalette({
                           <span className="flex-shrink-0 rounded px-1 font-mono text-[9px]"
                             style={{ background: 'color-mix(in srgb, var(--accent) 8%, transparent)', color: ACCENT }}>open</span>
                         )}
+                        {host.source === 'remote' && !host.hasCredential && (
+                          <span className="flex-shrink-0 rounded px-1 font-mono text-[9px]" style={{ background: 'color-mix(in srgb, var(--warn) 14%, transparent)', color: 'var(--warn)' }}>
+                            {admin ? 'Set up terminal access' : 'no access yet'}
+                          </span>
+                        )}
                         {host.hasCredential && !isOpen && (
                           <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="var(--text-dimmer)" strokeWidth={1.6}
                             className="flex-shrink-0" aria-label="login saved">
@@ -171,7 +204,7 @@ export function HostPalette({
                           </svg>
                         )}
                         <span className="flex-shrink-0 font-mono text-[10px] tabular-nums" style={{ color: 'var(--text-faint)' }}>
-                          {host.source === 'cluster' ? host.vmid : 'ssh'}
+                          {host.source === 'cluster' || (host.source === 'remote' && host.vmid) ? host.vmid : host.source === 'remote' ? 'node' : 'ssh'}
                         </span>
                       </button>
                       {host.source === 'manual' && (

@@ -17,6 +17,7 @@ import {
   CREDENTIAL_CATEGORY, listManualHosts, saveManualHost, removeManualHost,
   saveHostAddress, listHostAddresses, type ManualHost,
 } from '../lib/terminal-hosts'
+import { remoteDeckClusters, forgetDeckList } from '../lib/clusters/deck'
 import { PLUGINS }    from '../plugins'
 import { getSettings } from '../lib/plugin-host'
 import { ipFromLxcNet, isNodeLoginId, resolveTerminalTarget, terminalIdProblem, terminalTargetDeps } from '../lib/terminal-targets'
@@ -151,6 +152,16 @@ export const terminalRoutes: FastifyPluginAsync = async (fastify) => {
     } catch (e: any) {
       return sendFailure(reply.request, reply, e)
     }
+  })
+
+  // -- Remote servers -----------------------------------------------------------
+  // Every connected remote server with its nodes, containers and VMs, read live (a short cache keeps a palette
+  // that is opened twice from asking twice). A server that cannot be read is listed as unreachable with the
+  // reason in words. No addresses and no secrets: only what the Deck needs to draw a row and open a pane.
+  fastify.get<{ Querystring: { fresh?: string } }>('/remote-clusters', async (req, reply) => {
+    if (req.query?.fresh === '1') forgetDeckList()
+    try { return { success: true, data: await remoteDeckClusters() } }
+    catch (e: any) { return reply.status(500).send({ success: false, error: 'The remote servers could not be listed.' }) }
   })
 
   // -- Credentials ------------------------------------------------------------

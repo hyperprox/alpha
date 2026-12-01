@@ -11,6 +11,9 @@ import { FastifyPluginAsync } from 'fastify'
 import { connect, loadCredential, HostKeyChangedError } from '../lib/ssh-broker'
 import { resolveTerminalTarget, terminalIdProblem, terminalTargetDeps } from '../lib/terminal-targets'
 import { trackSocket } from '../lib/session-sockets'
+import { isRemoteTerminalId, resolveRemoteConnect } from '../lib/clusters/deck'
+import { auditCredentialUse } from '../lib/audit'
+import { ClusterRefusal } from '../lib/clusters/registry'
 
 interface TermQuery {
   /** Ignored: the address is worked out on the server from the id (lib/terminal-targets.ts). */
@@ -65,10 +68,61 @@ export const terminalWsRoutes: FastifyPluginAsync = async (fastify) => {
       socket.close()
     }
 
+    async function openRemote() {
+      let t
+      try { t = await resolveRemoteConnect(id) }
+      catch (e: any) {
+        if (e?.name === 'VaultLockedError') return bail('HyperProx is locked. Sign in again, then reconnect.')
+        if (e instanceof ClusterRefusal) return bail(e.message)
+        fastify.log.error({ err: e, id }, '[terminal] could not prepare a remote pane')
+        return bail('Could not open that host. The details are in the log.')
+      }
+      const who = { by: req.session!.email, role: req.session!.role, ...(req.apiToken?.name ? { token: req.apiToken.name } : {}) }
+      send({ t: 'status', state: 'connecting', detail: `${t.clusterName} / ${t.label}` })
+      const started = Date.now()
+      let result
+      try {
+        result = await connect({ host: t.host, port: t.port, cred: t.cred, cols, rows, session: q.session, useTmux: !t.command && q.tmux !== '0', strictPin: t.strictPin, ...(t.command ? { command: t.command } : {}) })
+      } catch (e: any) {
+        fastify.log.warn({ cluster: t.clusterId, node: t.node, err: e }, '[terminal] remote connect failed')
+        await auditCredentialUse('deck.remote.session.failed', `cluster:${t.clusterId}`, { ...who, server: t.clusterName, host: t.label, node: t.node })
+        return bail(terminalConnectText(e, t.node, t.port))
+      }
+      const { channel, client, persistent, session } = result
+      // Audit: who, which server, which host, and when. Deliberately not the key.
+      const audited = { ...who, server: t.clusterName, host: t.label, node: t.node, kind: t.command ? 'guest' : 'node' }
+      await auditCredentialUse('deck.remote.session.start', `cluster:${t.clusterId}`, { ...audited, startedAt: new Date(started).toISOString() })
+      send({ t: 'status', state: 'ready', persistent, session: persistent ? session : undefined })
+      channel.on('data', (d: Buffer) => send({ t: 'data', d: d.toString('utf8') }))
+      channel.stderr?.on('data', (d: Buffer) => send({ t: 'data', d: d.toString('utf8') }))
+      let ended = false
+      const teardown = (why: string) => {
+        if (!ended) {
+          ended = true
+          void auditCredentialUse('deck.remote.session.end', `cluster:${t.clusterId}`, { ...audited, startedAt: new Date(started).toISOString(), endedAt: new Date().toISOString(), seconds: Math.round((Date.now() - started) / 1000), why })
+        }
+        try { channel.end() } catch { /* already gone */ }
+        try { client.end() } catch { /* already gone */ }
+        if (socket.readyState === socket.OPEN) { send({ t: 'status', state: 'closed', detail: why }); socket.close() }
+      }
+      channel.on('close', () => teardown('remote closed'))
+      client.on('error', (e: any) => { fastify.log.warn({ node: t.node, err: e }, '[terminal] remote ssh error'); send({ t: 'error', m: 'Connection lost.' }); teardown('ssh error') })
+      socket.on('message', (raw: any) => {
+        let msg: any
+        try { msg = JSON.parse(raw.toString()) } catch { return }
+        if (msg.t === 'data' && typeof msg.d === 'string') channel.write(msg.d)
+        else if (msg.t === 'resize') channel.setWindow(Math.min(Math.max(Number(msg.rows) || rows, 5), 200), Math.min(Math.max(Number(msg.cols) || cols, 20), 500), 0, 0)
+      })
+      socket.on('close', () => teardown('browser disconnected'))
+    }
+
     // A shell outlives nothing: signing out, a lock or the session ending closes it (and the SSH session with it).
     if (!req.session) return bail('Sign in again.')
     trackSocket(req.session, socket as any, 'terminal')
     if (!id)   return bail('No host id was given for this pane.')
+    // A host on a remote server: its own per-node key, its own pin rule, audited start and end.
+    if (isRemoteTerminalId(id)) return openRemote()
+
     // A node's root login shares the credential store with the Terminal's logins; no pane may open one.
     const refused = terminalIdProblem(id)
     if (refused) return bail(refused)

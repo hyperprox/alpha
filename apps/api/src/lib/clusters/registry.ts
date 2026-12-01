@@ -417,7 +417,7 @@ export async function removeRemoteNodeLogin(id: string, node: string): Promise<v
   await deleteCredential(SSH_CATEGORY, id, nodeLoginKey(node))
 }
 export async function remoteNodeLogins(id: string): Promise<string[]> {
-  return (await listCredentialKeys(SSH_CATEGORY, id)).map(r => r.key.replace(/^node-/, ''))
+  return (await listCredentialKeys(SSH_CATEGORY, id)).filter(r => r.key.startsWith('node-')).map(r => r.key.replace(/^node-/, ''))
 }
 
 /** Test seam: forget everything in memory. */

@@ -466,6 +466,9 @@ const CLUSTERS_RECONFIRM: Array<[string, RegExp]> = [
   // Verifying host keys changes pins (and may save a node login): a person with the master password only.
   ['POST',   /^\/api\/clusters\/[^/]+\/verify-keys$/],
   ['DELETE', /^\/api\/clusters\/[^/]+\/nodes\/[^/]+\/login$/],
+  // Terminal access for the Deck: adds (or takes out) HyperProx's key in a server's root authorized_keys.
+  ['POST',   /^\/api\/clusters\/[^/]+\/deck\/[^/]+$/],
+  ['DELETE', /^\/api\/clusters\/[^/]+\/deck\/[^/]+$/],
   ['POST',   /^\/api\/clusters\/[^/]+\/guests\/[^/]+\/(lxc|qemu)\/\d+\/delete$/],
   ['POST',   /^\/api\/clusters\/[^/]+\/monitoring\/apply$/],
   ['POST',   /^\/api\/clusters\/files\/keys$/],

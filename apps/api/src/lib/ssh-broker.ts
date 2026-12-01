@@ -185,6 +185,16 @@ export interface ConnectOptions {
   useTmux?: boolean
   /** tmux session to attach to or create. Defaults to TMUX_SESSION. */
   session?: string
+  /**
+   * Run this one command in the pane's pty instead of a login shell (a guest on a remote server is entered through
+   * its node: `pct enter 101`). It is HyperProx's own text, never the browser's, and it implies no tmux.
+   */
+  command?: string
+  /**
+   * Replaces the pin check: called with the offered key's fingerprint, it resolves to accept and throws to refuse
+   * (the error reaches the caller). A remote server's pins are kept per server and only confirmed ones count.
+   */
+  strictPin?: (fingerprint: string) => Promise<void>
 }
 
 /**
@@ -195,7 +205,7 @@ export interface ConnectOptions {
  */
 export function connect(opts: ConnectOptions): Promise<ConnectResult> {
   const { host, port, cred, cols, rows } = opts
-  const useTmux = opts.useTmux !== false
+  const useTmux = opts.useTmux !== false && !opts.command
   const tmuxName = sessionName(opts.session)
   const pinKey  = credentialId(`${host}:${port}`)
 
@@ -229,7 +239,9 @@ export function connect(opts: ConnectOptions): Promise<ConnectResult> {
 
         const pty = { term: 'xterm-256color', cols, rows }
 
-        if (persistent) {
+        if (opts.command) {
+          client.exec(opts.command, { pty }, done)
+        } else if (persistent) {
           // new-session -A attaches to an existing session or creates it.
           client.exec(`tmux new-session -A -s ${tmuxName}`, { pty }, done)
         } else {
@@ -261,6 +273,10 @@ export function connect(opts: ConnectOptions): Promise<ConnectResult> {
       keepaliveInterval: 20_000,
       hostVerifier: (key: Buffer, verified: (ok: boolean) => void) => {
         fingerprint = fingerprintOf(key)
+        if (opts.strictPin) {
+          opts.strictPin(fingerprint).then(() => verified(true)).catch(e => { fail(e as Error); verified(false) })
+          return
+        }
         getCredential(CREDENTIAL_CATEGORY, HOSTKEY_PROVIDER, pinKey)
           .then(async pinned => {
             if (!pinned) {
