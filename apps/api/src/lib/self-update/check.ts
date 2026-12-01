@@ -94,6 +94,12 @@ export function plainCommit(subject: string): string | null {
   return s[0].toUpperCase() + s.slice(1)
 }
 
+/** Files that never ship in the build: tests, docs, CI and the README. A change to only these is not an update. */
+const NON_SHIPPING = [/^apps\/[^/]+\/test\//, /^test\//, /(^|\/)[^/]+\.(test|spec)\.[cm]?[jt]sx?$/, /^docs\//, /^\.github\//, /^\.gitlab-ci\.ya?ml$/, /^\.gitlab\//, /^(?!CHANGELOG\.md$)[^/]+\.md$/, /^LICENSE$/, /^RELEASE_NOTES$/]
+export const shipsInBuild = (file: string): boolean => !NON_SHIPPING.some(r => r.test(file))
+/** The compare lists files and every one of them is a test, doc, CI or README file. (A cut-off list, 300 files, is never trusted.) */
+export const onlyNonShipping = (files: string[] | null): boolean => !!files && files.length > 0 && files.length < 300 && files.every(f => !shipsInBuild(f))
+
 const BREAKING = /\bBREAKING(?: CHANGES?)?\b|\bbreaking change/i
 const MIGRATION_NOTE = /^\s*(?:[-*]\s*)?(?:\*\*)?(?:MIGRATION|UPGRADE NOTE|Migration note)s?\b/i
 
@@ -191,6 +197,7 @@ export async function findUpdate(installed: Installed, channel: Channel, up: Ups
         ? `This install (${installed.sha.slice(0, 7)}) and ${branch} upstream (${head.sha.slice(0, 7)}) have each moved on separately, so there is nothing to offer as an update.`
         : `Upstream ${branch} (${head.sha.slice(0, 7)}) does not contain this install's commit ${installed.sha.slice(0, 7)}, so it is not offered as an update.` }
     }
+    if (onlyNonShipping(cmp.files)) return { available: null, note: 'Up to date: newer commits only change tests/docs.' }
     const { list, total } = commitsFrom(cmp)
     const changelog = await changelogFor(up, head.sha, installed, cmp)
     return {

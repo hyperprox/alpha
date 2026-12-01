@@ -45,14 +45,20 @@ export function TemplateSections() {
   const [wiz, setWiz] = useState<{ kind: 'ct' | 'vm'; source: string; name: string; fit?: Fit } | null>(null)
   const [stamp, setStamp] = useState(0)
   const requests = usePluginRequests()
-  const [news, setNews] = useState<{ notes: Array<{ at: string; text: string }>; lastRun: string | null; lastError: string | null; shortlist: string[]; removed: Array<{ name: string }> } | null>(null)
+  const [checking, setChecking] = useState(false)
+  const [news, setNews] = useState<{ notes: Array<{ at: string; text: string }>; lastRun: string | null; lastOk: string | null; lastError: string | null; errorKind: 'auth' | 'other' | null; waiting: boolean; node: string | null; shortlist: string[]; removed: Array<{ name: string }> } | null>(null)
 
   const loadSources = useCallback(async () => {
     const r = await apiJson('/api/templates/sources')
     if (r.ok) setSources(r.body.data.sources)
   }, [])
   useEffect(() => { if (admin) void loadSources() }, [admin, loadSources])
-  useEffect(() => { if (admin) void apiJson('/api/templates/news').then(r => { if (r.ok) setNews(r.body.data) }) }, [admin])
+  const loadNews = useCallback(async () => { const r = await apiJson('/api/templates/news'); if (r.ok) setNews(r.body.data) }, [])
+  useEffect(() => { if (admin) void loadNews() }, [admin, loadNews])
+  const checkNow = async () => {
+    setChecking(true)
+    try { await apiJson('/api/templates/news/check', 'POST', {}); await loadNews() } finally { setChecking(false) }
+  }
 
   useEffect(() => {
     if (!sources || typeof window === 'undefined') return
@@ -98,14 +104,24 @@ export function TemplateSections() {
         </div>
       </Panel>
 
-      {news && (news.notes.length > 0 || news.lastError || news.removed.length > 0) && (
-        <Panel title="What's new in the Catalogue" sub={news.lastRun ? `checked ${new Date(news.lastRun).toLocaleDateString()}` : 'not checked yet'}>
-          {news.lastError && <p role="alert" style={{ margin: '0 0 8px', color: 'var(--warn)', fontSize: 13 }}>The last check had a problem: {news.lastError}</p>}
+      {news && (
+        <Panel title="What's new in the Catalogue" sub={news.lastOk ? `last successful check ${new Date(news.lastOk).toLocaleString()}${news.node ? ` on node ${news.node}` : ''}` : 'no successful check yet'}>
+          {news.waiting && !news.lastError && <p role="status" style={{ margin: '0 0 8px', color: 'var(--text-muted)', fontSize: 13 }}>Waiting for sign-in, will check after you sign in. Nothing is wrong.</p>}
+          {news.lastError && (
+            <p role="alert" style={{ margin: '0 0 8px', color: 'var(--warn)', fontSize: 13 }}>
+              The last check had a problem: {news.lastError}{' '}
+              {news.errorKind === 'auth' && <a href="/settings?tab=proxmox" style={{ color: 'var(--accent)' }}>Open Settings → Proxmox</a>}
+            </p>
+          )}
+          {news.notes.length === 0 && news.removed.length === 0 && !news.lastError && !news.waiting && <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>Nothing new since the last check.</p>}
           <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 4, fontSize: 14 }}>
             {news.notes.slice(0, 6).map((n, i) => <li key={i}>{n.text} <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>{new Date(n.at).toLocaleDateString()}</span></li>)}
           </ul>
           {news.removed.length > 0 && <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>No longer offered by their publisher: {news.removed.map(r => r.name).join(', ')}. Guests made from them are not affected.</p>}
           {news.shortlist.length > 0 && <p style={{ margin: '8px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>Next in line for a full plug-in (most requested, then most popular): {news.shortlist.slice(0, 5).join(', ')}.</p>}
+          <div className={styles.row} style={{ gap: 8, marginTop: 12 }}>
+            <button type="button" className={styles.btn} disabled={checking} onClick={() => void checkNow()}>{checking ? 'Checking…' : 'Check now'}</button>
+          </div>
         </Panel>
       )}
 

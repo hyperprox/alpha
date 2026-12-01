@@ -23,14 +23,33 @@ export interface Seen {
 }
 export type Snapshot = Record<string, Seen>
 export interface Note { at: string; kind: 'new' | 'updated' | 'removed'; section: Seen['section']; text: string }
-export interface SyncState { snapshot: Snapshot | null; notes: Note[]; lastRun: string | null; lastOk: string | null; lastError: string | null; shortlist: string[] }
-export const EMPTY_STATE: SyncState = { snapshot: null, notes: [], lastRun: null, lastOk: null, lastError: null, shortlist: [] }
+export interface SyncState {
+  snapshot: Snapshot | null; notes: Note[]; lastRun: string | null; lastOk: string | null; lastError: string | null; shortlist: string[]
+  /** 'auth': Proxmox refused HyperProx's token (the panel offers the fix). 'other': anything else. Null with no error. */
+  errorKind?: 'auth' | 'other' | null
+  /** A check is due but HyperProx is locked: nothing is wrong, it runs by itself after the next sign-in. */
+  waiting?: boolean
+  /** The node the list was last read from. */
+  node?: string | null
+}
+export const EMPTY_STATE: SyncState = { snapshot: null, notes: [], lastRun: null, lastOk: null, lastError: null, shortlist: [], errorKind: null, waiting: false, node: null }
 export const NOTE_CAP = 40
 export const DAY_MS = 24 * 60 * 60_000
 export const BIG_ADDITION = 3
 
 /** A source of entries. Proxmox's own list is the only one today; a community collection would be another. */
 export interface Source { id: string; read(): Promise<AplInfo[]> }
+
+export const AUTH_MESSAGE = 'Proxmox refused HyperProx\'s login (its token may have been revoked or expired). Re-enter the Proxmox token in Settings and the check will run again.'
+
+/** What a failed run means. A refused token (401/403) and a locked vault each get their own words, never the raw HTTP error. */
+export function classifyError(e: unknown): { kind: 'locked' | 'auth' | 'other'; message: string } {
+  const x = e as any
+  const name = String(x?.name ?? ''), text = String(x?.message ?? e ?? '')
+  if (name === 'VaultLockedError') return { kind: 'locked', message: '' }
+  if (name === 'ProxmoxAuthError' || /\bHTTP 40[13]\b/.test(text)) return { kind: 'auth', message: AUTH_MESSAGE }
+  return { kind: 'other', message: text.slice(0, 200) }
+}
 
 const pkgOf = (a: AplInfo) => String(a.package ?? String(a.template ?? '').split('_')[0])
 
@@ -98,15 +117,22 @@ export interface SyncDeps {
   votes(): Promise<Map<string, number>>
   publish(e: { type: string; severity: 'info' | 'warning'; title: string; lines?: string[]; link?: string; where?: string; fingerprint?: string; resolved?: boolean }): Promise<void>
   now(): Date
+  /** False while HyperProx is locked: the Proxmox token is not available, so no check can run. */
+  unlocked(): boolean
+  /** The node the list was read from, once known. */
+  node?(): string | null | undefined
   log?(m: string, level?: 'warn' | 'error'): void
 }
 
-export async function runSync(d: SyncDeps): Promise<{ ok: boolean; notes: Note[]; error?: string }> {
+export async function runSync(d: SyncDeps): Promise<{ ok: boolean; notes: Note[]; error?: string; waiting?: boolean }> {
   const state = await d.load()
   const now = d.now().toISOString()
+  // Locked: not a failure and not an alert. The check stays due and runs right after the next sign-in.
+  const wait = async () => { if (!state.waiting || state.lastError) await d.save({ ...state, waiting: true, lastError: null, errorKind: null }).catch(() => undefined); return { ok: false, notes: [] as Note[], waiting: true } }
+  if (!d.unlocked()) return wait()
   const warns: string[] = []
   try {
-    await d.refresh().catch(e => { warns.push(`pveam update did not run (${String(e?.message ?? e).slice(0, 120)}); the list Proxmox already has was read`) })
+    await d.refresh().catch(e => { if (classifyError(e).kind !== 'other') throw e; warns.push(`pveam update did not run (${String(e?.message ?? e).slice(0, 120)}); the list Proxmox already has was read`) })
     let cur: Snapshot = {}
     const read: string[] = []
     for (const s of d.sources()) { cur = { ...cur, ...entriesOf(await s.read(), s.id, now) }; read.push(s.id) }
@@ -114,7 +140,7 @@ export async function runSync(d: SyncDeps): Promise<{ ok: boolean; notes: Note[]
     const df = diff(state.snapshot, cur, now, read)
     const notes = notesOf(df, now)
     const votes = await d.votes().catch(() => new Map<string, number>())
-    await d.save({ snapshot: df.next, notes: [...notes, ...state.notes].slice(0, NOTE_CAP), lastRun: now, lastOk: now, lastError: warns.length ? warns.join('; ') : null, shortlist: rankShortlist(df.next, votes) })
+    await d.save({ snapshot: df.next, notes: [...notes, ...state.notes].slice(0, NOTE_CAP), lastRun: now, lastOk: now, lastError: warns.length ? warns.join('; ') : null, errorKind: warns.length ? 'other' : null, waiting: false, node: d.node?.() ?? state.node ?? null, shortlist: rankShortlist(df.next, votes) })
     if (df.added.length >= BIG_ADDITION) {
       await d.publish({ type: 'catalogue.new', severity: 'info', title: `${df.added.length} new templates in the Catalogue`, lines: df.added.slice(0, 8).map(s => s.name), link: '/catalogue#turnkey', where: 'Catalogue' }).catch(() => undefined)
     }
@@ -125,10 +151,12 @@ export async function runSync(d: SyncDeps): Promise<{ ok: boolean; notes: Note[]
     }
     return { ok: true, notes }
   } catch (e: any) {
-    const error = String(e?.message ?? e).slice(0, 200)
-    await d.save({ ...state, lastRun: now, lastError: error }).catch(() => undefined)
-    await d.publish({ type: 'catalogue.sync', severity: 'warning', title: 'The Catalogue could not check for new templates', lines: [error], where: 'Catalogue', fingerprint: 'catalogue.sync' }).catch(() => undefined)
-    d.log?.(`[catalogue-sync] ${error}`, 'warn')
+    const c = classifyError(e)
+    if (c.kind === 'locked' || !d.unlocked()) return wait()
+    const error = c.message
+    await d.save({ ...state, lastRun: now, lastError: error, errorKind: c.kind, waiting: false }).catch(() => undefined)
+    await d.publish({ type: 'catalogue.sync', severity: 'warning', title: 'The Catalogue could not check for new templates', lines: [error], link: c.kind === 'auth' ? '/settings?tab=proxmox' : undefined, where: 'Catalogue', fingerprint: 'catalogue.sync' }).catch(() => undefined)
+    d.log?.(`[catalogue-sync] ${String(e?.message ?? e).slice(0, 200)}`, 'warn')
     return { ok: false, notes: [], error }
   }
 }
@@ -138,7 +166,7 @@ export function startSchedule(d: SyncDeps, opts: { checkMs?: number; firstMs?: n
   const tick = async () => {
     const s = await d.load().catch(() => null)
     if (!s) return
-    if (s.lastRun && d.now().getTime() - Date.parse(s.lastRun) < DAY_MS) return
+    if (!s.waiting && s.lastRun && d.now().getTime() - Date.parse(s.lastRun) < DAY_MS) return
     await runSync(d)
   }
   const first = setTimeout(() => void tick(), opts.firstMs ?? 10 * 60_000)

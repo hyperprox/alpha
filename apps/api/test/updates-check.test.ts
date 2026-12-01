@@ -13,7 +13,7 @@ const HOME = { id: 'home', name: 'Home cluster', kind: 'home' as const }
 const REMOTE = { id: 'c0123456789', name: "Remote server 10.0.0.9", kind: 'remote' as const }
 const HOME_YAML = 'nodes:\n  node-a: { upgrade: upgrade, require_holds: [proxmox-default-kernel] }\ncheck:\n  cron: "30 6 * * *"\n  reminder_days: 7\n'
 
-function setup(opts: { yaml?: string; unlocked?: boolean; active?: boolean } = {}) {
+function setup(opts: { yaml?: string; unlocked?: boolean; active?: boolean; markBusy?: (on: boolean) => void; seed?: (s: MemoryCheckState) => void } = {}) {
   const file: PolicyLoad = { loaded: true, path: '/t', policy: parsePolicy(opts.yaml ?? HOME_YAML) }
   const home = new FakeCluster({
     nodes: [homeNode('node-a', { holds: ['proxmox-default-kernel'], pending: [homePkg('curl', '8.1-2', '8.1-1')] })],
@@ -27,6 +27,7 @@ function setup(opts: { yaml?: string; unlocked?: boolean; active?: boolean } = {
   ]
   const sent: any[] = []
   const state = new MemoryCheckState()
+  opts.seed?.(state)
   let now = new Date('2026-11-10T06:30:00Z')
   const slept: number[] = []
   const checker = new UpdatesChecker({
@@ -34,7 +35,7 @@ function setup(opts: { yaml?: string; unlocked?: boolean; active?: boolean } = {
     activeJob: async () => (opts.active ? { id: 'job1' } : null),
     isUnlocked: () => opts.unlocked ?? true,
     state, publish: async e => { sent.push(e) },
-    now: () => now, gapMs: 5, clusterGapMs: 7, sleep: async ms => { slept.push(ms) },
+    markBusy: opts.markBusy, now: () => now, gapMs: 5, clusterGapMs: 7, sleep: async ms => { slept.push(ms) },
   })
   return { checker, home, remote, sent, state, slept, setNow: (d: Date) => { now = d } }
 }
@@ -176,4 +177,23 @@ test('the event goes only to channels that take Updates events', () => {
   assert.equal(matches({ enabled: true, minSeverity: 'info', eventFilter: 'all' }, m), true)
   assert.equal(matches({ enabled: false, minSeverity: 'info', eventFilter: ['updates'] }, m), false)
   assert.equal(buildMessage([], false).lines!.length, 0)
+})
+
+test('a running check is busy work (a deploy waits for it) and is recorded as in progress until it ends', async () => {
+  const calls: boolean[] = []
+  let during: string | null | undefined
+  const { checker, state } = setup({ markBusy: on => { calls.push(on); if (on) during = 'marked' } })
+  const p = checker.run('manual')
+  assert.equal(state.load().inProgress ? 'recorded' : 'missing', 'recorded')
+  await p
+  assert.deepEqual(calls, [true, false]); assert.equal(during, 'marked')
+  assert.ok(!state.load().inProgress, 'cleared when it finishes')
+})
+
+test('a restart under a running check: the check is owed again and the page is told it resumed; the flag clears after', async () => {
+  const { checker, state } = setup({ seed: s => { const x = s.load(); x.inProgress = '2026-11-10T06:00:00Z'; s.save(x) } })
+  const before = checker.status()
+  assert.equal(before.resumed, true); assert.equal(before.recheck, true)
+  const after = await checker.run('manual')
+  assert.equal(after.resumed, undefined); assert.ok(!state.load().inProgress)
 })

@@ -234,7 +234,21 @@ function connectKeyholder(): Promise<boolean> {
  * Keyholder mode: attaches, restoring the unlocked state if the keyholder holds one; keeps
  * trying in the background if it is not up yet (waits up to `waitMs` for the first answer).
  */
+let settled: Promise<void> | null = null
+/**
+ * Resolves once start-up has finished asking the keyholder for the unlock state. Until then `isUnlocked()` can say
+ * locked although the keyholder is about to restore it: background work waits here instead of recording "locked".
+ * Resolves at once when start-up never began (tests, tools).
+ */
+export function whenVaultSettled(): Promise<void> { return settled ?? Promise.resolve() }
+
 export async function attachUnlockState(waitMs = 10_000): Promise<{ mode: 'in-process' | 'keyholder'; reachable: boolean }> {
+  let done!: () => void
+  settled = new Promise<void>(r => { done = r })
+  try { return await attachUnlockStateNow(waitMs) } finally { done() }
+}
+
+async function attachUnlockStateNow(waitMs: number): Promise<{ mode: 'in-process' | 'keyholder'; reachable: boolean }> {
   if (!keyholderMode()) {
     await lock('restart')
     return { mode: 'in-process', reachable: true }

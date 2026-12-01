@@ -22,7 +22,7 @@ import { CLOUD_IMAGES, CATEGORY_LABELS, searchTiles, validateSourcesChange } fro
 import { readSources, saveSources } from '../lib/templates/sources'
 import * as svc from '../lib/templates/service'
 import * as wiz from '../lib/templates/wizard'
-import { loadState as loadSyncState } from '../lib/templates/catalogue-sync-prod'
+import { loadState as loadSyncState, checkNow as checkCatalogueNow } from '../lib/templates/catalogue-sync-prod'
 import * as tk from '../lib/turnkey/service'
 import { SERVICE_NAME, fitFor } from '../lib/turnkey/model'
 import { productionExecutor } from '../lib/updates/executor'
@@ -181,8 +181,17 @@ export function buildTemplatesRoutes(over: Partial<{ deps: () => wiz.TplDeps; wh
     fastify.get('/news', async (_req, reply) => {
       try {
         const s = await loadSyncState()
-        return { success: true, data: { notes: s.notes.slice(0, 10), lastRun: s.lastRun, lastError: s.lastError, shortlist: s.shortlist,
+        return { success: true, data: { notes: s.notes.slice(0, 10), lastRun: s.lastRun, lastOk: s.lastOk, lastError: s.lastError, errorKind: s.errorKind ?? null, waiting: !!s.waiting, node: s.node ?? null, shortlist: s.shortlist,
           removed: Object.values(s.snapshot ?? {}).filter(x => x.removedAt).map(x => ({ name: x.name, section: x.section, removedAt: x.removedAt })) } }
+      } catch (e) { return fail(reply, e) }
+    })
+
+    // Check now: the same check the daily timer runs. Locked is an answer (waiting), not an error.
+    fastify.post('/news/check', async (req, reply) => {
+      try {
+        await audit(req, 'templates.catalogue.check', 'catalogue-sync', {})
+        const r = await checkCatalogueNow()
+        return { success: true, data: { ok: r.ok, waiting: !!r.waiting, error: r.error ?? null } }
       } catch (e) { return fail(reply, e) }
     })
 

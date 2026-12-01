@@ -64,9 +64,12 @@ export function groupRows(p: UpdatesCheckProgress, now = Date.now()) {
   const slowKeys = new Set(summarize(p, now).slow.map(i => i.key))
   const visible = p.items.filter(i => busy(i) || i.state === 'failed' || i.state === 'skipped' || slowKeys.has(i.key))
   const vk = new Set(visible.map(i => i.key))
+  // "Done" and "waiting" are counted in the current phase, as the headline counts them: while package lists are
+  // refreshed a machine whose lists are done is done, not still waiting.
+  const doneNow = (i: UpdatesCheckProgressItem) => p.phase === 'reading' ? finished(i) : (i.lists === 'done' || i.lists === 'na' || finished(i))
   return {
     visible, slowKeys,
-    done: p.items.filter(i => !vk.has(i.key) && i.state === 'done'),
-    waiting: p.items.filter(i => !vk.has(i.key) && i.state !== 'done'),
+    done: p.items.filter(i => !vk.has(i.key) && doneNow(i)),
+    waiting: p.items.filter(i => !vk.has(i.key) && !doneNow(i)),
   }
 }

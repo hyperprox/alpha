@@ -4,8 +4,9 @@ import { ProxmoxClient } from '../proxmox-client'
 import { wizardStore } from '../catalogue-store'
 import { publish as notifyPublish } from '../notify'
 import { productionExecutor } from '../updates/executor'
+import { isUnlocked, onUnlock } from '../vault/state'
 import { requestsCache } from '../plugin-requests'
-import { EMPTY_STATE, startSchedule, type SyncDeps, type SyncState } from './catalogue-sync'
+import { EMPTY_STATE, runSync, startSchedule, type SyncDeps, type SyncState } from './catalogue-sync'
 
 const ROW = 'templates-catalogue-sync'
 
@@ -16,10 +17,13 @@ export async function loadState(): Promise<SyncState> {
   return r?.data && typeof r.data === 'object' ? { ...EMPTY_STATE, ...r.data } : { ...EMPTY_STATE }
 }
 
+let lastNode: string | null = null
+
 async function firstOnline(): Promise<string> {
-  const n = ((await pve().fetchStrict<any[]>('/nodes')) ?? []).find(x => x?.status === 'online')
+  // getNodes rejects with ProxmoxAuthError for a refused token, which the sync words for the person.
+  const n = ((await pve().getNodes()) ?? []).find(x => x?.status === 'online')
   if (!n?.node) throw new Error('no node is online')
-  return String(n.node)
+  return lastNode = String(n.node)
 }
 
 export function productionSyncDeps(log?: SyncDeps['log']): SyncDeps {
@@ -34,8 +38,22 @@ export function productionSyncDeps(log?: SyncDeps['log']): SyncDeps {
     votes: async () => new Map((await requestsCache.get()).requests.filter(r => r.catalogueId).map(r => [r.catalogueId, r.votes] as [string, number])),
     publish: e => notifyPublish({ ...e }),
     now: () => new Date(),
+    unlocked: () => isUnlocked(),
+    node: () => lastNode,
     log,
   }
 }
 
-export const startCatalogueSync = (log?: SyncDeps['log']) => startSchedule(productionSyncDeps(log))
+/** One run at a time, whether the timer, an unlock or the Check now button asks. */
+let running: ReturnType<typeof runSync> | null = null
+export function checkNow(log?: SyncDeps['log']): ReturnType<typeof runSync> {
+  if (!running) running = runSync(productionSyncDeps(log)).finally(() => { running = null })
+  return running
+}
+
+export function startCatalogueSync(log?: SyncDeps['log']) {
+  const sched = startSchedule({ ...productionSyncDeps(log) })
+  // A check that came due while locked runs right after sign-in (a moment later, so the Proxmox token is back in place first).
+  onUnlock(() => { const t = setTimeout(() => void sched.tick().catch(() => undefined), 3000); t.unref?.() })
+  return sched
+}

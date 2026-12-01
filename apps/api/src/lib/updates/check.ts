@@ -47,6 +47,8 @@ export interface CheckState {
    * (a deploy, a self-update) cannot lose a check that was owed: the numbers from before the job are never trusted.
    */
   owedSince?: string | null
+  /** Set while a check runs. Found set at start-up, HyperProx restarted under a check: it is run again, and says so. */
+  inProgress?: string | null
 }
 
 export interface CheckStateStore { load(): CheckState; save(s: CheckState): void }
@@ -259,6 +261,10 @@ export interface CheckDeps {
   gapMs?: number
   clusterGapMs?: number
   sleep?: (ms: number) => Promise<void>
+  /** Marks a running check as busy work (the long-job registry), so a deploy waits for it. Production only. */
+  markBusy?: (on: boolean) => void
+  /** Resolves when start-up has finished restoring the unlock state (production), so a check never starts in the "locked" window before it. */
+  settled?: () => Promise<void>
   /** Longest one cluster may take to answer its status read. */
   reachMs?: number
   /** Longest one cluster's check may take (default 20 min); the rest is reported "not checked". */
@@ -294,11 +300,13 @@ export class UpdatesChecker {
   /** The running check was stopped early by a job or a person's run, so it is owed once that is over. */
   private stoppedForJob = false
   private lastStartedAt = 0
+  /** HyperProx restarted while a check ran; cleared when the next check finishes. */
+  private resumed = false
 
   constructor(private deps: CheckDeps) {
     this.last = this.now()
     // A check owed when HyperProx last stopped is still owed now.
-    try { if (this.deps.state.load().owedSince) this.owed = true } catch { /* no state yet */ }
+    try { const st = this.deps.state.load(); if (st.owedSince) this.owed = true; if (st.inProgress) { this.owed = true; this.resumed = true } } catch { /* no state yet */ }
   }
 
   private now(): Date { return this.deps.now ? this.deps.now() : new Date() }
@@ -360,6 +368,7 @@ export class UpdatesChecker {
       .sort((a, b) => order.indexOf(a.cluster.id) - order.indexOf(b.cluster.id))
     const out: UpdatesCheckStatus = { running: this.running, progress: this.running ? this.progress : null, lastRun: s.lastRun, nextRun: next, clusters: this.recheck ? clusters.map(c => ({ ...c, recheck: true })) : clusters, lastNotified: s.notified.at, blocked }
     if (this.recheck) out.recheck = true
+    if (this.resumed) out.resumed = true
     return out
   }
 
@@ -384,8 +393,22 @@ export class UpdatesChecker {
   /** One check of every cluster. A second call while one runs gets the same run. */
   run(trigger: 'schedule' | 'manual'): Promise<UpdatesCheckStatus> {
     if (this.current) return this.current
-    this.current = this.runOnce(trigger).finally(() => { this.current = null; this.progress = null; this.skips.clear(); this.skipped.clear() })
+    // A running check counts as busy work: a deploy waits for it (deploy.sh reads the long-job registry), and a restart
+    // that still cuts it short finds `inProgress` in the state file and runs the check again by itself.
+    let marked = false
+    try { this.deps.markBusy?.(true); marked = !!this.deps.markBusy } catch (e: any) { this.deps.log?.(`[updates] could not mark the check as busy work: ${e?.message ?? e}`, 'warn') }
+    this.setInProgress(this.now().toISOString())
+    this.current = (this.deps.settled ? this.deps.settled().catch(() => undefined).then(() => this.runOnce(trigger)) : this.runOnce(trigger)).finally(() => {
+      this.current = null; this.progress = null; this.skips.clear(); this.skipped.clear()
+      this.resumed = false
+      this.setInProgress(null)
+      if (marked) try { this.deps.markBusy?.(false) } catch { /* already gone */ }
+    })
     return this.current
+  }
+
+  private setInProgress(at: string | null): void {
+    try { const st = this.deps.state.load(); if ((st.inProgress ?? null) === at) return; st.inProgress = at; this.deps.state.save(st) } catch (e: any) { this.deps.log?.(`[updates] could not record the running check: ${e?.message ?? e}`, 'warn') }
   }
 
   private async runOnce(trigger: 'schedule' | 'manual'): Promise<UpdatesCheckStatus> {
@@ -430,6 +453,7 @@ export class UpdatesChecker {
     state.owedSince = owedSince && !(paid && Date.parse(owedSince) <= startedAt) ? owedSince : null
     this.deps.state.save(state)
     this.deps.log?.(`[updates] ${trigger} check finished`)
+    this.resumed = false
     return this.status()
   }
 

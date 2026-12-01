@@ -6,6 +6,7 @@ import type {
   UpdatesCheckStatus, UpdatesRebootPreview, UpdatesTargetTree, UpdatesRebootStatus, UpdatesRebootSettings } from '@hyperprox/types'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { apiJson, atLeast, type ApiResult } from '@/lib/api'
+import { apiRead } from '@/lib/updates-read'
 import { wsBase } from '@/lib/ws'
 import { useSession } from '@/lib/session'
 import { Btn, ConfirmDialog, Empty, Notice, Panel, fmtTime } from '@/components/updates/ui'
@@ -118,7 +119,10 @@ export default function UpdatesPage() {
 
   const loadCheck = useCallback(async () => {
     const r = await apiJson<UpdatesCheckStatus>('/api/updates/check')
-    if (r.ok && r.body) { latestCheck.current = r.body; setCheck(r.body); setCheckErr(null) } else setCheckErr(apiError(r, 'the daily check'))
+    if (r.ok && r.body) { latestCheck.current = r.body; setCheck(r.body); setCheckErr(null) }
+    // A restart or a slow moment is not a failure: keep what the page shows and ask again on the next poll.
+    else if (latestCheck.current && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504 || r.code === 'api_timeout')) setCheckErr(null)
+    else setCheckErr(apiError(r, 'the daily check'))
   }, [])
 
   const loadReboots = useCallback(async () => {
@@ -140,7 +144,7 @@ export default function UpdatesPage() {
     const q = new URLSearchParams()
     if (scope === 'guests') q.set('scope', 'guests')
     const qs = q.toString()
-    const r = await apiJson<UpdatesPlan>('/api/updates/plan' + (qs ? `?${qs}` : ''))
+    const r = await apiRead<UpdatesPlan>('/api/updates/plan' + (qs ? `?${qs}` : ''))
     if (r.ok && r.body) { setPlan(r.body); setErr('plan', undefined) } else { setPlan(null); setErr('plan', apiError(r, 'plan')) }
   }, [scope])
 
@@ -148,16 +152,16 @@ export default function UpdatesPage() {
   const [discovering, setDiscovering] = useState(false)
   const discoverCompose = async () => {
     setDiscovering(true)
-    const t = await apiJson<UpdatesTargetTree>('/api/updates/targets/discover', 'POST')
+    const t = await apiRead<UpdatesTargetTree>('/api/updates/targets/discover', 'POST')
     if (t.ok && t.body) { setTree(t.body); setTreeErr(null) } else setTreeErr(apiError(t, 'the compose projects'))
     setDiscovering(false)
   }
 
   const loadInventory = useCallback(async (fresh: boolean) => {
-    const r = await apiJson<UpdatesInventory>('/api/updates/inventory' + (fresh ? '?refresh=1' : ''))
+    const r = await apiRead<UpdatesInventory>('/api/updates/inventory' + (fresh ? '?refresh=1' : ''))
     if (r.ok && r.body) { setInv(r.body); setErr('inv', undefined) } else setErr('inv', apiError(r, 'inventory'))
     // The tree is built from the inventory just read (the API's cache): no second round of reads.
-    const t = await apiJson<UpdatesTargetTree>('/api/updates/targets')
+    const t = await apiRead<UpdatesTargetTree>('/api/updates/targets')
     if (t.ok && t.body) { setTree(t.body); setTreeErr(null) } else setTreeErr(apiError(t, 'the update targets'))
   }, [])
 
@@ -240,7 +244,7 @@ export default function UpdatesPage() {
   const previewOf = useCallback(async (ids: string[]): Promise<{ plan?: UpdatesPlan; error?: string }> => {
     if (!ids.length) return { error: EMPTY_SELECTION_TEXT }
     const approve = tree ? approvalsFor(tree.targets, new Set(ids)) : []
-    const r = await apiJson<UpdatesPlan>('/api/updates/preview', 'POST', { select: ids, approve })
+    const r = await apiRead<UpdatesPlan>('/api/updates/preview', 'POST', { select: ids, approve })
     return r.ok && r.body ? { plan: r.body } : { error: apiError(r, 'the order of the run') }
   }, [tree])
   useEffect(() => {
@@ -492,7 +496,7 @@ export default function UpdatesPage() {
     return false
   }
   const readSelection = async (): Promise<string[]> => {
-    const t = await apiJson<UpdatesTargetTree>('/api/updates/targets?refresh=1')
+    const t = await apiRead<UpdatesTargetTree>('/api/updates/targets?refresh=1')
     if (!t.ok || !t.body) { setNotice({ tone: 'crit', text: plainRefusal(t, 'read the machines') }); return [] }
     freshTree.current = t.body
     setTree(t.body); setTreeErr(null)
@@ -507,7 +511,7 @@ export default function UpdatesPage() {
       rowAfter: async () => rowFor(latestCheck.current, cluster.id),
       preview: async ids => {
         const approve = approvalsFor((freshTree.current ?? tree)?.targets ?? [], new Set(ids))
-        const r = await apiJson<UpdatesPlan & { planHash?: string }>('/api/updates/preview', 'POST', { select: ids, approve })
+        const r = await apiRead<UpdatesPlan & { planHash?: string }>('/api/updates/preview', 'POST', { select: ids, approve })
         if (!r.ok || !r.body?.planHash) { if (!r.ok) setNotice({ tone: 'crit', text: plainRefusal(r, 'work out the plan') }); return null }
         return { plan: r.body, planHash: r.body.planHash }
       },
@@ -601,6 +605,7 @@ export default function UpdatesPage() {
         job={active} lastJob={lastJob} onJobAction={v => void jobAction(v)} busy={busy} />
       {policy && !policy.loaded && <Notice tone="warn">Updates are off until the policy file loads.</Notice>}
       {check?.blocked && <Notice tone="crit">{check.blocked}</Notice>}
+      {check?.resumed && <Notice tone="info">HyperProx restarted; check resumed.</Notice>}
       {inv?.notice && <Notice tone="warn">{inv.notice}</Notice>}
       {(errs.inv || checkErr) && (
         <Notice tone="warn">

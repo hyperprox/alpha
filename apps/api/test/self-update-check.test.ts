@@ -361,3 +361,15 @@ test('alpha: a rewritten main whose head is newer than the install is offered as
   assert.equal((await findUpdate(inst, 'alpha', mk('2026-11-01T00:00:00Z'))).available, null)
   assert.equal((await findUpdate(installed(), 'alpha', mk('2026-12-01T00:00:00Z'))).available, null, 'no install date: not offered')
 })
+
+test('alpha: newer commits that only change tests, docs, CI or the README are not an update', async () => {
+  const mk = (files: string[]) => gh({
+    [`${R}/commits/main`]: { body: commit(SHA_B, 'Tests: one') },
+    [`${R}/compare/${SHA_A}...${SHA_B}`]: { body: { status: 'ahead', total_commits: 1, commits: [commit(SHA_B, 'Tests: one')], files: files.map(filename => ({ filename })) } },
+  }).up
+  const r = await findUpdate(installed(), 'alpha', mk(['apps/api/test/a.test.ts', 'docs/x.md', 'README.md', '.github/workflows/ci.yml']))
+  assert.equal(r.available, null); assert.equal(r.note, 'Up to date: newer commits only change tests/docs.')
+  const real = await findUpdate(installed(), 'alpha', mk(['apps/api/test/a.test.ts', 'apps/api/src/index.ts']))
+  assert.equal(real.available?.label, 'main @ bbbbbbb', 'a shipped file keeps the update')
+  assert.ok((await findUpdate(installed(), 'alpha', mk([]))).available, 'an unlisted change is never assumed harmless')
+})

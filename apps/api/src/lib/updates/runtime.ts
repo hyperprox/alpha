@@ -11,7 +11,8 @@
 //  each called once by the composition root.
 // =============================================================================
 
-import { isUnlocked } from '../vault/state'
+import { isUnlocked, whenVaultSettled } from '../vault/state'
+import { registerLongJob, endLongJob } from '../long-jobs'
 import { publish as publishEvent, type NotifyEventInput } from '../notify'
 import { HOME_ID, clusterRow, listClusters, setRenameGuard } from '../clusters/registry'
 import { loadPolicy as loadPolicyFile, renameRefusal, type PolicyLoad } from './policy'
@@ -122,6 +123,8 @@ export class UpdatesRuntime {
       state: d.checkState ?? new FileCheckState(),
       publish,
       log: d.log,
+      settled: d.exec ? undefined : whenVaultSettled,
+      markBusy: d.exec ? undefined : on => { if (on) registerLongJob({ id: 'updates-check', owner: 'updates', label: 'An Updates check is reading the machines', detached: false }); else endLongJob('updates-check') },
       gapMs: d.checkGapMs, clusterGapMs: d.checkGapMs, afterJobMs: d.checkAfterJobMs,
     })
     // Scheduled runs are home-only. The daily check covers every cluster, read-only.

@@ -56,3 +56,14 @@ test('slow machines stay visible with a skip button; done ones collapse; no skip
   assert.match(html, /Read-only: nothing is installed/)
   assert.match(html, /1 done/)
 })
+
+test('progress never contradicts itself: refreshed machines are done, not waiting, and the waiting count falls', () => {
+  const mk = (refreshed: number) => progress(Array.from({ length: 6 }, (_, i) => it(`guest:${100 + i}`, `g${i}`, i < refreshed ? { lists: 'done' } : {})), 'refreshing')
+  const a = summarize(mk(2), T0 + 60_000), ga = groupRows(mk(2), T0 + 60_000)
+  assert.match(a.headline, /^Checking 2 of 6 machines/)
+  assert.equal(ga.done.length, 2); assert.equal(ga.waiting.length, 4)
+  const gb = groupRows(mk(5), T0 + 60_000)
+  assert.equal(gb.waiting.length, 1); assert.equal(gb.done.length, 5)
+  const html = renderToStaticMarkup(<CheckProgress progress={mk(5)} onSkip={() => undefined} />)
+  assert.match(html, /1 waiting/); assert.match(html, /5 done/)
+})

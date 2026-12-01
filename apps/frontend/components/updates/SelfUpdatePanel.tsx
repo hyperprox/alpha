@@ -29,6 +29,8 @@ interface WhatsNew { job: string; label: string; finishedAt: string | null; entr
 interface Available {
   channel: Channel; sha: string; ref: string; label: string; version: string | null; date: string | null
   url: string | null; totalCommits: number
+  /** Newest first, plain subjects (the server keeps up to 50). */
+  commits?: Array<{ sha: string; text: string }>
   /** Absent on a check saved by an older HyperProx. */
   changelog?: Notes
   flags: { breaking: string[]; migrations: string[]; keyholder: boolean; unknownBase: boolean; filesUnknown: boolean }
@@ -263,7 +265,14 @@ function Offer({ av, onPreview, busy }: { av: Available; onPreview: () => void; 
         <span className="ml-auto"><Btn kind="primary" small onClick={onPreview} disabled={busy}>Update HyperProx</Btn></span>
       </div>
       <h4 className="text-sm font-semibold">What's new in this update</h4>
-      {entries.length > 0 ? <NotesView entries={entries} /> : (
+      {entries.length > 0 ? <NotesView entries={entries} /> : (av.commits?.length ?? 0) > 0 ? (
+        <>
+          <ul className="text-sm" style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 2 }}>
+            {av.commits!.slice(0, 10).map(c => <li key={c.sha}>{c.text}</li>)}
+          </ul>
+          {av.totalCommits > Math.min(10, av.commits!.length) && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>+{av.totalCommits - Math.min(10, av.commits!.length)} more</p>}
+        </>
+      ) : (
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
           No notes for this update yet. It brings {av.totalCommits} change{av.totalCommits === 1 ? '' : 's'}{av.changelog && !av.changelog.read ? ' (the notes could not be read just now; Check now tries again)' : ''}.
         </p>

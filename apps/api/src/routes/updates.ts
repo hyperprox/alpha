@@ -87,6 +87,8 @@ export interface UpdatesRouteDeps {
   onRunner?:   (runner: UpdatesRunner) => void
   /** Minimum time between manual checks (default 15 min). */
   manualCheckGapMs?: number
+  /** How long a page's read waits for the machines before it is told "still reading" (default 1.5 s). */
+  readWaitMs?: number
   /** Exposes every cluster's service and the checker (tests). */
   onServices?: (services: UpdatesServices, checker: UpdatesChecker) => void
   /** The notification bus; default the installed one (a no-op until it is installed). */
@@ -191,6 +193,21 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     deps.onServices?.(services, checker)
     /** The service for the cluster this request is about. */
     const svc = () => services.get(currentClusterId())
+    // Reading every machine takes a minute or more. No request waits that long: it waits a moment, then is told 202
+    // "still reading" (the work goes on in the background), and the page asks again with `join=1` until it is done.
+    // Answering from the last read is immediate, so a page is quick even in the middle of a check.
+    const readWait = deps.readWaitMs ?? 1500
+    const STILL_READING = Symbol('reading')
+    const inventoryWithin = async (s: ClusterUpdates, refresh: boolean, join: boolean, discover = false): Promise<Awaited<ReturnType<ClusterUpdates['inventory']>> | typeof STILL_READING> => {
+      const p = s.inventory(refresh, discover, join)
+      p.catch(() => undefined)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const r = await Promise.race([p, new Promise<typeof STILL_READING>(res => { timer = setTimeout(() => res(STILL_READING), readWait) })])
+      if (timer) clearTimeout(timer)
+      return r
+    }
+    const joined = (q: { join?: string }) => q.join === '1' || q.join === 'true'
+    const stillReading = (reply: FastifyReply) => reply.status(202).send({ reading: true, message: 'HyperProx is still reading the machines. This page asks again by itself.' })
     const guardsFor = (s: ClusterUpdates): Promise<GuardContext> => rt.guardsFor(s)
     const treeFor = (s: ClusterUpdates, inv: Parameters<UpdatesRuntime['treeFor']>[1], guards?: GuardContext) => rt.treeFor(s, inv, guards)
 
@@ -249,19 +266,24 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     })
 
     // Read-only, refresh included: it re-reads what nodes and guests already know and never runs `apt update`.
-    fastify.get<{ Querystring: { refresh?: string } }>('/inventory', async (req, reply) => {
-      try { return await svc().inventory(req.query.refresh === '1' || req.query.refresh === 'true') }
+    fastify.get<{ Querystring: { refresh?: string; join?: string } }>('/inventory', async (req, reply) => {
+      try {
+        const inv = await inventoryWithin(svc(), req.query.refresh === '1' || req.query.refresh === 'true', joined(req.query))
+        return inv === STILL_READING ? stillReading(reply) : inv
+      }
       catch (e) { return sendError(reply, e) }
     })
 
     // `approve` (comma separated approval ids) previews the plan a run with those approvals would get.
-    fastify.get<{ Querystring: { scope?: string; approve?: string } }>('/plan', async (req, reply) => {
+    fastify.get<{ Querystring: { scope?: string; approve?: string; join?: string } }>('/plan', async (req, reply) => {
       const approvals = approvalsFrom(req.query.approve)
       if (!approvals) return sendRefusal(reply, 400, 'invalid_request', 'approve must be a comma-separated list of approval ids from the inventory')
       try {
         const s = svc()
         const load = s.loadPolicy()
-        const inv = await s.inventory(false)
+        const read = await inventoryWithin(s, false, joined(req.query))
+        if (read === STILL_READING) return stillReading(reply)
+        const inv = read
         const built = buildPlan(inv, load.policy, {
           approvals, appProviders: s.remote ? undefined : appProviders,
           scope: req.query.scope === 'guests' ? 'guests' : 'all',
@@ -280,12 +302,14 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
 
     // Everything that can be updated, as a tree, each row with its own count, preview and whether it can be chosen.
     // Read-only, like the inventory it is built from.
-    fastify.get<{ Querystring: { refresh?: string; discover?: string } }>('/targets', async (req, reply) => {
+    fastify.get<{ Querystring: { refresh?: string; discover?: string; join?: string } }>('/targets', async (req, reply) => {
       // Looking in every guest runs commands in each of them: an admin's act, on its own route (below).
       if (req.query.discover !== undefined) return sendRefusal(reply, 400, 'invalid_request', 'Looking for compose projects in every guest is POST /api/updates/targets/discover (admin).')
       try {
         const s = svc()
-        const inv = await s.inventory(req.query.refresh === '1' || req.query.refresh === 'true')
+        const read = await inventoryWithin(s, req.query.refresh === '1' || req.query.refresh === 'true', joined(req.query))
+        if (read === STILL_READING) return stillReading(reply)
+        const inv = read
         return { refreshedAt: inv.refreshedAt, cluster: { ...s.ref }, targets: treeFor(s, inv, await guardsFor(s)).targets }
       } catch (e) { return sendError(reply, e) }
     })
@@ -293,18 +317,20 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
     // The tree again, after looking for compose projects in every guest (`docker compose ls` and registry reads in
     // each), not only where the policy turns docker on. Admin (lib/roles.ts: a POST is admin unless listed): it runs
     // commands inside every guest, which a viewer's read must never cause.
-    fastify.post('/targets/discover', async (req, reply) => {
+    fastify.post<{ Querystring: { join?: string } }>('/targets/discover', async (req, reply) => {
       if (!isAdmin(req)) return sendRefusal(reply, 403, 'forbidden', 'Looking inside every guest is for admins.')
       try {
         const s = svc()
-        const inv = await s.inventory(false, true)
+        const read = await inventoryWithin(s, false, joined(req.query), !joined(req.query))
+        if (read === STILL_READING) return stillReading(reply)
+        const inv = read
         return { refreshedAt: inv.refreshedAt, cluster: { ...s.ref }, targets: treeFor(s, inv, await guardsFor(s)).targets }
       } catch (e) { return sendError(reply, e) }
     })
 
     // The ordered plan for a selection, from the inventory as last read: what would run, in what order, and what
     // would be refused and why. Read-only (a POST only because a selection can be long).
-    fastify.post<{ Body: { select?: unknown; approve?: unknown } }>('/preview', async (req, reply) => {
+    fastify.post<{ Body: { select?: unknown; approve?: unknown }; Querystring: { join?: string } }>('/preview', async (req, reply) => {
       const select = selectionFrom(req.body?.select)
       if (Array.isArray(req.body?.select) && req.body.select.length === 0) return sendRefusal(reply, 400, 'invalid_request', EMPTY_SELECTION)
       if (!select) return sendRefusal(reply, 400, 'invalid_request', `select must be a list of 1 to ${MAX_SELECTION} target ids from /targets`)
@@ -314,7 +340,9 @@ export function buildUpdatesRoutes(deps: UpdatesRouteDeps = {}): FastifyPluginAs
       }
       try {
         const s = svc()
-        const inv = await s.inventory(false)
+        const read = await inventoryWithin(s, false, joined(req.query))
+        if (read === STILL_READING) return stillReading(reply)
+        const inv = read
         const { load, selfVmid, guards } = treeFor(s, inv, await guardsFor(s))
         const plan = buildSelectedPlan(inv, load.policy, {
           ...guards, selection: select, approvals: approve as string[], selfVmid, remote: s.remote || undefined,

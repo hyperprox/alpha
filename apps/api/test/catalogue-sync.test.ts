@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { BIG_ADDITION, EMPTY_STATE, diff, entriesOf, rankShortlist, runSync, startSchedule, DAY_MS, type SyncDeps, type SyncState } from '../src/lib/templates/catalogue-sync'
+import { AUTH_MESSAGE, classifyError, BIG_ADDITION, EMPTY_STATE, diff, entriesOf, rankShortlist, runSync, startSchedule, DAY_MS, type SyncDeps, type SyncState } from '../src/lib/templates/catalogue-sync'
 
 const tk = (pkg: string, version: string, extra: object = {}) => ({ template: `debian-12-turnkey-${pkg}_${version}_amd64.tar.gz`, package: `turnkey-${pkg}`, os: 'debian-12', version, section: 'turnkeylinux', type: 'lxc', architecture: 'amd64', headline: `TurnKey ${pkg}`, ...extra })
 const base = (v: string) => ({ template: `debian-13-standard_${v}_amd64.tar.zst`, package: 'debian-13-standard', os: 'debian-13', version: v, section: 'system', type: 'lxc', architecture: 'amd64', headline: 'Debian 13' })
@@ -34,7 +34,7 @@ function deps(list: object[][], over: Partial<SyncDeps> = {}) {
   const d: SyncDeps = {
     load: async () => log.state, save: async s => { log.state = s; log.saved.push(s) }, refresh: async () => undefined,
     sources: () => [{ id: 'proxmox', read: async () => log.list[Math.min(log.calls++, log.list.length - 1)] as any }],
-    votes: async () => new Map(), publish: async e => { log.sent.push(e) }, now: () => new Date(T0), ...over,
+    votes: async () => new Map(), publish: async e => { log.sent.push(e) }, now: () => new Date(T0), unlocked: () => true, ...over,
   }
   return { d, log }
 }
@@ -69,4 +69,33 @@ test('schedule: runs only when a day has passed', async () => {
   t += DAY_MS - 1; await s.tick(); assert.equal(runs, 1)
   t += 2; await s.tick(); assert.equal(runs, 2)
   s.stop(); assert.ok(log.state.lastOk)
+})
+
+test('locked: no error, no alert, nothing read; the check stays due and runs after unlock', async () => {
+  let open = false, reads = 0
+  const { d, log } = deps([[tk('x', '1')]], { unlocked: () => open, refresh: async () => { reads++ } })
+  log.state = { ...EMPTY_STATE, lastRun: '2026-11-29T04:00:00.000Z', lastError: 'Proxmox GET /nodes: HTTP 401 — Authentication failed!' }
+  const r = await runSync(d)
+  assert.equal(r.waiting, true); assert.equal(reads, 0); assert.equal(log.sent.length, 0)
+  assert.equal(log.state.waiting, true); assert.equal(log.state.lastError, null); assert.equal(log.state.lastRun, '2026-11-29T04:00:00.000Z')
+  const s = startSchedule(d, { checkMs: 1e9, firstMs: 1e9 })
+  open = true; await s.tick()
+  assert.equal(reads, 1, 'due right away after sign-in, though a day has not passed'); assert.equal(log.state.waiting, false); assert.ok(log.state.lastOk)
+  s.stop()
+})
+
+test('a refused token is worded for a person and alerts with a link to the fix', async () => {
+  const { d, log } = deps([[tk('x', '1')]], { refresh: async () => { throw new Error('Proxmox GET /nodes: HTTP 401 — Authentication failed!') } })
+  const r = await runSync(d)
+  assert.equal(r.ok, false); assert.equal(log.state.lastError, AUTH_MESSAGE); assert.equal(log.state.errorKind, 'auth')
+  assert.doesNotMatch(log.state.lastError ?? '', /401/); assert.equal(log.sent[0].link, '/settings?tab=proxmox')
+  assert.equal(classifyError(Object.assign(new Error('x'), { name: 'ProxmoxAuthError' })).kind, 'auth')
+  assert.equal(classifyError(Object.assign(new Error('x'), { name: 'VaultLockedError' })).kind, 'locked')
+})
+
+test('a lock that lands mid-run is waiting, not a failure', async () => {
+  let open = true
+  const { d, log } = deps([[tk('x', '1')]], { refresh: async () => { open = false; throw new Error('Proxmox GET /nodes: HTTP 401') }, unlocked: () => open })
+  const r = await runSync(d)
+  assert.equal(r.waiting, true); assert.equal(log.sent.length, 0)
 })

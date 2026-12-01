@@ -553,6 +553,8 @@ export type UpdatesCheckStatus = {
   manualAfter?: string | null
   /** A check is owed or about to run because an Updates job ended. */
   recheck?: boolean
+  /** HyperProx restarted while a check was running, so this check is the one that resumed. */
+  resumed?: boolean
 }
 
 export type UpdatesWsPayload =

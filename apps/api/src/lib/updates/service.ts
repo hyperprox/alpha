@@ -35,7 +35,8 @@ export interface ClusterUpdates {
   loadPolicy: () => PolicyLoad
   /** The inventory, read once and shared by the page's inventory and plan requests; per cluster. */
   /** `discover`: also look for compose projects in every guest (a person asked), not only where the policy turns docker on. */
-  inventory(refresh: boolean, discover?: boolean): Promise<UpdatesInventory>
+  /** `join`: while a read is under way, wait for that one instead of returning the old copy (a page asking again after a 202). */
+  inventory(refresh: boolean, discover?: boolean, join?: boolean): Promise<UpdatesInventory>
   /** The last inventory read, without reading anything (null before the first read). */
   cached(): UpdatesInventory | null
 }
@@ -133,11 +134,11 @@ export class UpdatesServices {
     const svc: ClusterUpdates = {
       ref, remote, exec, store, runner, loadPolicy,
       cached: () => cached,
-      async inventory(refresh: boolean, discover = false) {
-        if (cached && !refresh && !discover) return cached
+      async inventory(refresh: boolean, discover = false, join = false) {
+        if (cached && !refresh && !discover && !(join && reading)) return cached
         // While a job is active the runner keeps the cache current; a page refresh must not send a second round
         // of reads into guests mid-upgrade.
-        if (cached && await store.activeJob()) return cached
+        if (cached && !reading && await store.activeJob()) return cached
         if (!reading) {
           reading = readInventory(exec, loadPolicy().policy, {
             rebootPending: runner.rebootPending, hostname: remote ? undefined : d.hostname,
