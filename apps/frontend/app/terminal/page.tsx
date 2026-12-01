@@ -9,7 +9,7 @@
 //  work itself is in tmux on the host either way.
 // =============================================================================
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { TerminalPane, type PaneState } from '@/components/terminal/TerminalPane'
 import { AddHostDialog, ConnectDialog, SaveLayoutDialog, type CredentialDraft } from '@/components/terminal/TerminalDialogs'
 import { HostPalette, type PaletteRemote } from '@/components/terminal/HostPalette'
@@ -20,6 +20,7 @@ import { atLeast, failureText } from '@/lib/api'
 import { askConfirm } from '@/lib/confirm-bus'
 import { alpha } from '@/lib/theme'
 import { styles } from '@/components/visual/kit'
+import { PopPanel } from '@/components/Popover'
 import { NodeLoginAction } from '@/components/vault/NodeLoginAction'
 
 interface TerminalHost {
@@ -158,6 +159,8 @@ export default function TerminalPage() {
   const [layouts,       setLayouts]       = useState<SavedLayout[]>([])
   const [savingLayout,  setSavingLayout]  = useState(false)
   const [layoutMenu,    setLayoutMenu]    = useState(false)
+  const layoutBtn = useRef<HTMLButtonElement>(null)
+  const tmuxBtn = useRef<HTMLButtonElement>(null)
 
   const active = sessions.find(s => s.key === activeKey) ?? null
 
@@ -555,13 +558,13 @@ export default function TerminalPage() {
                 )}
                 {active.attach?.persistent && active.host.source !== 'remote' && (
                   <div className="relative">
-                    <button onClick={() => listTmux(active)}
+                    <button ref={tmuxBtn} onClick={() => listTmux(active)}
                       title="Sessions already running on this host. Opening one attaches it in its own pane, so tmux is never nested."
                       className={styles.btn}>
                       Sessions
                     </button>
                     {tmuxMenu?.key === active.key && (
-                      <div className="absolute right-0 z-30 mt-1 w-72 rounded border p-1 shadow-lg"
+                      <PopPanel anchor={tmuxBtn} onClose={() => setTmuxMenu(null)} role="group" label="tmux sessions" className="w-72 rounded border p-1 shadow-lg"
                         style={{ background: 'var(--surface)', borderColor: 'var(--border-strong)' }}>
                         {tmuxMenu.loading && <div className="px-2 py-1.5 text-[13px]" style={{ color: 'var(--text-dim)' }}>reading sessions…</div>}
                         {tmuxMenu.error && <div className="px-2 py-1.5 text-[13px]" style={{ color: 'var(--warn-2)' }}>{tmuxMenu.error}</div>}
@@ -590,7 +593,7 @@ export default function TerminalPage() {
                             </button>
                           )
                         })}
-                      </div>
+                      </PopPanel>
                     )}
                   </div>
                 )}
@@ -652,7 +655,7 @@ export default function TerminalPage() {
             </div>
 
             <div className="relative">
-              <button onClick={() => setLayoutMenu(v => !v)}
+              <button ref={layoutBtn} onClick={() => setLayoutMenu(v => !v)} aria-haspopup="true" aria-expanded={layoutMenu}
                 className={styles.btn} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 Layouts
                 <svg width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2}>
@@ -662,8 +665,7 @@ export default function TerminalPage() {
 
               {layoutMenu && (
                 <>
-                  <div className="fixed inset-0 z-40" onClick={() => setLayoutMenu(false)} />
-                  <div className="absolute right-0 z-50 mt-1.5 w-60 rounded border shadow-2xl"
+                  <PopPanel anchor={layoutBtn} onClose={() => setLayoutMenu(false)} role="group" label="Layouts" className="w-60 rounded border shadow-2xl"
                     style={{ background: 'var(--surface)', borderColor: 'var(--border-strong)' }}>
                     {layouts.length === 0 && (
                       <p className="px-3 py-3 text-[13px]" style={{ color: 'var(--text-dim)' }}>
@@ -695,7 +697,7 @@ export default function TerminalPage() {
                       style={{ borderColor: 'var(--border)', color: ACCENT }}>
                       Save current arrangement…
                     </button>
-                  </div>
+                  </PopPanel>
                 </>
               )}
             </div>

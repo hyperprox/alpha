@@ -30,9 +30,13 @@ test('an app HyperProx includes reads Built in, opens its page, and offers no In
 
 test('a separate copy is under the menu, with the reason', () => {
   const html = render([grafana])
-  assert.match(html, /<details class="cat-more"/)
-  assert.match(html, /HyperProx already includes its own monitoring: Prometheus and Grafana\. Install a separate copy only if you want one of your own/)
-  assert.match(html, /aria-label="Install a separate copy of Grafana"/)
+  assert.match(html, /aria-label="More for Grafana"/)
+  // The reason and the install button live in a pop-up that is only drawn once opened (PopPanel, on document.body).
+  assert.doesNotMatch(html, /Install a separate copy/)
+  assert.match(html, /aria-haspopup="true"/)
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'components/catalogue/RecipeBrowser.tsx'), 'utf8')
+  assert.match(src, /HyperProx already includes \{r\.builtIn!\.what\}\. Install a separate copy only if you want one of your own/)
+  assert.match(src, /aria-label=\{`Install a separate copy of \$\{r\.name\}`\}/)
 })
 
 test('an app that is not installed says so plainly, and Request a plug-in appears only where there is no plug-in', () => {

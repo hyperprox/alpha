@@ -9,6 +9,7 @@
 // =============================================================================
 
 import { useEffect, useRef, useState } from 'react'
+import { PopPanel } from '@/components/Popover'
 import { alpha } from '@/lib/theme'
 import { Pill, styles } from '@/components/visual/kit'
 import { groupByCategory, matchesFilter, requirementsLine } from './browse'
@@ -78,14 +79,7 @@ export function RecipeBrowser(p: {
     <>
       <Link href={r.builtIn!.href} onClick={e => e.stopPropagation()} className={`${styles.btn} ${styles.btnPri}`}
         style={{ minHeight: 44, minWidth: 96, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }} aria-label={`Open ${r.name} in HyperProx`}>Open</Link>
-      <details className="cat-more" onClick={e => e.stopPropagation()}>
-        <summary aria-label={`More for ${r.name}`} className={styles.btn} style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', listStyle: 'none', cursor: 'pointer' }}>⋯</summary>
-        <div className="cat-more-body">
-          <p style={{ margin: '0 0 8px', fontSize: 12, lineHeight: 1.5, color: 'var(--text-soft)' }}>HyperProx already includes {r.builtIn!.what}. Install a separate copy only if you want one of your own, kept apart from HyperProx's.</p>
-          <button type="button" className={styles.btn} style={{ minHeight: 44 }} disabled={!p.canInstall || p.installing}
-            onClick={e => { e.stopPropagation(); p.onInstall(r) }} aria-label={`Install a separate copy of ${r.name}`}>Install a separate copy…</button>
-        </div>
-      </details>
+      <BuiltInMore r={r} canInstall={p.canInstall} installing={p.installing} onInstall={p.onInstall} />
     </>
   )
 
@@ -107,9 +101,6 @@ export function RecipeBrowser(p: {
         .cat-row .cat-req{grid-column:2;display:flex;flex-wrap:wrap;gap:2px 0;font-size:11px;color:var(--text-dim)}
         .cat-req>span{white-space:nowrap}
         .cat-req>span+span::before{content:'·';margin:0 8px}
-        .cat-more{position:relative}
-        .cat-more[open] .cat-more-body{position:absolute;right:0;top:48px;z-index:5;width:min(280px,80vw);padding:10px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface)}
-        .cat-more>summary::-webkit-details-marker{display:none}
         .cat-row .cat-act{grid-row:1 / span 2;grid-column:3;display:flex;align-items:center;gap:8px}
         .cat-list{display:grid;gap:6px;grid-template-columns:1fr}
         @media (min-width:1100px){.cat-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -275,5 +266,25 @@ function Details({ info, name }: { info: AppInfo; name: string }) {
         <p style={{ margin: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--text-soft)' }}>{info.updates}</p>
       </section>
     </div>
+  )
+}
+
+/** The "⋯" beside Open on a built-in app: a separate copy tucked away. A pop-up on the page (never clipped by the list). */
+function BuiltInMore({ r, canInstall, installing, onInstall }: { r: BrowseRecipe; canInstall: boolean; installing: boolean; onInstall: (r: BrowseRecipe) => void }) {
+  const [open, setOpen] = useState(false)
+  const btn = useRef<HTMLButtonElement>(null)
+  return (
+    <span className="cat-more" onClick={e => e.stopPropagation()}>
+      <button ref={btn} type="button" aria-label={`More for ${r.name}`} aria-haspopup="true" aria-expanded={open} className={styles.btn} onClick={() => setOpen(o => !o)}
+        style={{ minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>⋯</button>
+      {open && (
+        <PopPanel anchor={btn} onClose={() => setOpen(false)} role="group" label={`More for ${r.name}`}
+          style={{ width: 'min(280px, 80vw)', padding: 10, border: '1px solid var(--border-strong)', borderRadius: 10, background: 'var(--surface)' }}>
+          <p style={{ margin: '0 0 8px', fontSize: 12, lineHeight: 1.5, color: 'var(--text-soft)' }}>HyperProx already includes {r.builtIn!.what}. Install a separate copy only if you want one of your own, kept apart from HyperProx's.</p>
+          <button type="button" className={styles.btn} style={{ minHeight: 44 }} disabled={!canInstall || installing}
+            onClick={e => { e.stopPropagation(); setOpen(false); onInstall(r) }} aria-label={`Install a separate copy of ${r.name}`}>Install a separate copy…</button>
+        </PopPanel>
+      )}
+    </span>
   )
 }

@@ -49,6 +49,6 @@ test('review m5-m7: the old-setup-link note, stale module answers dropped, the r
   let focused = false
   firstMenuItem({ querySelector: (sel: string) => (sel === '[role="menuitem"]' ? { focus: () => { focused = true } } : null) })?.focus()
   assert.equal(focused, true)
-  const list = src('components/guest-config/GuestList.tsx')
-  assert.match(list, /if \(e\.key === 'Escape'\) \{ setOpen\(false\); btn\.current\?\.focus\(\) \}/, 'Escape gives focus back to the button')
+  const list = src('components/Popover.tsx')
+  assert.match(list, /if \(e\.key === 'Escape'\) \{ close\.current\(\); anchor\.current\?\.focus\(\); return \}/, 'Escape gives focus back to the button')
 })

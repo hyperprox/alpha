@@ -19,6 +19,7 @@ import { apiJson, atLeast } from '@/lib/api'
 import { useSession } from '@/lib/session'
 import c from './queue.module.css'
 import { BetterDialog } from './BetterCopy'
+import { PopPanel } from '@/components/Popover'
 import { queueTarget } from './better-view'
 import { removeConfirm, removeOptions, removeRequests, type RemoveChoice, type UnownedTorrent } from './arr-plain'
 
@@ -349,14 +350,7 @@ export function ItemMenu({ t, fix }: { t: FixTarget; fix: Fix }) {
   const a = useAct()
   const [open, setOpen] = useState(false)
   const [better, setBetter] = useState(false)
-  const root = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const away = (e: MouseEvent) => { if (root.current && !root.current.contains(e.target as Node)) setOpen(false) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
-  }, [open])
+  const btn = useRef<HTMLButtonElement>(null)
   if (!a?.canAct) return null
   const k = itemKey(t)
   const swapTarget = t.findable ? queueTarget(t.instance, t.findable) : null
@@ -365,16 +359,16 @@ export function ItemMenu({ t, fix }: { t: FixTarget; fix: Fix }) {
     <button type="button" role="menuitem" className={danger ? c.menuDanger : undefined} disabled={fix.busy} onClick={() => { setOpen(false); onClick() }}>{label}</button>
   )
   return (
-    <span className={c.menuWrap} ref={root}>
-      <button type="button" className={c.dots} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${t.title}`} onClick={() => setOpen(o => !o)}>⋯</button>
+    <span className={c.menuWrap}>
+      <button ref={btn} type="button" className={c.dots} aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${t.title}`} onClick={() => setOpen(o => !o)}>⋯</button>
       {open && (
-        <div role="menu" className={c.menu} aria-label={`Actions for ${t.title}`}>
+        <PopPanel anchor={btn} onClose={() => setOpen(false)} label={`Actions for ${t.title}`} className={c.menu}>
           {plan.clear && item('Clear from queue', () => a.start(k, { title: 'Clear from queue', reqs: chunks(t.downloadIds).map(ids => ({ action: 'clear-done' as const, instance: t.instance, downloadIds: ids })), destructive: true, done: true }))}
           {plan.fix && item('Fix', fix.fix)}
           {plan.better && item('Find better copy', () => setBetter(true))}
           {plan.top && item('Move to top', () => a.start(k, { title: 'Move to top', reqs: chunks(t.torrentIds).map(ids => ({ action: 'prioritise' as const, instance: t.instance, downloadIds: ids })), destructive: false }))}
           {plan.remove && item('Remove…', () => a.start(k, { title: t.title, reqs: [], destructive: true, remove: { instance: t.instance, downloadIds: t.downloadIds } }), true)}
-        </div>
+        </PopPanel>
       )}
       {better && swapTarget && <BetterDialog target={swapTarget} app={t.instance} title={t.title} onClose={() => setBetter(false)} />}
     </span>
