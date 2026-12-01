@@ -6,10 +6,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { deployPhase } from '../src/lib/self-update/runner'
+import { deployPhase, deployScriptKnown } from '../src/lib/self-update/runner'
 
 const ROOT = path.resolve(__dirname, '..', '..', '..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+
+test('the updater accepts this repository\'s own deploy.sh (the restart lives in bin/hyperprox-release)', () => {
+  assert.ok(deployScriptKnown(read('deploy.sh')), 'deploy.sh must stay something the updater will follow')
+  assert.ok(fs.existsSync(path.join(ROOT, 'bin', 'hyperprox-release')))
+  assert.ok(deployScriptKnown('prisma migrate deploy\nsystemctl restart hyperprox-api\n'))
+  assert.equal(deployScriptKnown('echo hello'), false)
+})
 
 test('deploy.sh: every "→" line maps to a step, migrations come after the build and before the restart', () => {
   const lines = read('deploy.sh').split('\n').map(l => /^\s*echo "(→ [^"]+)"/.exec(l)?.[1]).filter(Boolean) as string[]

@@ -59,6 +59,14 @@ export function upstreamAllowed(url: string, allowInsecure: boolean): boolean {
 }
 
 /** Which of build/migrate/restart a deploy.sh "→ ..." line belongs to; null for any other line. */
+/**
+ * A deploy.sh this updater can follow: it migrates the database, and it restarts the API itself or hands the
+ * switch to bin/hyperprox-release (zero-downtime deploys moved the restart there).
+ */
+export function deployScriptKnown(text: string): boolean {
+  return /prisma migrate deploy/.test(text) && (/systemctl restart hyperprox-api/.test(text) || /hyperprox-release/.test(text))
+}
+
 export function deployPhase(line: string): 'build' | 'migrate' | 'restart' | null {
   const m = /^\s*→\s+(.*)$/.exec(line)
   if (!m) return null
@@ -214,7 +222,7 @@ export async function runUpdate(job: UpdateJob, d: RunnerDeps): Promise<UpdateSt
       const missing = REQUIRED_FILES.filter(f => !fs.existsSync(path.join(staging, f)))
       if (missing.length) throw new StepFailure('fetch', `The new version is missing ${missing.join(', ')}; it was not installed.`)
       const deploy = fs.readFileSync(path.join(staging, 'deploy.sh'), 'utf8')
-      if (!/prisma migrate deploy/.test(deploy) || !/systemctl restart hyperprox-api/.test(deploy)) throw new StepFailure('fetch', 'The new version\'s deploy.sh is not one this updater knows how to follow; it was not installed.')
+      if (!deployScriptKnown(deploy)) throw new StepFailure('fetch', 'The new version\'s deploy.sh is not one this updater knows how to follow; it was not installed.')
       try { stagedVersion = JSON.parse(fs.readFileSync(path.join(staging, 'package.json'), 'utf8')).version ?? null } catch { stagedVersion = null }
     } finally {
       await git('fetch', ['worktree', 'remove', '--force', staging], { quiet: true, ok: [0, 1, 128] }).catch(() => undefined)
