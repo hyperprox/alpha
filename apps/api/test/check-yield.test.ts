@@ -42,3 +42,10 @@ test('a check that does not stop in time: queued, not refused', async () => {
   const { c } = check()
   assert.equal(await yieldToCheck(c, null, 20), 'queued')
 })
+
+import { confirmWords } from '../src/lib/updates/app-update'
+test('the confirmation says HyperProx puts the old version back when the app can be rolled back', () => {
+  const e = { vmid: 751, guestName: 'hyperprox', app: { name: 'Ollama', installed: '0.40.5', autoRestore: true } }
+  assert.match(confirmWords(e, '0.40.19', true), /If the check fails, HyperProx puts 0\.40\.5 back by itself\./)
+  assert.match(confirmWords({ ...e, app: { ...e.app, autoRestore: false } }, '0.40.19', true), /offered a roll back to the snapshot/)
+})

@@ -45,10 +45,10 @@ export function pickEntry(entries: AppEntry[]): { entry: AppEntry | null; why: s
 }
 
 /** The confirmation sentence: what is changed, what is taken first, what happens on failure. */
-export function confirmWords(e: Pick<AppEntry, 'vmid' | 'guestName' | 'app'>, to: string, snapshot: boolean): string {
+export function confirmWords(e: Pick<AppEntry, 'vmid' | 'guestName'> & { app: Pick<AppEntry['app'], 'name' | 'installed' | 'autoRestore'> }, to: string, snapshot: boolean): string {
   return `Update ${e.app.name} in ${e.vmid} (${e.guestName}) from ${e.app.installed} to ${to}? `
     + (snapshot ? 'A snapshot of the guest is taken first. ' : 'No snapshot can be taken of this guest (bind-mounted storage), so there is no automatic way back. ')
-    + `The service stops while it is replaced, then the version and its health are checked. ${snapshot ? 'If the check fails you are offered a roll back to the snapshot.' : 'If the check fails, the job stops and says how to undo it by hand.'}`
+    + `The service stops while it is replaced, then the version and its health are checked. ${e.app.autoRestore ? `If the check fails, HyperProx puts ${e.app.installed} back by itself.` : snapshot ? 'If the check fails you are offered a roll back to the snapshot.' : 'If the check fails, the job stops and says how to undo it by hand.'}`
 }
 
 /** Words for one planned step of this guest. */
