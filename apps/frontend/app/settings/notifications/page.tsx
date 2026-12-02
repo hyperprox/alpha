@@ -32,7 +32,7 @@ interface Channel {
   mask: string; secretReadable: boolean; hasToken: boolean; hasSigningSecret: boolean
   lastResult: LastResult | null; lastSentAt: string | null; failingSince: string | null; seededFrom: string | null
 }
-interface Meta { canSetUsableWhileLocked: boolean; publicUrlSet: boolean; publicUrl?: string | null; publicUrlFromEnv?: boolean; publicUrlSuggest?: string }
+interface Meta { canSetUsableWhileLocked: boolean; publicUrlSet: boolean; publicUrl?: string | null; publicUrlFromEnv?: boolean; publicUrlInstalled?: string | null; publicUrlSuggest?: string }
 interface Delivery { id: string; channelId: string; type: string; severity: Severity; title: string; status: string; createdAt: string; text: string }
 
 const KINDS: Record<Kind, { label: string; help: string; urlHint?: string; selfHost: boolean; lockedOk: boolean }> = {
@@ -379,23 +379,22 @@ function PublicUrlRow({ meta, onSaved }: { meta: Meta; onSaved: () => void }) {
   }
 
   return (
-    <Panel title="Link in messages" sub={current ? 'messages open this address' : 'not set: messages name the page instead of linking to it'}>
-      {meta.publicUrlFromEnv ? (
-        <p className="text-sm" style={{ margin: 0, color: 'var(--text-soft)' }}>
-          Messages link to <code style={{ fontFamily: 'var(--font-mono)' }}>{current}</code>, set when HyperProx was installed. It changes only there.
+    <div id="public-address"><Panel title="Public address" sub={current ? 'messages open this address' : 'not set: messages name the page instead of linking to it'}>
+      {meta.publicUrlFromEnv && (
+        <p className="text-sm" style={{ margin: '0 0 10px', color: 'var(--text-soft)' }}>
+          Messages now link to <code style={{ fontFamily: 'var(--font-mono)' }}>{current}</code>, the address set when HyperProx was installed. Save another address below to change it; clearing it goes back to this one.
         </p>
-      ) : (
-        <form onSubmit={e => { e.preventDefault(); void save(shown) }} className="flex gap-2 flex-wrap items-end">
-          <div style={{ flex: '1 1 260px' }}>
-            <label htmlFor="n-public" style={LABEL}>The address you open HyperProx at</label>
-            <input id="n-public" value={shown} onChange={e => setValue(e.target.value)} placeholder="https://hyperprox.example.com" style={{ ...INPUT, fontFamily: 'var(--font-mono)' }} />
-          </div>
-          <PrimaryButton type="submit" disabled={busy || !shown || !changed}>{busy ? 'Saving...' : current ? 'Save' : 'Use this address'}</PrimaryButton>
-          {current && <GhostButton type="button" disabled={busy} onClick={() => void save('')}>Stop linking</GhostButton>}
-        </form>
       )}
+      <form onSubmit={e => { e.preventDefault(); void save(shown) }} className="flex gap-2 flex-wrap items-end">
+        <div style={{ flex: '1 1 260px' }}>
+          <label htmlFor="n-public" style={LABEL}>Public address: the address you open HyperProx at</label>
+          <input id="n-public" value={shown} onChange={e => setValue(e.target.value)} placeholder="https://hyperprox.example.com" style={{ ...INPUT, fontFamily: 'var(--font-mono)' }} />
+        </div>
+        <PrimaryButton type="submit" disabled={busy || !shown || !changed}>{busy ? 'Saving...' : current ? 'Save' : 'Use this address'}</PrimaryButton>
+        {current && !meta.publicUrlFromEnv && <GhostButton type="button" disabled={busy} onClick={() => void save('')}>{meta.publicUrlInstalled ? 'Use the installed address' : 'Stop linking'}</GhostButton>}
+      </form>
       {error && <div style={{ marginTop: 8 }}><Notice kind="error">{error}</Notice></div>}
-    </Panel>
+    </Panel></div>
   )
 }
 

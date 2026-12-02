@@ -63,6 +63,7 @@ const AREAS: Array<{ href: string; label: string; icon: string; sub: string }> =
   { href: '/settings/sign-in',        label: 'Single sign-on',  icon: 'lock',   sub: 'Let people sign in with your identity provider or directory, and map groups to roles. Never unlocks the vault.' },
   { href: '/settings/secrets',         label: 'Secrets',         icon: 'lock',   sub: 'What the vault holds. Revealing one may ask for your master password again.' },
   { href: '/settings/api-tokens',      label: 'API tokens',      icon: 'plug',   sub: 'Bearer tokens for scripts and agents.' },
+  { href: '/settings/notifications#public-address', label: 'Public address', icon: 'network', sub: 'The address messages link to (the Discord "Open" link). Set it to the address you open HyperProx at from your phone.' },
   { href: '/settings/notifications',   label: 'Notifications',   icon: 'alarm',  sub: 'Where HyperProx tells you something needs attention.' },
   { href: '/settings/balance',         label: 'Load balancing & quiet windows', icon: 'check', sub: 'What a balancing plan evens out, and when guests may be moved: outside backups and your busy hours. Bandwidth for moves.' },
   { href: '/settings/naming',          label: 'Naming & addresses', icon: 'network', sub: 'The network, address range, ID scheme and DHCP policy for new guests.' },

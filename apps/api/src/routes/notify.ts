@@ -63,9 +63,10 @@ export function buildNotifyRoutes(deps: { service?: NotifyService } = {}): Fasti
           channels: await svc().listChannels(),
           meta: {
             kinds: CHANNEL_KINDS, families: FAMILIES, selfHostable: SELF_HOSTABLE, lockedOk: LOCKED_OK,
-            canSetUsableWhileLocked: actor().role === 'owner', publicUrlSet: !!(publicUrlFrom(process.env) ?? savedPublicUrl()),
-            publicUrl: publicUrlFrom(process.env) ?? savedPublicUrl() ?? null,
-            publicUrlFromEnv: !!publicUrlFrom(process.env),
+            canSetUsableWhileLocked: actor().role === 'owner', publicUrlSet: !!(savedPublicUrl() ?? publicUrlFrom(process.env)),
+            publicUrl: savedPublicUrl() ?? publicUrlFrom(process.env) ?? null,
+            publicUrlFromEnv: !savedPublicUrl() && !!publicUrlFrom(process.env),
+            publicUrlInstalled: publicUrlFrom(process.env) ?? null,
             publicUrlSuggest: inviteOrigin(req),
           },
         }
@@ -85,7 +86,8 @@ export function buildNotifyRoutes(deps: { service?: NotifyService } = {}): Fasti
     const RECONFIRM = { ok: false, code: 'reconfirm_required', error: 'Re-enter your master password to mark a channel private' }
 
     // PUT /public-url { url }: the address messages link to (an empty url clears it). Admin (every /api/settings route),
-    // audited first, never an API token's. The environment variable, when set, still wins.
+    // audited first, never an API token's. A saved address wins over the install's HYPERPROX_PUBLIC_URL; clearing it
+    // goes back to that one.
     fastify.put<{ Body: { url?: unknown } }>('/public-url', async (req, reply) => {
       const raw = typeof req.body?.url === 'string' ? req.body.url : ''
       if (raw.trim() !== '' && !normalisePublicUrl(raw)) return sendRefusal(reply, 400, 'bad_input', 'That is not a web address. Use the address you open HyperProx at, such as https://hyperprox.example.com.')
@@ -93,7 +95,7 @@ export function buildNotifyRoutes(deps: { service?: NotifyService } = {}): Fasti
         const who = actor()
         await auditOrThrow('notify.public-url', 'notifications', { by: who.email, set: raw.trim() !== '' })
         const url = await savePublicUrl(raw, who.email)
-        return { ok: true, publicUrl: publicUrlFrom(process.env) ?? url ?? null }
+        return { ok: true, publicUrl: url ?? publicUrlFrom(process.env) ?? null }
       } catch (e) { return fail(reply, e) }
     })
 

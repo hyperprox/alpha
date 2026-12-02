@@ -101,6 +101,9 @@ export function publicUrlFrom(env: Env): string | undefined {
   } catch { return undefined }
 }
 
+/** The address messages link to: the one saved in Settings, else the install's HYPERPROX_PUBLIC_URL. */
+export function effectivePublicUrl(env: Env, saved: string | undefined): string | undefined { return saved ?? publicUrlFrom(env) }
+
 /** Whether a URL's host is (or resolves to) a private or loopback address. */
 export async function resolvesPrivate(url: string): Promise<boolean> {
   const h = new URL(url).hostname.replace(/^\[|\]$/g, '')
@@ -127,7 +130,8 @@ export class NotifyService {
   }
 
   private env(): Env { return this.d.env ?? process.env }
-  private publicUrl(): string | undefined { return this.d.publicUrl ? this.d.publicUrl() : publicUrlFrom(this.env()) ?? savedPublicUrl() }
+  // The address saved in Settings wins; the install's HYPERPROX_PUBLIC_URL is the default until one is saved, so it can always be changed from the page.
+  private publicUrl(): string | undefined { return this.d.publicUrl ? this.d.publicUrl() : effectivePublicUrl(this.env(), savedPublicUrl()) }
   private now(): Date { return this.d.now?.() ?? new Date() }
   private log(m: string): void { this.d.log?.(`[notify] ${m}`) }
   /** A problem on a timer is logged once until it changes, so a down database is one line, not one every five seconds. */
