@@ -26,6 +26,8 @@ know or do before they install. Newest entry at the top.
 - Pressing Update now no longer sits on "Reading the machines…". It uses the check you just ran, so the plan appears within a few seconds. If HyperProx really does have to read the machines, the button shows how long it has been, and after a minute and a half it stops with a clear message, and nothing is changed.
     - Technical: `updateNow` reads `GET /api/updates/targets` from the cache instead of forcing `?refresh=1`; the read gives up after 90 s and reports it.
 - The headline, the Nodes list and the Guests list now come from the same check. Before, a check that finished after the page was opened could leave "12 machines have updates" above "0 of 5 behind". The "last update finished" line also says newer updates have come out when machines are behind.
+- An app update's "Check before updating" box no longer calls an addition a breaking change. A note such as "Report database migration progress in the maintenance response" is left alone; only real breaking language (breaking, removed, no longer supported, incompatible, a required migration) is flagged.
+- The app-update dialog no longer says "the job says how to undo it by hand" for apps that keep their previous version. It says HyperProx puts the old version back by itself if the check fails, and a Roll back button stays afterwards.
 - On a phone the floating AI button no longer covers the buttons of a dialog (it hides while one is open) or the last buttons on a page.
 ### Improved
 - Guest names on a phone are shown in full, with the badges under them, instead of being cut to "ru…" and "se…". A node with many badges (such as the one that runs HyperProx) shows them on their own line.

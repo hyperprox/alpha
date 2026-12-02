@@ -48,7 +48,9 @@ export const majorOf = (v: string): number => Number(v.split('.')[0])
 
 // --- Breaking changes ---------------------------------------------------------------------------------------
 
-const BREAKING = /\b(breaking|migration|deprecated|deprecation)\b/i
+// Real breaking language only. The bare word "migration" is not enough: "Report database migration progress in the 503
+// maintenance response" is an addition. A migration counts when the line says it is required or that it runs.
+const BREAKING = /\b(breaking|deprecated|deprecation|removed|incompatible|no longer (?:supported|works?|available))\b|\b(?:requires?|required|one-way|irreversible)\b[^.]{0,40}\bmigrat\w*|\bmigrat\w*\s+(?:runs?|will run|is required|required|on first)|\bmust migrate\b/i
 const NOT_BREAKING = /\b(no|non|not|without)[ -]+(breaking|migration)/i
 
 /** The lines of a note that talk about a breaking change, a migration or a deprecation (at most 6, each at most 240 characters). */

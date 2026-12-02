@@ -47,8 +47,8 @@ export function pickEntry(entries: AppEntry[]): { entry: AppEntry | null; why: s
 /** The confirmation sentence: what is changed, what is taken first, what happens on failure. */
 export function confirmWords(e: Pick<AppEntry, 'vmid' | 'guestName'> & { app: Pick<AppEntry['app'], 'name' | 'installed' | 'autoRestore'> }, to: string, snapshot: boolean): string {
   return `Update ${e.app.name} in ${e.vmid} (${e.guestName}) from ${e.app.installed} to ${to}? `
-    + (snapshot ? 'A snapshot of the guest is taken first. ' : 'No snapshot can be taken of this guest (bind-mounted storage), so there is no automatic way back. ')
-    + `The service stops while it is replaced, then the version and its health are checked. ${e.app.autoRestore ? `If the check fails, HyperProx puts ${e.app.installed} back by itself.` : snapshot ? 'If the check fails you are offered a roll back to the snapshot.' : 'If the check fails, the job stops and says how to undo it by hand.'}`
+    + (snapshot ? 'A snapshot of the guest is taken first. ' : e.app.autoRestore ? 'No snapshot can be taken of this guest (bind-mounted storage), so HyperProx keeps the previous version instead. ' : 'No snapshot can be taken of this guest (bind-mounted storage), so there is no automatic way back. ')
+    + `The service stops while it is replaced, then the version and its health are checked. ${e.app.autoRestore ? `If the check fails, HyperProx puts ${e.app.installed} back by itself. A Roll back button stays afterwards.` : snapshot ? 'If the check fails you are offered a roll back to the snapshot.' : 'If the check fails, the job stops and says how to undo it by hand.'}`
 }
 
 /** Words for one planned step of this guest. */
@@ -81,14 +81,14 @@ export function buildAppPlanView(e: AppEntry, plan: UpdatesPlan & { planHash?: s
     guest: { vmid: e.vmid, name: e.guestName, node: e.node, type: e.guestType },
     select, approve, ...(plan.planHash ? { planHash: plan.planHash } : {}),
     steps: mine.map(s => ({ action: s.action, words: stepWords(s.action, s.detail, e) })),
-    snapshot: { taken: snapshotTaken, words: snapshotTaken ? 'A snapshot of the guest is taken first.' : 'No snapshot can be taken of this guest (bind-mounted storage). The update runs without one and the job says how to undo it by hand.' },
+    snapshot: { taken: snapshotTaken, words: snapshotTaken ? 'A snapshot of the guest is taken first.' : e.app.autoRestore ? 'No snapshot can be taken of this guest (bind-mounted storage). HyperProx keeps the previous version and puts it back automatically if the check fails; a Roll back button stays afterwards.' : 'No snapshot can be taken of this guest (bind-mounted storage). The update runs without one and the job says how to undo it by hand.' },
     issues: e.app.issues.map(i => ({ message: i.message, blocking: i.blocking, ...(i.busy ? { busy: true } : {}), ...(i.idleOnly ? { idleOnly: true } : {}), ...(i.fix ? { fix: i.fix } : {}) })),
     notes: e.app.notes.slice(0, 15),
     ...(e.app.notesUrl ? { notesUrl: e.app.notesUrl } : {}),
     ...(e.app.notesMissing ? { notesMissing: true } : {}),
     rollback: e.app.rollback,
     rollbackWords: e.app.autoRestore
-      ? `If the check fails, HyperProx puts ${e.app.installed} back by itself and checks that it works.`
+      ? `If the check fails, HyperProx puts ${e.app.installed} back by itself and checks that it works. A Roll back button stays afterwards.`
       : (snapshotTaken ? 'If the check fails, the job stops and you can roll the guest back to the snapshot taken first.' : 'If the check fails, the job stops and says how to undo it by hand.'),
     ...(e.app.autoRestore ? { autoRestore: true } : {}),
     ...(e.app.previous ? { previous: e.app.previous } : {}),

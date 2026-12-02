@@ -36,6 +36,14 @@ test('tags: stable releases reduce to major.minor.patch; suffixes are not stable
   assert.equal(plainVersion('v3.41.3'), '3.41.3')
 })
 
+test('breaking changes: an addition that mentions a migration or a maintenance response is not flagged (Plex 1.43.6 notes)', () => {
+  const plex = '- (API) Report database migration progress in the 503 maintenance response (PM-6391)\n- (Transcoder) Fixed a hang while decoding HEVC\n- Added a new maintenance page'
+  assert.deepEqual(breakingLines(plex), [])
+  assert.equal(annotateNotes([{ version: '1.43.6', text: plex }])[0].breaking, false)
+  assert.deepEqual(breakingLines('- Upgrading requires a one-way database migration\n- Support for the v1 API is no longer supported\n- Incompatible with Plex Web older than 4.0'),
+    ['Upgrading requires a one-way database migration', 'Support for the v1 API is no longer supported', 'Incompatible with Plex Web older than 4.0'])
+})
+
 test('breaking changes: the keywords are found, "no breaking changes" is not', () => {
   const text = '## Changes\n- Fixes a crash\n- BREAKING: the old API route is removed\n- Database migration runs on first start\n- This release has no breaking changes\n- Old setting is deprecated'
   assert.deepEqual(breakingLines(text), ['BREAKING: the old API route is removed', 'Database migration runs on first start', 'Old setting is deprecated'])
