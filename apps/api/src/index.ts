@@ -110,6 +110,7 @@ import { setHomeVerifier }      from './lib/hostkey-verify'
 import { verifyHomeHostKeys }   from './lib/setup-checklist'
 import { prismaPlugin }         from './plugins/prisma'
 import { registerGate }         from './lib/gate'
+import { maintenanceHook }      from './lib/maintenance-hook'
 import { attachUnlockState, setStateLogger } from './lib/vault/state'
 import { installLockAlerts }    from './lib/vault/lock-alert'
 import { setApiTokenStore, PrismaApiTokenStore } from './lib/api-tokens'
@@ -167,6 +168,7 @@ async function main() {
   enableGrafanaAdminSync()
   // Proxy instances (lib/proxy): the registry the Proxy page, the wizard and Certificates read through.
   proxyService(server.prisma)
+  maintenanceHook(server)   // while deploy.sh switches releases, nothing new is started (lib/maintenance.ts)
   await registerGate(server)
   // -- Clusters (Command center) ------------------------------------------------
   // The registry is read into memory once; a page for a remote cluster names it per request and the rest of

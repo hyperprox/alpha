@@ -60,6 +60,7 @@ import type { NotifyEventInput, Severity } from '../notify/types'
 import { leftLine, parseLeft, leftSentence, isBehind, splitHeld, type LeftBehind } from './behind'
 import { auditBy } from '../http/request-actor'
 import { itemLines } from './item-lines'
+import { isUpdatingItself, UPDATING_MESSAGE } from '../maintenance'
 
 export class PolicyRequiredError extends Error {
   constructor(detail?: string) {
@@ -250,6 +251,8 @@ export class UpdatesRunner {
 
   async start(mode: 'run' | 'dry-run', trigger: 'manual' | 'schedule' = 'manual', actor?: string, scope: 'all' | 'guests' = 'all',
               approvals: string[] = [], selection?: string[], opts: StartOptions = {}): Promise<JobRecord> {
+    // HyperProx is switching to a new release: a run started now would be cut off by the restart (lib/maintenance.ts).
+    if (isUpdatingItself()) throw new JobStateError(UPDATING_MESSAGE)
     // A scheduled run has nobody to approve anything: only `auto` apps go in. Nor does it choose targets.
     if (trigger === 'schedule') { approvals = []; selection = undefined }
     if (selection) {

@@ -165,3 +165,7 @@ test('the page never sends an empty selection and keeps everything under Advance
   assert.equal((src.match(/<UpdatesHero/g) ?? []).length, 1)
   assert.ok(!/localStorage/.test(src), 'Advanced is collapsed on every visit')
 })
+
+test('a refusal because HyperProx is updating itself is a plain "try again in a minute", not an error', () => {
+  assert.equal(plainRefusal({ status: 503, code: 'updating', error: 'HyperProx is updating itself. Start this again in a minute.' }, 'start the update'), 'HyperProx is updating itself. Start this again in a minute.')
+})

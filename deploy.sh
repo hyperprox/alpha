@@ -62,13 +62,25 @@ busy_report() {
 # Asked three times, not once: before anything is built, after the build, and immediately before the restart. A
 # build takes minutes, and a job started meanwhile (an update, a plug-in install, an app update) would otherwise be
 # cut off by the restart at the end (2026-12-02: a Plex update started during a build was paused by it).
+# The flag that makes the API start nothing new (apps/api/src/lib/maintenance.ts). It is raised BEFORE the last look at
+# what is running, so a job started after the look is refused and one started before it is seen: no window is left.
+# It comes down when this script ends, however it ends (the switch and its health check succeeded, a failed build, a
+# rollback, a signal), and a flag a hard kill leaves behind expires on its own after 45 minutes.
+DEPLOY_FLAG="${HYPERPROX_DEPLOY_FLAG:-/run/hyperprox-deploying}"
+raise_flag() { [ -n "${HYPERPROX_DEPLOY_BUILD_ONLY:-}" ] || [ "${HYPERPROX_DEPLOY_LOCK_HELD:-}" = 1 ] || printf '%s\n' "$$" > "$DEPLOY_FLAG" 2>/dev/null || true; }
+lower_flag() { [ -f "$DEPLOY_FLAG" ] && [ "$(cat "$DEPLOY_FLAG" 2>/dev/null)" = "$$" ] && rm -f -- "$DEPLOY_FLAG"; return 0; }
+trap lower_flag EXIT
+# wait_until_idle [hold]: with `hold`, the flag is up while it looks, stays up when nothing is running, and is taken
+# down while it waits (so a job that is running can still be finished or resumed).
 wait_until_idle() {
-  [ "${HYPERPROX_IGNORE_BUSY:-}" = 1 ] && return 0
-  local wait_until busy
+  local hold="${1:-}" wait_until busy
+  [ "${HYPERPROX_IGNORE_BUSY:-}" = 1 ] && { [ -n "$hold" ] && raise_flag; return 0; }
   wait_until=$(( $(date +%s) + ${HYPERPROX_DEPLOY_WAIT_MIN:-0} * 60 ))
   while :; do
+    [ -n "$hold" ] && raise_flag
     busy="$(busy_report)"
     [ -z "$busy" ] && return 0
+    [ -n "$hold" ] && lower_flag
     if [ "$(date +%s)" -ge "$wait_until" ]; then
       printf '✗ Not deploying: HyperProx is busy with work a restart would cut short:\n%s\nNothing live was restarted. Wait for it to finish (its page shows it), or run again with HYPERPROX_DEPLOY_WAIT_MIN=30 to wait. If it can no longer be reached, set HYPERPROX_IGNORE_BUSY=1.\n' "$busy" >&2
       exit 1
@@ -158,7 +170,7 @@ mkdir -p "$BUILD_BASE" "$RELEASES"; chmod 700 "$BUILD_BASE"
 chmod 755 "$RELEASES"
 rm -rf --one-file-system -- "$BUILD_BASE"/.build-* 2>/dev/null || true   # leftovers of a deploy that died (we hold the lock)
 cleanup_stage() { local rc=$?; if [ "$rc" != 0 ] && [ "${HYPERPROX_KEEP_FAILED_BUILD:-}" = 1 ]; then echo "  (kept the failed build copy: $STAGE)" >&2; else rm -rf --one-file-system -- "$STAGE"; fi; }
-trap cleanup_stage EXIT
+trap 'cleanup_stage; lower_flag' EXIT   # (replaces the earlier trap: both run)
 echo "→ Preparing a build copy (release $RELID)..."
 mkdir -p "$STAGE"; chmod 700 "$STAGE"
 tar -C "$HYPERPROX_DIR" --exclude=node_modules --exclude=.next --exclude=apps/api/dist --exclude=./.git --exclude=./data \
@@ -215,7 +227,7 @@ if [ -n "${HYPERPROX_DEPLOY_BUILD_ONLY:-}" ]; then
   exit 0
 fi
 
-wait_until_idle   # the build took minutes: ask again before anything live changes
+wait_until_idle hold   # the build took minutes: ask again, with the flag up, before anything live changes
 
 # The live tree's dependencies change only when the lockfile or the Prisma schema did (the API runs from the live
 # node_modules). Skipped otherwise, so a deploy does not rewrite what the running API has loaded.
@@ -253,9 +265,10 @@ bash bin/hyperprox-bind
 
 # One switch, one restart, a health gate, and a rollback to the previous release if the new one does not answer.
 # (hyperprox-release moves releases/current and apps/api/dist; nothing else does.)
-wait_until_idle   # a job started during the migrations or the build is waited for, not cut off
+wait_until_idle hold   # nothing new can start from here to the health check; one that began before is waited for
 echo "→ Restarting services..."
 bash bin/hyperprox-release activate "$RELID"
+lower_flag   # the new release answered its health check
 
 # compose recreates the container only when its definition changed; the files under config/nginx are
 # bind mounts, so a changed config needs the reload (graceful: open connections finish on the old one).

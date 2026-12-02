@@ -133,6 +133,7 @@ export function finishedLine(job: UpdatesJob | null): string | null {
 export function plainRefusal(r: { status: number; code?: string; error?: string }, what: string): string {
   switch (r.code) {
     case 'check_busy': case 'check_running': return 'HyperProx is still reading the machines. Try again in a minute.'
+    case 'updating': return 'HyperProx is updating itself. Start this again in a minute.'
     case 'too_soon': return 'A check was run a few minutes ago. Try again shortly.'
     case 'nothing_to_update': return 'Nothing needs updating right now.'
     case 'invalid_request': if (r.error !== EMPTY_SELECTION_TEXT) return `Could not ${what}. Try Check now, then try again.`; break
