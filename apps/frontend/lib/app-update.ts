@@ -116,6 +116,9 @@ export function changelogView(notes: UpdatesAppNote[] | undefined): ChangelogVie
 /** The plan says someone is using the app right now (Plex streams). */
 export const isBusy = (plan: { issues: Array<{ busy?: boolean }> } | null): boolean => !!plan?.issues.some(i => i.busy)
 
+/** Busy, and the app refuses to update while it is (Plex): the only way forward is to wait for idle. */
+export const isIdleOnly = (plan: { issues: Array<{ busy?: boolean; idleOnly?: boolean }> } | null): boolean => !!plan?.issues.some(i => i.busy && i.idleOnly)
+
 export const IDLE_POLL_MS = 60_000
 /** Waiting for idle gives up after this long, so a tab left open does not update Plex a day later. */
 export const IDLE_GIVE_UP_MS = 6 * 3600_000

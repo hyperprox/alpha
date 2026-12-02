@@ -17,7 +17,7 @@ import { apiJson, type ApiResult } from '@/lib/api'
 import { apiRead } from '@/lib/updates-read'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { wsBase } from '@/lib/ws'
-import { IDLE_GIVE_UP_MS, IDLE_POLL_MS, QUEUE_GIVE_UP_MS, QUEUE_POLL_MS, idleWords, isBusy, isQueued, queuedWords, rollbackBody, rollbackLabel, planQuery, startBody, startRefusal, updateLabel, isRestored, viewOfJob, type AppUpdateStage, type ReadingProgress } from '@/lib/app-update'
+import { IDLE_GIVE_UP_MS, IDLE_POLL_MS, QUEUE_GIVE_UP_MS, QUEUE_POLL_MS, idleWords, isBusy, isIdleOnly, isQueued, queuedWords, rollbackBody, rollbackLabel, planQuery, startBody, startRefusal, updateLabel, isRestored, viewOfJob, type AppUpdateStage, type ReadingProgress } from '@/lib/app-update'
 import { ChangelogList } from './ChangelogList'
 import { PlanLoading } from './PlanLoading'
 import { Badge, Btn, ConfirmDialog, Notice } from './ui'
@@ -288,7 +288,7 @@ export function AppUpdateDialog({ app, onClose, onChanged }: { app: AppRef; onCl
 
       <div className="flex flex-wrap gap-2">
         {stage === 'review' && plan?.previous && queuedSince === null && !rolledBack && <Btn kind="danger" disabled={busy} onClick={() => setRollbackNow(true)}>{rollbackLabel(plan.app.name, plan.previous.version)}</Btn>}
-        {stage === 'review' && plan && waitingSince === null && queuedSince === null && <Btn kind="primary" disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => void start()}>{isBusy(plan) ? `${updateLabel(plan.app.name, plan.app.latest)} anyway` : updateLabel(plan.app.name, plan.app.latest)}</Btn>}
+        {stage === 'review' && plan && waitingSince === null && queuedSince === null && !isIdleOnly(plan) && <Btn kind="primary" disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => void start()}>{isBusy(plan) ? `${updateLabel(plan.app.name, plan.app.latest)} anyway` : updateLabel(plan.app.name, plan.app.latest)}</Btn>}
         {stage === 'review' && plan && waitingSince === null && isBusy(plan) && <Btn disabled={busy || !plan.canStart || blockingUnfixed.length > 0} onClick={() => { setWaitedMs(0); setWaitingSince(Date.now()) }}>Update when idle</Btn>}
         {stage === 'error' && <Btn kind="primary" onClick={() => void readPlan(fixes)}>Try again</Btn>}
         {stage === 'review' && waitingSince !== null && <Btn onClick={() => setWaitingSince(null)}>Stop waiting</Btn>}

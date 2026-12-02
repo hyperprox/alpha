@@ -21,6 +21,16 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-02 — Failing indexers can be fixed from the card, and Plex updates safely
+### New
+- A failing indexer on the Arr Stack's "Needs you" tab now says why it is failing (a Cloudflare check, too many requests, a timeout, the site down) and has buttons on the card itself: Test again, Use FlareSolverr, Pause for a few days, Turn off, Remove, and Find a replacement. Each one asks first, is written to the audit log, and reads the result back from Prowlarr.
+    - Technical: `GET /api/plugins/arrstack/indexers`, `GET /indexers/replacements`, `POST /indexers/actions` (admin, confirmed in the page, refused to API tokens). The reason is read from Prowlarr's own log; a pause is kept in the settings table and ended by a 15-minute timer.
+- Find a replacement lists public torrent indexers Prowlarr knows that you do not have yet. Prowlarr tests one before it is added, so a broken one is never added.
+### Improved
+- Plex updates now refuse while anyone is watching and offer only "Update when idle". The update keeps a copy of the Plex package it replaces, so Go back works even though a container with shared folders cannot be snapshotted.
+- After a Plex update HyperProx checks that Plex answers with the new version and that the graphics card is still visible inside the container, and undoes the update if it is not.
+    - Technical: the previous `.deb` is kept in `/var/lib/hyperprox-plex-previous` (apt, the apt cache or plex.tv, checked by name and version), the update is refused when no copy can be had, and `restore()` reinstalls it. `AppIssue.idleOnly` hides the "anyway" button.
+
 ## 2026-12-02 — The same GPU dials for every graphics chip
 ### New
 - Every GPU on the dashboard (NVIDIA, Intel and AMD) is now the same dial card: Load, Memory, Temp, Power and Video, three across on a phone, with the last hour as a small trend line under each dial.

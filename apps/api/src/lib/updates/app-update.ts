@@ -82,7 +82,7 @@ export function buildAppPlanView(e: AppEntry, plan: UpdatesPlan & { planHash?: s
     select, approve, ...(plan.planHash ? { planHash: plan.planHash } : {}),
     steps: mine.map(s => ({ action: s.action, words: stepWords(s.action, s.detail, e) })),
     snapshot: { taken: snapshotTaken, words: snapshotTaken ? 'A snapshot of the guest is taken first.' : 'No snapshot can be taken of this guest (bind-mounted storage). The update runs without one and the job says how to undo it by hand.' },
-    issues: e.app.issues.map(i => ({ message: i.message, blocking: i.blocking, ...(i.busy ? { busy: true } : {}), ...(i.fix ? { fix: i.fix } : {}) })),
+    issues: e.app.issues.map(i => ({ message: i.message, blocking: i.blocking, ...(i.busy ? { busy: true } : {}), ...(i.idleOnly ? { idleOnly: true } : {}), ...(i.fix ? { fix: i.fix } : {}) })),
     notes: e.app.notes.slice(0, 15),
     ...(e.app.notesUrl ? { notesUrl: e.app.notesUrl } : {}),
     ...(e.app.notesMissing ? { notesMissing: true } : {}),

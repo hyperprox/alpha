@@ -129,7 +129,7 @@ export function bypassesLock(path: string): boolean {
 // nothing; saving the rules, "Undo / move to…", moving the finished shows, and starting, stopping or undoing a library sort are
 // admin and confirmed on the page (ARR_CONFIRM). Refused to
 // API tokens by name. No master password: nothing is deleted, and every move can be moved back.
-const ARR_CONFIRM = /^\/api\/plugins\/arrstack\/(better\/grab|vpn\/(actions|switch|provider\/switch)|requests\/actions|tunarr\/actions|router\/(settings|move|graduate|library\/(apply|stop|undo)))$/
+const ARR_CONFIRM = /^\/api\/plugins\/arrstack\/(better\/grab|vpn\/(actions|switch|provider\/switch)|requests\/actions|indexers\/actions|tunarr\/actions|router\/(settings|move|graduate|library\/(apply|stop|undo)))$/
 
 // Storage space (routes/space.ts): the reading is a read (viewer; what is inside a recycle bin only to an admin). Emptying a
 // recycle bin is admin (the default for a POST) and confirmed on the page. Refused to API tokens by name. No master password.

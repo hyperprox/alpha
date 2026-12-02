@@ -135,6 +135,8 @@ export type UpdatesAppIssue = {
   fix?:     UpdatesAppFix
   /** "Someone is using it right now" (Plex streams): the dialog offers to wait until it is idle. */
   busy?:    boolean
+  /** With busy: refused while it holds, so only wait-for-idle is offered. */
+  idleOnly?: boolean
 }
 
 export type UpdatesAppNote = {
@@ -198,7 +200,7 @@ export type UpdatesAppPlan = {
   planHash?: string
   steps:    { action: string; words: string }[]
   snapshot: { taken: boolean; words: string }
-  issues:   { message: string; blocking: boolean; fix?: UpdatesAppFix; busy?: boolean }[]
+  issues:   { message: string; blocking: boolean; fix?: UpdatesAppFix; busy?: boolean; idleOnly?: boolean }[]
   notes:    UpdatesAppNote[]
   notesUrl?: string
   notesMissing?: boolean

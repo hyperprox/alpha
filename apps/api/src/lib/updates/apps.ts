@@ -173,7 +173,7 @@ async function readOneApp(p: AppUpdateProvider, install: AppInstall, ctx: AppCon
   } catch (e: any) { row.error = `latest version could not be read: ${e.message}` }
   try {
     row.issues = (await deadline(p.preflight(install, target, ctx), ms, `Checking ${install.name} in ${guest.name || guest.vmid}`)).map(i => ({
-      message: i.message, blocking: i.blocking, ...(i.busy ? { busy: true } : {}),
+      message: i.message, blocking: i.blocking, ...(i.busy ? { busy: true } : {}), ...(i.idleOnly ? { idleOnly: true } : {}),
       ...(i.fix ? { fix: { ...i.fix, id: fixApprovalId(guest.vmid, p.id, install.key, i.fix.id) } } : {}),
     }))
   } catch (e: any) { row.issues = [{ message: `pre-flight could not run: ${e.message}`, blocking: true }] }

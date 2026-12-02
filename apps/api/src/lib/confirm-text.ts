@@ -165,6 +165,20 @@ function routerLibrarySentence(b: any): string {
   return `Move ${n.count} ${n.count === 1 ? 'item' : 'items'} in your library into the folders your rules pick? ${list}${more}. Their files move with them, 20 a minute.`
 }
 
+function indexerActionSentence(b: any): string {
+  const nm = typeof b?.name === 'string' && /^[\p{L}\p{N} .()&_+-]{1,60}$/u.test(b.name) ? b.name : 'this indexer'
+  switch (b?.action) {
+    case 'test': return `Test ${nm} now? Prowlarr searches it once; it can take up to a minute.`
+    case 'flaresolverr': return `Send ${nm} through FlareSolverr? It adds the FlareSolverr tag to this one indexer and tests it. No other indexer changes.`
+    case 'pause': return `Switch ${nm} off for ${Number.isInteger(b?.days) ? b.days : 'a few'} days? It switches itself back on afterwards.`
+    case 'disable': return `Switch ${nm} off and leave it off? It stays in Prowlarr and you can switch it on again.`
+    case 'enable': return `Switch ${nm} on again?`
+    case 'remove': return `Remove ${nm} from Prowlarr? Its settings are deleted. You can add it again from the list of indexers.`
+    case 'add': return `Add ${nm} to Prowlarr? Prowlarr tests it first and does not add it if the test fails.`
+    default: return 'Change an indexer in Prowlarr?'
+  }
+}
+
 function requestActionSentence(b: any): string {
   const title = names.requestTitle?.(b?.id) ?? null
   const what = title && str(title, 100) ? `"${str(title, 100)}"` : 'this request'
@@ -289,6 +303,7 @@ const RULES: Rule[] = [
   ['POST', /^\/api\/plugins\/arrstack\/vpn\/switch$/, (_m, _p, b) => vpnSwitchSentence(b, false)],
   ['POST', /^\/api\/plugins\/arrstack\/vpn\/provider\/switch$/, (_m, _p, b) => vpnSwitchSentence(b, true)],
   ['POST', /^\/api\/plugins\/arrstack\/requests\/actions$/, (_m, _p, b) => requestActionSentence(b)],
+  ['POST', /^\/api\/plugins\/arrstack\/indexers\/actions$/, (_m, _p, b) => indexerActionSentence(b)],
   ['POST', /^\/api\/plugins\/arrstack\/tunarr\/actions$/, (_m, _p, b) => tunarrActionSentence(b)],
   ['POST', /^\/api\/plugins\/arrstack\/router\/settings$/, (_m, _p, b) => routerSettingsSentence(b)],
   ['POST', /^\/api\/plugins\/arrstack\/router\/move$/, (_m, _p, b) => routerMoveSentence(b)],

@@ -167,7 +167,7 @@ export function tokenForbidden(method: string, path: string): boolean {
   // Arr Stack give-up: rules, try again, release searches and downloads are a signed-in admin's act, never a token's.
   if (m !== 'GET' && /^\/api\/plugins\/arrstack\/give-up\//.test(p)) return true
   // Arr Stack "Find a better copy" (searches, downloads, swaps) and the VPN panel's fixes: a signed-in admin's act, never a token's.
-  if (m !== 'GET' && m !== 'HEAD' && /^\/api\/plugins\/arrstack\/(better|vpn)\//.test(p)) return true
+  if (m !== 'GET' && m !== 'HEAD' && /^\/api\/plugins\/arrstack\/(better|vpn|indexers)\//.test(p)) return true
   // Arr Stack Seerr requests (approve, decline, retry, fix Seerr's settings, reconnect): a signed-in admin's act, never a token's.
   if (m !== 'GET' && m !== 'HEAD' && /^\/api\/plugins\/arrstack\/requests(\/|$)/.test(p)) return true
   // Arr Stack Live TV (refresh the guide, stop a stream): a signed-in admin's act, never a token's.

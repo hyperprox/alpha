@@ -13,7 +13,13 @@
 //  anything but plexmediaserver, and the check afterwards compares the guest's NVIDIA packages before and after. The
 //  GPU entries of the container's own configuration are the node's and are never read or written here.
 //
-//  Before updating it counts the people streaming right now; the dialog says so and offers to wait until idle.
+//  Before updating it counts the people streaming right now. It REFUSES while anyone is watching (the dialog offers only
+//  "Update when idle", and apply() checks again at the moment it would stop Plex). A container with bind mounts cannot be
+//  snapshotted, so the way back is the previous .deb: it is copied to /var/lib/hyperprox-plex-previous before anything is
+//  stopped (apt, the apt cache or plex.tv, checked against the package's own name and version), the update is refused when
+//  no copy can be had, and restore() installs it again, by itself when the check afterwards fails.
+//  After the update it checks that Plex answers /identity with the new version and that nvidia-smi still lists the GPU
+//  in the guest when it did before.
 // =============================================================================
 
 import type { AppInstall, AppIssue, AppRelease, AppStepResult, AppUpdateProvider } from '../plugin-host'
@@ -24,6 +30,24 @@ import { cachedFetch } from './changelog'
 export const PLEX_DOWNLOADS = 'https://plex.tv/api/downloads/5.json'
 export const PLEX_NOTES_URL = 'https://forums.plex.tv/t/plex-media-server/30447'
 const PKG = 'plexmediaserver'
+const KEEP = '/var/lib/hyperprox-plex-previous'
+
+/** Keeps the installed package's .deb, then prunes to the newest two. Exits 1, changing nothing, when no copy can be had. */
+export const KEEP_SCRIPT = `OLD=$(dpkg-query -W -f='\${Version}' ${PKG} 2>/dev/null)
+[ -n "$OLD" ] || { echo "Plex is not installed; nothing was changed"; exit 1; }
+mkdir -p ${KEEP} && chmod 700 ${KEEP}
+OLDDEB="${KEEP}/${PKG}_\${OLD}_amd64.deb"
+if ! [ -s "$OLDDEB" ]; then
+  ( cd ${KEEP} && apt-get download "${PKG}=$OLD" >/dev/null 2>&1 ) || true
+  [ -s "$OLDDEB" ] || find /var/cache/apt/archives -name "${PKG}_\${OLD}_amd64.deb" -exec cp {} ${KEEP}/ \\; 2>/dev/null
+  [ -s "$OLDDEB" ] || curl -fsSL --max-time 900 "https://downloads.plex.tv/plex-media-server-new/$OLD/debian/${PKG}_\${OLD}_amd64.deb" -o "$OLDDEB" 2>/dev/null
+fi
+if ! [ -s "$OLDDEB" ] || [ "$(dpkg-deb -f "$OLDDEB" Package 2>/dev/null)" != ${PKG} ] || [ "$(dpkg-deb -f "$OLDDEB" Version 2>/dev/null)" != "$OLD" ]; then
+  rm -f "$OLDDEB"; echo "could not keep a copy of the installed package to go back to; nothing was changed"; exit 1
+fi
+ls -1t ${KEEP}/${PKG}_*_amd64.deb 2>/dev/null | tail -n +3 | xargs -r rm -f
+echo "kept $OLD"
+`
 
 /** `1.43.5.11079-b3b13e506` → `1.43.5.11079` (the package's version without the build hash). */
 export function plexVersion(raw: unknown): string | null {
@@ -102,6 +126,7 @@ export function upgradeScript(version: string, via: { apt: true } | { deb: { url
   if ('apt' in via) {
     return `set -u
 export DEBIAN_FRONTEND=noninteractive
+${KEEP_SCRIPT}
 apt-get update -qq 2>&1 | tail -3
 PINNED=$(apt-cache madison ${PKG} 2>/dev/null | awk '{print $3}' | grep -F ${shq(`${version}-`)} | head -1)
 [ -n "$PINNED" ] || { echo "the repository does not list ${version} yet; nothing was changed"; exit 1; }
@@ -112,12 +137,14 @@ if ! apt-get install -y --only-upgrade --no-install-recommends -o Dpkg::Options:
   echo "apt-get failed; starting ${PKG} again"; systemctl start ${PKG}.service || true; exit 1
 fi
 systemctl start ${PKG}.service || { echo "${PKG} did not start after the install"; exit 1; }
+echo "$OLD $(date -u +%Y-%m-%dT%H:%M:%SZ)" > ${KEEP}/previous.txt
 echo "installed ${version}"
 `
   }
   if (!/^https:\/\/downloads\.plex\.tv\/[A-Za-z0-9._\/+%-]+\.deb$/.test(via.deb.url) || !/^[a-f0-9]{40}$/.test(via.deb.sha1)) throw new Error('vendor package address')
   return `set -u
 export DEBIAN_FRONTEND=noninteractive
+${KEEP_SCRIPT}
 DIR=$(mktemp -d /tmp/hp-plex.XXXXXX) || exit 1
 trap 'rm -rf "$DIR"' EXIT
 curl -fsSL --max-time 900 ${shq(via.deb.url)} -o "$DIR/plex.deb" || { echo "could not download the package; nothing was changed"; exit 1; }
@@ -131,9 +158,13 @@ if ! dpkg -i --force-confold "$DIR/plex.deb"; then
   echo "dpkg failed; starting ${PKG} again"; systemctl start ${PKG}.service || true; exit 1
 fi
 systemctl start ${PKG}.service || { echo "${PKG} did not start after the install"; exit 1; }
+echo "$OLD $(date -u +%Y-%m-%dT%H:%M:%SZ)" > ${KEEP}/previous.txt
 echo "installed ${version}"
 `
 }
+
+/** How many GPUs nvidia-smi lists inside the guest (0 when the tool is absent or sees none). */
+export const SMI_SCRIPT = `echo "HP_GPUS=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU ')"`
 
 const identityScript = `curl -s -m 8 http://127.0.0.1:32400/identity 2>/dev/null | sed -n 's/.*version="\\([^"]*\\)".*/\\1/p' | head -1`
 
@@ -171,17 +202,19 @@ command -v curl >/dev/null 2>&1 && echo HP_CURL=1`, { timeoutMs: 40_000 })
     if (Number.isFinite(free) && free < 1024 * 1024) issues.push({ message: `only ${(free / 1024 / 1024).toFixed(1)} GB is free where Plex is installed`, blocking: true })
     const n = parseSessions(r.output)
     if (n === null) issues.push({ message: 'HyperProx could not check whether anyone is watching. Updating restarts Plex and ends every stream for a minute or two.', blocking: false, busy: true })
-    else if (n > 0) issues.push({ message: `${wordsViewers(n)}. Updating restarts Plex and ends their streams for a minute or two. Update anyway, or wait until it is idle.`, blocking: false, busy: true })
+    else if (n > 0) issues.push({ message: `${wordsViewers(n)}. HyperProx does not restart Plex while anyone is watching. Choose Update when idle: it starts by itself as soon as nobody is.`, blocking: false, busy: true, idleOnly: true })
     return issues
   },
 
   async baseline(_install, ctx) {
-    const r = await ctx.run(`echo "HP_NV=$(dpkg -l 2>/dev/null | grep -i nvidia | md5sum | cut -d' ' -f1)"`, { timeoutMs: 20_000 })
-    return { nvidia: /^HP_NV=([a-f0-9]{32})$/m.exec(r.output)?.[1] ?? null }
+    const r = await ctx.run(`echo "HP_NV=$(dpkg -l 2>/dev/null | grep -i nvidia | md5sum | cut -d' ' -f1)"\n${SMI_SCRIPT}`, { timeoutMs: 30_000 })
+    return { nvidia: /^HP_NV=([a-f0-9]{32})$/m.exec(r.output)?.[1] ?? null, gpus: Number(/^HP_GPUS=(\d+)$/m.exec(r.output)?.[1] ?? 0) }
   },
 
   async apply(install, version, ctx): Promise<AppStepResult> {
     const f = install.facts as unknown as PlexFacts
+    const w = parseSessions((await ctx.run(SESSIONS_SCRIPT, { timeoutMs: 30_000 })).output)
+    if (w !== null && w > 0) return { ok: false, message: `${wordsViewers(w)}; Plex was not touched. Use Update when idle.`, restored: true }
     let via: { apt: true } | { deb: { url: string; sha1: string } } = { apt: true }
     if (!f.repo) {
       const rel = parseDownloads(await cachedFetch(u => ctx.fetchJson(u), PLEX_DOWNLOADS))
@@ -221,12 +254,50 @@ command -v curl >/dev/null 2>&1 && echo HP_CURL=1`, { timeoutMs: 40_000 })
       if (now !== before) return { ok: false, message: 'the NVIDIA packages in the guest changed during the update, which an update must never do; check them before using hardware transcoding' }
       notes.push('the NVIDIA packages are exactly as they were')
     }
+    const gpusBefore = Number((baseline as { gpus?: number } | null)?.gpus ?? 0)
+    if (gpusBefore > 0) {
+      const g = Number(/^HP_GPUS=(\d+)$/m.exec((await ctx.run(SMI_SCRIPT, { timeoutMs: 30_000 })).output)?.[1] ?? 0)
+      if (g < gpusBefore) return { ok: false, message: `nvidia-smi lists ${g} of the ${gpusBefore} GPU${gpusBefore === 1 ? '' : 's'} it listed before, so hardware transcoding may be gone; the update is being undone` }
+      notes.push(`nvidia-smi still lists ${g} GPU${g === 1 ? '' : 's'} in the guest`)
+    }
     return { ok: true, message: `Plex ${version} verified`, output: notes.join('\n') }
+  },
+
+  async previous(_install, ctx) {
+    const r = await ctx.run(`P=${KEEP}/previous.txt; V=$(awk '{print $1}' "$P" 2>/dev/null); T=$(awk '{print $2}' "$P" 2>/dev/null)\n[ -n "$V" ] && [ -s "${KEEP}/${PKG}_\${V}_amd64.deb" ] && echo "HP_PREV=$V $T"`, { timeoutMs: 20_000 })
+    const m = /^HP_PREV=(\S+) (\S+)$/m.exec(r.output)
+    return m ? { version: plexVersion(m[1]), at: m[2] } : null
+  },
+
+  async restore(_install, ctx): Promise<AppStepResult> {
+    const prev = await plexProvider.previous!(_install, ctx)
+    if (!prev?.version) return { ok: false, message: 'no previous package is kept, so nothing can be put back' }
+    const r = await ctx.run(`set -u
+export DEBIAN_FRONTEND=noninteractive
+V=$(awk '{print $1}' ${KEEP}/previous.txt)
+DEB="${KEEP}/${PKG}_\${V}_amd64.deb"
+[ -s "$DEB" ] && [ "$(dpkg-deb -f "$DEB" Package)" = ${PKG} ] || { echo "the kept package is missing or is not Plex"; exit 1; }
+OTHERS=$(apt-get -s install --no-install-recommends "$DEB" 2>/dev/null | awk '/^Inst /{print $2}' | grep -v '^${PKG}$' | tr '\\n' ' ')
+if [ -n "$OTHERS" ]; then echo "the package manager would also change: $OTHERS; refusing"; exit 1; fi
+systemctl stop ${PKG}.service || true
+if ! dpkg -i --force-confold "$DEB"; then echo "dpkg failed"; systemctl start ${PKG}.service || true; exit 1; fi
+systemctl start ${PKG}.service || { echo "${PKG} did not start"; exit 1; }
+echo "restored $V"`, { timeoutMs: 600_000 })
+    if (r.code !== 0) return { ok: false, message: (r.output.trim().split('\n').slice(-1)[0] ?? 'the restore failed').slice(0, 200), output: r.output.slice(-4000) }
+    let served = ''
+    for (let i = 0; i < 30; i++) {
+      served = (await ctx.run(identityScript, { timeoutMs: 20_000 })).output.trim()
+      if (plexVersion(served) === prev.version) break
+      await ctx.sleep(4_000)
+    }
+    return plexVersion(served) === prev.version
+      ? { ok: true, message: `Plex ${prev.version} is back and answering` }
+      : { ok: false, message: `the old package is installed but Plex does not answer on ${prev.version} (it says ${served || 'nothing'})` }
   },
 
   rollback(install, snapshot) {
     const old = (install.facts as unknown as PlexFacts).full
-    const by = `Install the old package again: apt-get install --allow-downgrades ${PKG}=${old} (it is still in apt's cache or in the Plex repository). The library and its settings live outside the package.`
-    return snapshot ? `Roll the guest back to the snapshot ${snapshot}. Or, without a roll back: ${by}` : `No snapshot was possible. ${by}`
+    const by = `Install the kept package again: dpkg -i ${KEEP}/${PKG}_${old}_amd64.deb inside the guest (HyperProx's Go back button does this). The library and its settings live outside the package.`
+    return snapshot ? `Roll the guest back to the snapshot ${snapshot}. Or, without a roll back: ${by}` : `No snapshot is possible here (bind-mounted storage). ${by}`
   },
 }

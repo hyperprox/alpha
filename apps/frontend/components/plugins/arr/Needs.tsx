@@ -26,6 +26,7 @@ import { KIND_WORD, type NeedItem, type OtherNeed } from './arr-plain'
 import { VpnNeeds, type VpnState } from './Vpn'
 import { ACT_LABEL, confirmText, kindWord, type Act, type ActResult, type FixChoice, type Health, type Listing, type RequestRow } from './requests-view'
 import { PluginUpdatesLine } from '@/components/updates/PluginUpdates'
+import { IndexerCards } from './Indexers'
 
 /** A finished download the library cannot file (what the page's "stuck imports" reading gives). */
 export type UnfiledImport = Stuck
@@ -109,7 +110,7 @@ export function NeedsView({ needs, failed, health, stuck, unfiled, canAct, onMap
       )}
       {otherShown.length > 0 && (
         <ul className={c.needs} aria-label="Apps and indexers that need you">
-          {otherShown.map(o => (
+          {otherShown.map(o => o.key === 'indexers' ? <IndexerCards key={o.key} canAct={canAct} onGoto={onGoto} /> : (
             <li key={o.key} className={c.need} data-sev="warn">
               <div className={c.needHead}><b className={c.needTitle}>{o.title}</b></div>
               <p className={c.needWhat}>{o.what}</p>

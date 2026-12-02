@@ -410,3 +410,54 @@ test('compose update: a file that really does not read is put back, and the fail
   assert.match(res.message, /Your compose file is back to how it was; Sonarr is still on 4\.0\.20 and running\./)
   assert.doesNotMatch(res.message, /Nothing was rolled back|restore it by hand/i)
 })
+
+// --- plex: idle only, the kept package, the GPU check -------------------------------------------------------------------
+
+const PLEX_INSTALL = { key: 'k', name: 'Plex', installed: '1.43.5.11079', location: '/', runAs: 'root', service: 'plexmediaserver.service', running: true, how: '', facts: { full: '1.43.5.11079-b3b13e506', repo: true } }
+
+test('plex: someone watching makes the update idle-only, and apply refuses without touching Plex', async () => {
+  const pre = await plexProvider.preflight(PLEX_INSTALL, '1.43.6.11200', ctxOf([() => 'HP_SESSIONS=1\nHP_FREE_KB=9999999\nHP_CURL=1']))
+  assert.equal(pre[0].idleOnly, true)
+  assert.match(pre[0].message, /Update when idle/)
+  const ran: string[] = []
+  const ctx = ctxOf([(s) => { ran.push(s); return 'HP_SESSIONS=3' }])
+  const r = await plexProvider.apply(PLEX_INSTALL, '1.43.6.11200', ctx)
+  assert.equal(r.ok, false)
+  assert.equal(r.restored, true)
+  assert.match(r.message, /3 people are watching/)
+  assert.equal(ran.length, 1)
+  assert.doesNotMatch(ran[0], /systemctl stop/)
+})
+
+test('plex: the previous package is kept before anything stops, and the update is refused when no copy can be had', () => {
+  const apt = plexScript('1.43.6.11200', { apt: true })
+  assert.ok(apt.indexOf('hyperprox-plex-previous') < apt.indexOf('systemctl stop'))
+  assert.match(apt, /could not keep a copy of the installed package/)
+  assert.match(apt, /previous\.txt/)
+  const deb = plexScript('1.43.6.11200', { deb: parseDownloads(PLEX_JSON)!.deb! })
+  assert.ok(deb.indexOf('hyperprox-plex-previous') < deb.indexOf('systemctl stop'))
+  assert.doesNotMatch(apt + deb, /nvidia|dkms|headers|lxc/i)
+})
+
+test('plex: the check fails when nvidia-smi no longer lists the GPU', async () => {
+  const outs: Array<(s: string) => string> = [
+    () => 'HP_VER=1.43.6.11200-abcdef123\nHP_ACTIVE=active\nHP_REPO=1',
+    () => '1.43.6.11200-abcdef123',
+    () => 'active\n1.43.6.11200-abcdef123',
+    () => `HP_NV=${'2'.repeat(32)}`,
+    () => 'HP_GPUS=0',
+  ]
+  const bad = await plexProvider.verify(PLEX_INSTALL, '1.43.6.11200', ctxOf(outs), { nvidia: '2'.repeat(32), gpus: 1 })
+  assert.equal(bad.ok, false)
+  assert.match(bad.message, /nvidia-smi lists 0 of the 1 GPU/)
+  const good = await plexProvider.verify(PLEX_INSTALL, '1.43.6.11200', ctxOf([...outs.slice(0, 4), () => 'HP_GPUS=1']), { nvidia: '2'.repeat(32), gpus: 1 })
+  assert.equal(good.ok, true)
+  assert.match(good.output ?? '', /nvidia-smi still lists 1 GPU/)
+})
+
+test('plex: the kept package is reported as the one to go back to', async () => {
+  const none = await plexProvider.previous!(PLEX_INSTALL, ctxOf([() => '']))
+  assert.equal(none, null)
+  const kept = await plexProvider.previous!(PLEX_INSTALL, ctxOf([() => 'HP_PREV=1.43.5.11079-b3b13e506 2026-12-02T20:00:00Z']))
+  assert.deepEqual(kept, { version: '1.43.5.11079', at: '2026-12-02T20:00:00Z' })
+})

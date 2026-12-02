@@ -317,6 +317,8 @@ export interface AppIssue {
   fix?:     AppFix
   /** The warning is "someone is using it right now"; the dialog then offers to wait until it is idle. */
   busy?:    boolean
+  /** With `busy`: the update is refused while it holds (Plex), so the dialog offers only "Update when idle". */
+  idleOnly?: boolean
 }
 
 /** `restored`: the step failed and put everything back as it was (files restored, service untouched): the message says so and nothing needs undoing. */
