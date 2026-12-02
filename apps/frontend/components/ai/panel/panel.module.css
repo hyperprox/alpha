@@ -87,9 +87,11 @@
 .fixGhost { min-height: 38px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: transparent; color: var(--text); cursor: pointer; font: 600 .82rem var(--font-body); }
 
 /* Phone: a floating button and a full-height sheet. */
-.fab { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); z-index: 55;
+.fab { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); z-index: 40;
   width: 52px; height: 52px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); background: var(--surface-raised, var(--surface));
   color: var(--accent); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: var(--shadow), 0 0 16px var(--accent-glow); }
+/* Out of the way of every open dialog: it covered "Make the link" and the buttons of the update dialogs. */
+:global(body):has([aria-modal="true"]) .fab { display: none; }
 .fabDot { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: aipPulse 1.2s ease-in-out infinite; }
 .sheet { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--ground);
   padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); height: 100dvh; }

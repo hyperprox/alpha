@@ -15,13 +15,15 @@ function NodeRow({ n, canReboot, rebootWhy, onReboot, wait }: {
 }) {
   const [all, setAll] = useState(false)
   const { head, more } = pkgSummary(n.pending)
+  const chips = nodeChips(n)
   return (
     <details className="group border-t first:border-t-0" style={{ borderColor: 'var(--hx-line)' }}>
       <summary className="flex min-h-[44px] cursor-pointer list-none flex-wrap items-center gap-2 py-2 [&::-webkit-details-marker]:hidden">
         <span className="group-open:rotate-90" aria-hidden style={{ transition: 'transform 120ms' }}><Chevron open={false} /></span>
         <span className="min-w-0 flex-1 font-semibold" style={{ color: 'var(--text-bright)', overflowWrap: 'anywhere' }}>{n.node}</span>
-        <span className="flex flex-wrap gap-1">
-          {nodeChips(n).map(c => <Badge key={c.label} tone={c.tone} title={c.title}>{c.label}</Badge>)}
+        {/* Few chips sit at the right of the name; many (titan7 has four) take their own line under it on a phone. */}
+        <span className={`flex flex-wrap gap-1 ${chips.length > 2 ? 'basis-full pl-6 sm:basis-auto sm:pl-0' : 'ml-auto justify-end'}`}>
+          {chips.map(c => <Badge key={c.label} tone={c.tone} title={c.title}>{c.label}</Badge>)}
         </span>
       </summary>
       <div className="space-y-2 pb-3 pl-5 text-sm" style={{ color: 'var(--text-soft)' }}>

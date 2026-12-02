@@ -24,7 +24,7 @@ function GuestRow({ g, targets, disabled, onUpdate, onAppUpdated }: { g: Updates
     <details className="group rounded-md border open:md:col-span-2" style={{ borderColor: 'var(--border-dim)' }}>
       <summary className="flex min-h-[44px] cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-2 py-1 md:min-h-[32px] [&::-webkit-details-marker]:hidden">
         <span className="group-open:rotate-90" aria-hidden style={{ transition: 'transform 120ms' }}><Chevron open={false} /></span>
-        <span className="min-w-0 flex-1 truncate text-sm" title={g.name}>
+        <span className="min-w-0 basis-[calc(100%-1.75rem)] break-words text-sm sm:flex-1 sm:basis-0 sm:truncate" title={g.name}>
           <span className="font-semibold" style={{ color: 'var(--text-bright)' }}>{g.name}</span>{' '}
           <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{g.type === 'lxc' ? 'ct' : 'vm'} {g.vmid}</span>
         </span>
@@ -97,6 +97,11 @@ export function GuestRows({ guests, targets, disabled, onUpdate, onAppUpdated, o
 }) {
   const managed = guests.filter(g => g.managed).sort(guestOrder)
   const skipped = guests.filter(g => !g.managed).sort((a, b) => a.node.localeCompare(b.node) || a.vmid - b.vmid)
+  // Why they are skipped, counted by reason, so the closed list already says something.
+  const reasons = new Map<string, number>()
+  for (const g of skipped) { const t = skipReason(g).text.split(/[:,(]/)[0].trim(); reasons.set(t, (reasons.get(t) ?? 0) + 1) }
+  const top = [...reasons.entries()].sort((a, b) => b[1] - a[1])
+  const skippedWhy = top.slice(0, 2).map(([t, n]) => `${n} ${t.charAt(0).toLowerCase()}${t.slice(1)}`).join(', ') + (top.length > 2 ? ', and more' : '')
   return (
     <div>
       <p className="mb-2 font-mono text-xs" style={{ color: 'var(--text-muted)' }}>{guestSummary(managed)}</p>
@@ -110,7 +115,7 @@ export function GuestRows({ guests, targets, disabled, onUpdate, onAppUpdated, o
       ))}
       {skipped.length > 0 && (
         <details className="border-t pt-1" style={{ borderColor: 'var(--hx-line)' }}>
-          <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>Skipped ({skipped.length})</summary>
+          <summary className="min-h-[44px] cursor-pointer py-2 text-sm font-semibold" style={{ color: 'var(--text-muted)' }}>Skipped ({skipped.length}){skippedWhy ? <span className="ml-2 font-normal">{skippedWhy}</span> : null}</summary>
           <ul className="space-y-2 pb-2">
             {skipped.map(g => {
               const r = skipReason(g)

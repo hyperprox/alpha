@@ -118,7 +118,7 @@ export function UpdatesHero(p: HeroProps) {
         </div>
       )}
 
-      {done && <p className="border-t pt-3 text-sm" style={{ color: 'var(--text-soft)', borderColor: 'var(--hx-line)' }}>{done}</p>}
+      {done && <p className="border-t pt-3 text-sm" style={{ color: 'var(--text-soft)', borderColor: 'var(--hx-line)' }}>{done}{n.behind > 0 && !p.reading ? ' Newer updates have come out since.' : ''}</p>}
     </section>
   )
 }

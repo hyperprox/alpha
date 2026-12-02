@@ -171,7 +171,7 @@ export function SelfUpdatePanel() {
     <div id="hyperprox">
       <Panel title="HyperProx" right={st && !editing && (
         <div className="flex flex-wrap gap-2">
-          <Btn small onClick={() => void checkNow()} disabled={busy || running}>Check now</Btn>
+          <Btn small onClick={() => void checkNow()} disabled={busy || running}>Check for a HyperProx update</Btn>
           <Btn small onClick={() => void openRollback()} disabled={busy || running} title="Switch back to the build kept from before the last update. Nothing is rebuilt and the database is not changed.">Roll back to previous version</Btn>
           <Btn small onClick={() => setEditing(structuredClone(st.settings))} disabled={running}>Settings</Btn>
         </div>
@@ -274,7 +274,7 @@ function Offer({ av, onPreview, busy }: { av: Available; onPreview: () => void; 
         </>
       ) : (
         <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          No notes for this update yet. It brings {av.totalCommits} change{av.totalCommits === 1 ? '' : 's'}{av.changelog && !av.changelog.read ? ' (the notes could not be read just now; Check now tries again)' : ''}.
+          No notes for this update yet. It brings {av.totalCommits} change{av.totalCommits === 1 ? '' : 's'}{av.changelog && !av.changelog.read ? ' (the notes could not be read just now; Check for a HyperProx update tries again)' : ''}.
         </p>
       )}
     </div>
@@ -373,7 +373,7 @@ function SettingsForm({ s, locks, autoBlocked, onChange, onSave, onCancel, busy 
   return (
     <div className="space-y-3 rounded-md border p-3 text-sm" style={{ borderColor: 'var(--border-soft)' }}>
       <label className="flex flex-wrap items-center gap-2">Channel
-        <select value={s.channel} style={input} onChange={e => set({ channel: e.target.value as Channel, autoInstall: e.target.value === 'alpha' ? false : s.autoInstall })}>
+        <select value={s.channel} className="w-full min-w-0" style={{ ...input, maxWidth: '100%' }} onChange={e => set({ channel: e.target.value as Channel, autoInstall: e.target.value === 'alpha' ? false : s.autoInstall })}>
           <option value="stable">Stable: full releases only</option>
           <option value="beta">Beta: releases including pre-releases</option>
           <option value="alpha">Developer: track main (every commit, unreleased)</option>

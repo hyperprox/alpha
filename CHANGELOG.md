@@ -21,6 +21,16 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-02 — Update now no longer hangs, and the Updates numbers agree
+### Fixed
+- Pressing Update now no longer sits on "Reading the machines…". It uses the check you just ran, so the plan appears within a few seconds. If HyperProx really does have to read the machines, the button shows how long it has been, and after a minute and a half it stops with a clear message, and nothing is changed.
+    - Technical: `updateNow` reads `GET /api/updates/targets` from the cache instead of forcing `?refresh=1`; the read gives up after 90 s and reports it.
+- The headline, the Nodes list and the Guests list now come from the same check. Before, a check that finished after the page was opened could leave "12 machines have updates" above "0 of 5 behind". The "last update finished" line also says newer updates have come out when machines are behind.
+- On a phone the floating AI button no longer covers the buttons of a dialog (it hides while one is open) or the last buttons on a page.
+### Improved
+- Guest names on a phone are shown in full, with the badges under them, instead of being cut to "ru…" and "se…". A node with many badges (such as the one that runs HyperProx) shows them on their own line.
+- The two "Check now" buttons say what they check: "Check machines now" and "Check for a HyperProx update". The HyperProx card now comes after the machines, and the Skipped list says why guests were skipped before you open it. The channel choice in the HyperProx settings no longer runs off the edge of a phone.
+
 ## 2026-12-02 — Failing indexers can be fixed from the card, and Plex updates safely
 ### New
 - A failing indexer on the Arr Stack's "Needs you" tab now says why it is failing (a Cloudflare check, too many requests, a timeout, the site down) and has buttons on the card itself: Test again, Use FlareSolverr, Pause for a few days, Turn off, Remove, and Find a replacement. Each one asks first, is written to the audit log, and reads the result back from Prowlarr.

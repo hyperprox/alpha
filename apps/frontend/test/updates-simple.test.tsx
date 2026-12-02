@@ -91,6 +91,18 @@ test('nothing to update after a full check says so and never asks or starts', as
   assert.equal(await updateNow(deps({ log, readSelection: async () => [] })), 'up-to-date')
   assert.ok(log.includes(`say:${UP_TO_DATE_TEXT}`)); assert.ok(!log.includes('confirm') && !log.some(l => l.startsWith('start')) && !log.includes('preview'))
 })
+test('a read that does not finish in time ends with a plain message and starts nothing', async () => {
+  const log: string[] = []
+  assert.equal(await updateNow(deps({ log, readSelection: async () => null })), 'nothing')
+  assert.ok(log.some(l => /^say:Reading the machines is taking longer than it should\. Nothing was changed\. Press Update now to try again\./.test(l)))
+  assert.ok(!log.includes('preview') && !log.includes('confirm') && !log.some(l => l.startsWith('start')))
+})
+test('the last-update line admits newer updates when machines are behind', () => {
+  const lastJob = job([step('a', 'ok')], 'done', { finishedAt: mins(2) })
+  const behind = renderToStaticMarkup(<UpdatesHero {...heroProps({ lastJob, numbers: { behind: 12, securityMachines: 6, securityPackages: 66, total: 28 } })} />)
+  assert.match(behind, /Newer updates have come out since/)
+  assert.doesNotMatch(renderToStaticMarkup(<UpdatesHero {...heroProps({ lastJob })} />), /Newer updates have come out since/)
+})
 test('nothing to update after a partial check does not claim everything is current', async () => {
   const log: string[] = []
   const r = await updateNow(deps({ log, readSelection: async () => [], rowAfter: async () => row({ result: 'partial', unread: ['x'] }) }))

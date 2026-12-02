@@ -231,6 +231,17 @@ export default function UpdatesPage() {
     wasChecking.current = !!check?.running
   }, [check?.running, check, loadInventory, loadPlan])
 
+  // One source of truth: the Nodes and Guests lists come from the same read as the headline. A page opened after a check
+  // that finished since its last read (a scheduled one, or one started elsewhere) reads the lists again, once, so
+  // "12 have updates" is never shown beside "0 of 5 behind".
+  const invAt = inv?.refreshedAt ?? null
+  const reconciled = useRef<string | null>(null)
+  useEffect(() => {
+    if (!checkAt || !invAt || check?.running) return
+    const key = `${checkAt}|${invAt}`
+    if (Date.parse(checkAt) > Date.parse(invAt) && reconciled.current !== key) { reconciled.current = key; void loadInventory(false) }
+  }, [checkAt, invAt, check?.running, loadInventory])
+
   useEffect(() => { if (allowed) loadPlan() }, [allowed, loadPlan])
 
   // A ticked row the tree no longer offers (its update landed, or it can no longer be chosen) is unticked.
@@ -495,8 +506,17 @@ export default function UpdatesPage() {
     }
     return false
   }
-  const readSelection = async (): Promise<string[]> => {
-    const t = await apiRead<UpdatesTargetTree>('/api/updates/targets?refresh=1')
+  const READ_WAIT_MS = 2000
+  const READ_GIVE_UP_S = 90
+  const readSelection = async (): Promise<string[] | null> => {
+    // No forced re-read: the check that just ran (or was found fresh) already holds the machines, so this answers at once.
+    // Only when the server is still reading does it wait, saying how long it has been, and it gives up after a minute and a half.
+    const began = Date.now()
+    const t = await apiRead<UpdatesTargetTree>('/api/updates/targets', 'GET', undefined, {
+      everyMs: READ_WAIT_MS, maxTries: Math.ceil(READ_GIVE_UP_S * 1000 / READ_WAIT_MS),
+      onReading: () => setPhase(`Reading the machines… ${Math.round((Date.now() - began) / 1000)} s`),
+    })
+    if (t.ok && (t.body as { reading?: boolean } | null)?.reading) return null
     if (!t.ok || !t.body) { setNotice({ tone: 'crit', text: plainRefusal(t, 'read the machines') }); return [] }
     freshTree.current = t.body
     setTree(t.body); setTreeErr(null)
@@ -593,7 +613,6 @@ export default function UpdatesPage() {
       <ClusterHeader c={cluster} />
 
       {/* The HyperProx application itself (its version, its releases, roll back): not on a remote's page, and not the container's packages (those are the guests below). */}
-      {parts.selfUpdate && <SelfUpdatePanel />}
 
 
       <UpdatesHero eyebrow="Updates" tag={tag} status={shown} numbers={numbers} reading={(!inv || holding) && !live} partial={!!live} progress={liveProgress} onSkip={key => void skipMachine(key)}
@@ -652,11 +671,14 @@ export default function UpdatesPage() {
       {policyOpen && inv && <PolicyEditor guests={inv.guests} nodes={inv.nodes} focusVmid={policyOpen.vmid} onClose={() => setPolicyOpen(null)} onChanged={() => void loadInventory(true)} />}
 
       <ScheduleCard lines={scheduleLines({ policy, auto, reboots, remote })} tag={tag} showSelf={parts.selfUpdate}
-        checkLabel={check?.running ? 'Checking…' : 'Check now'} canCheck={canCheck}
+        checkLabel={check?.running ? 'Checking…' : 'Check machines now'} canCheck={canCheck}
         checkWhy={manualWait ? `Manual checks are at least 15 minutes apart; the next can start ${fmtTime(check?.manualAfter)}.` : jobActive ? 'A job is already active.' : undefined}
         onCheck={() => void checkNow()} canEdit={!jobActive}
         auto={!remote && auto ? { enabled: auto.enabled, line: autoInstallLine(auto.time, reboots) } : null} onToggleAuto={on => void toggleAuto(on)}
         reboots={remote ? null : reboots} busy={busy} onSaveReboots={s => void saveReboots(s)} />
+
+      {/* The HyperProx application's own card comes after the machines: the cluster is what this page is for. */}
+      {parts.selfUpdate && <SelfUpdatePanel />}
 
       <details open={advanced} onToggle={e => setAdvanced((e.currentTarget as HTMLDetailsElement).open)}>
         <summary className="cursor-pointer select-none py-2 text-sm font-semibold" style={{ color: 'var(--text-soft)' }}>Advanced</summary>

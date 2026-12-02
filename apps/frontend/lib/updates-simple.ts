@@ -186,8 +186,8 @@ export interface UpdateNowDeps {
   now?: () => number
   /** Start a check and wait until it has finished (resolves false when it could not run). */
   checkAndWait: () => Promise<boolean>
-  /** Re-read the machines and give back the ids "Update everything" would run (empty when nothing). */
-  readSelection: () => Promise<string[]>
+  /** Read the machines (the check just made, or just found fresh, already holds them) and give back the ids "Update everything" would run (empty when nothing; null when the read did not finish in time). */
+  readSelection: () => Promise<string[] | null>
   /** The row after the check (reads it again). */
   rowAfter: () => Promise<UpdatesCheckCluster | null>
   /** The plan these ids would run (read-only), with the hash the run is confirmed against; null when it cannot be read. */
@@ -214,6 +214,7 @@ export async function updateNow(d: UpdateNowDeps): Promise<UpdateNowResult> {
     d.phase('Reading the machines…')
     const row = await d.rowAfter()
     const ids = await d.readSelection()
+    if (ids === null) { d.say('Reading the machines is taking longer than it should. Nothing was changed. Press Update now to try again.', 'warn'); return 'nothing' }
     if (!ids.length) {
       if (freshness(row, d.now?.() ?? Date.now()) === 'fresh') { d.say(UP_TO_DATE_TEXT, 'info'); return 'up-to-date' }
       d.say('Nothing could be read to update yet. See why in Advanced, then try again.', 'warn')
