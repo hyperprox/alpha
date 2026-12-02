@@ -59,6 +59,7 @@ import type { UpdatesJobStatus } from './types'
 import type { NotifyEventInput, Severity } from '../notify/types'
 import { leftLine, parseLeft, leftSentence, isBehind, splitHeld, type LeftBehind } from './behind'
 import { auditBy } from '../http/request-actor'
+import { itemLines } from './item-lines'
 
 export class PolicyRequiredError extends Error {
   constructor(detail?: string) {
@@ -2254,8 +2255,12 @@ export class UpdatesRunner {
     await this.announce({
       type: 'updates.job.finished', severity, title,
       lines: [
-        `${count('ok')} steps ok, ${count('skipped')} skipped, ${count('failed')} failed.`,
-        ...(rep.changed.length ? [`Updated: ${rep.changed.map(c => `${c.target} (${c.packages})`).join(', ')}.`] : ['Nothing was updated.']),
+        // Items (a guest, a node, one app) when the run has them: counted and named, with the reason for each that failed.
+        // Steps only for a run without items.
+        ...(rep.items?.length ? itemLines(rep.items) : [
+          `${count('ok')} steps ok, ${count('skipped')} skipped, ${count('failed')} failed.`,
+          ...(rep.changed.length ? [`Updated: ${rep.changed.map(c => `${c.target} (${c.packages})`).join(', ')}.`] : ['Nothing was updated.']),
+        ]),
         ...(rep.leftBehind ?? []).map(l => isBehind(l) ? `Still behind: ${leftSentence(l)}.` : `Held by policy, not behind: ${l.target} (${l.heldByPolicy.join(', ')}).`),
         ...safety.map(x => `${x.target}: ${withoutSafetyNote(x.detail) || x.action} ${x.reason}`),
         ...(reason && status !== 'done' ? [`${reason.replace(/\.$/, '')}.`] : []),
