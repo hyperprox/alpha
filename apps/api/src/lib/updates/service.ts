@@ -112,7 +112,7 @@ export class UpdatesServices {
     const loadPolicy = remote ? () => policyForCluster(d.loadPolicy(), ref) : d.loadPolicy
     const connection = remote ? () => (d.connection ?? connectionKey)(id) : undefined
     const store = new ScopedStore(d.store, { cluster: ref, connection, nameOf: x => clusterRow(x)?.name ?? null })
-    const snapshots = d.snapshots === undefined ? (d.exec ? null : new FileInventorySnapshots()) : d.snapshots
+    const snapshots = d.snapshots === undefined ? (d.exec || d.remoteExec ? null : new FileInventorySnapshots()) : d.snapshots
     let cached: UpdatesInventory | null = null
     let reading: Promise<UpdatesInventory> | null = null
     // The copy in `cached` came from disk after a restart: one background read follows, whatever asks first.
