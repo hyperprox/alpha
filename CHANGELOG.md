@@ -30,6 +30,7 @@ know or do before they install. Newest entry at the top.
 - Built-in graphics have no temperature or power sensor of their own on some chips. The Temp dial then shows the processor package temperature, and AMD chips that only report whole-chip power show it labelled "Package". A figure a chip does not give is an empty "not reported" dial with the reason, never a broken one.
 ### Fixed
 - A GPU can no longer appear twice in the list, and every card now has a "Used by" line.
+- The GPU cards stay where they are between refreshes: dedicated cards first, then by server name, each card keeps its dials and lines (a missing figure says "not reported" in place), and one slow answer no longer flips a card to "not monitored".
 - The dial's screen-reader label now reads the value shown (such as 41 W) instead of the percentage of the dial.
     - Technical: new `lib/gpu-detail.ts` reads nvidia-smi (`--query-gpu`, `pmon -s um`) and DRM fdinfo through the existing node login, read-only, cached 10 seconds; `lib/gpu-live.ts` adds RAPL package power, coretemp/k10temp package temperature, per-card NVIDIA power and a one-hour `query_range` history; the card is `GpuRow` in `GpuCard.tsx` for every vendor.
 

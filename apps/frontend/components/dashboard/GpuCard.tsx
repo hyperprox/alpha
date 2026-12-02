@@ -8,7 +8,7 @@ import { CardTitle } from '@/components/dashboard/CardTitle'
 import { styles as vs } from '@/components/visual/kit'
 import {
   shortGpuLabel, whereLine, guestsLine, primaryNvidia, hasFigures, sizeShort, pctOfTotal, missingWhy,
-  dialsFor, withNvidiaInfo, clocksLine, pcieLine, procLine, uniqueGpus, type Dial,
+  dialsFor, withNvidiaInfo, clocksLine, pcieLine, procLine, uniqueGpus, orderGpus, lineSlots, type Dial,
   type NodeGPUStatus, type GpuLiveFigures, type GpuGuestRef,
 } from '@/lib/gpu-card'
 
@@ -80,11 +80,11 @@ function dialColor(d: Dial, vendor: string): string {
 /** One dial with its caption and the last hour under it. Three of these fit across a phone. */
 export function DialCell({ d, vendor, size = 84 }: { d: Dial; vendor: string; size?: number }) {
   return (
-    <div className="flex flex-col items-center min-w-0" title={d.why} data-dial={d.key} data-missing={d.value === null ? 'true' : undefined}>
+    <div className="flex flex-col items-center min-w-0" style={{ minHeight: 140 }} title={d.why} data-dial={d.key} data-missing={d.value === null ? 'true' : undefined}>
       {d.value === null
         ? <NoDial label={d.label} size={size}/>
         : <Speedometer value={d.value} label={d.label} unit={d.unit} size={size} color={dialColor(d, vendor)} max={d.max} caption={d.caption ?? undefined}/>}
-      {d.history.length >= 2 && <div data-spark={d.key} aria-label={`${d.label}, last hour`}><Sparkline data={d.history} color={dialColor(d, vendor)} width={size} height={16} baseline={d.key === 'temp' ? 'min' : 'zero'}/></div>}
+      <div style={{ height: 16, width: size }} data-spark={d.history.length >= 2 ? d.key : undefined} aria-label={d.history.length >= 2 ? `${d.label}, last hour` : undefined}>{d.history.length >= 2 && <Sparkline data={d.history} color={dialColor(d, vendor)} width={size} height={16} baseline={d.key === 'temp' ? 'min' : 'zero'}/>}</div>
     </div>
   )
 }
@@ -104,12 +104,16 @@ export function GpuDials({ type, live, vendor }: { type: string; live: GpuLiveFi
         {dials.map(d => <DialCell key={d.key} d={d} vendor={vendor}/>)}
       </div>
       <div className="mt-3 space-y-0.5">
-        {lines.filter(l => l[1]).map(([k, v, warn]) => (
-          <div key={k} className="flex gap-2 text-xs font-mono" data-line={k.toLowerCase()}>
-            <span className="text-gray-500 uppercase tracking-wider shrink-0" style={{ fontSize: 11, width: 58 }}>{k}</span>
-            <span className="min-w-0 break-words" style={{ color: warn ? 'var(--warn-2)' : 'var(--text-bright)' }}>{v}</span>
-          </div>
-        ))}
+        {lineSlots(live.kind).map(k => {
+          const e = lines.find(l => l[0] === k)
+          const v = e?.[1] ?? null
+          return (
+            <div key={k} className="flex gap-2 text-xs font-mono" data-line={k.toLowerCase()} data-missing={v === null ? 'true' : undefined} style={{ minHeight: 16 }}>
+              <span className="text-gray-500 uppercase tracking-wider shrink-0" style={{ fontSize: 11, width: 58 }}>{k}</span>
+              <span className="min-w-0 break-words" style={{ color: v === null ? 'var(--text-dimmer)' : e?.[2] ? 'var(--warn-2)' : 'var(--text-bright)' }}>{v ?? 'not reported'}</span>
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -202,8 +206,7 @@ export function GPUPanel({ gpu, gpuStatus }: { gpu: GPUInfoFull | null; gpuStatu
   if (gpu || anyReachable) {
     const home = gpu ? primaryNvidia(allGPUs, gpu.name) : null
     // The NVIDIA card the panel reads directly comes first; every GPU appears exactly once.
-    const rows = allGPUs.flatMap(n => n.gpus.map((g, index) => ({ node: n.node, g, reachable: n.reachable, info: home && home.node === n.node && home.index === index ? gpu : null, first: !!home && home.node === n.node && home.index === index })))
-    rows.sort((a, b) => Number(b.first) - Number(a.first) || Number(b.reachable) - Number(a.reachable))
+    const rows = orderGpus(allGPUs.flatMap(n => n.gpus.map((g, index) => ({ node: n.node, g, reachable: n.reachable, info: home && home.node === n.node && home.index === index ? gpu : null }))))
     const color = gpu ? 'var(--violet)' : 'var(--good)'
     return (
       <section className={vs.panel} aria-label="GPU">
@@ -211,7 +214,7 @@ export function GPUPanel({ gpu, gpuStatus }: { gpu: GPUInfoFull | null; gpuStatu
           <CardTitle title="GPU" accent={color}
             badge={gpu ? undefined : <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ background: `${alpha(color, 8)}`, color, border: `1px solid ${alpha(color, 19)}` }}>ACTIVE</span>}/>
         </div>
-        <GpuList rows={rows.map(({ first: _f, ...r }) => r)}/>
+        <GpuList rows={rows}/>
       </section>
     )
   }

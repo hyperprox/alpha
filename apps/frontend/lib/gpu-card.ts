@@ -209,3 +209,19 @@ export function uniqueGpus<T extends { node: string; gpus: Array<{ pciId?: strin
   }
   return out
 }
+
+/**
+ * One fixed order for the card list, whatever order the cluster answered in and whether a node answered this time:
+ * dedicated GPUs first, then by node name, then by PCI address. Same input set, same order, every poll.
+ */
+export function orderGpus<T extends { node: string; g: { dedicated: boolean; pciId?: string } }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) =>
+    Number(b.g.dedicated) - Number(a.g.dedicated)
+    || a.node.localeCompare(b.node)
+    || String(a.g.pciId ?? '').localeCompare(String(b.g.pciId ?? '')))
+}
+
+/** The detail lines a GPU of this kind always has, so a figure that comes and goes never moves the card. */
+export function lineSlots(kind: string): string[] {
+  return kind === 'nvidia' ? ['Clocks', 'State', 'Link', 'Encoder'] : kind === 'amd' ? ['Clocks', 'Memory'] : ['Clocks']
+}

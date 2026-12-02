@@ -46,15 +46,21 @@ export async function detectNodeGPUs(nodeName: string, client: ProxmoxClient): P
     const seen = new Set<string>()
     // One row per PCI address: a repeated row must not become a second card.
     const displays = pci.filter((d: any) => /^0x03/i.test(String(d.class ?? ''))).filter((d: any) => { const k = String(d.id ?? ''); if (!k) return true; if (seen.has(k)) return false; seen.add(k); return true })
-    return hardware.classifyPci(displays).map((g, i) => ({
+    const found = hardware.classifyPci(displays).map((g, i) => ({
       node: nodeName, type: typeOf(g), vendor: g.vendor, deviceName: g.name, deviceId: g.id.split(':')[1] ?? '',
       pciId: displays.find((d: any) => `${String(d.vendor).replace(/^0x/, '')}:${String(d.device).replace(/^0x/, '')}`.toLowerCase() === g.id)?.id ?? displays[i]?.id ?? '',
       dedicated: g.kind === 'dedicated',
     }))
+    // One classification per device: the first good answer is kept, so a later hiccup never turns a card into "no GPU".
+    if (found.length) known.set(nodeName, found)
+    return found.length ? found : known.get(nodeName) ?? []
   } catch {
-    return []
+    return known.get(nodeName) ?? []
   }
 }
+
+/** The last good GPU list of each node. */
+const known = new Map<string, NodeGPU[]>()
 
 
 // Where each vendor's figures are served. AMD's come from node_exporter's drm collector, on its own port.
@@ -91,7 +97,7 @@ export const gpuRoutes: FastifyPluginAsync = async (fastify) => {
     const found = await Promise.all(names.map(n => detectNodeGPUs(n, client)))
     const withGpu = names.filter((_, i) => found[i].length > 0)
     const more = await extras(client, withGpu, addrs)
-    return Promise.all(names.map((n, i) => statusFor(n, client, addrs, more, found[i])))
+    return sortNodeStatus(await Promise.all(names.map((n, i) => statusFor(n, client, addrs, more, found[i]))))
   }))
 }
 
@@ -123,7 +129,11 @@ async function statusFor(node: string, client: ProxmoxClient, addrs: Record<stri
   const port = EXPORTER_PORTS[gpu.type]
   const rich = (list: NodeGPU[], reachable: boolean) => withLiveAndGuests(list, reachable ? more.live : null, more.guests, reachable ? { detail: more.detail, history: more.history } : {})
   if (!port) return { node, reachable: false, gpus: rich(gpus, false), port: null, install: SETUP_HINT }
-  const reachable = await reachableAt(addrs[node] ?? node, port)
+  // An exporter that answered in the last minute and a half still counts: one slow answer must not flip the card to "not monitored".
+  const up = await reachableAt(addrs[node] ?? node, port)
+  const upKey = `${node}:${port}`
+  if (up) lastUp.set(upKey, Date.now())
+  const reachable = up || Date.now() - (lastUp.get(upKey) ?? 0) < 90_000
   return { node, reachable, gpus: rich(gpus, reachable), port, install: reachable ? null : SETUP_HINT }
 }
 
@@ -146,3 +156,15 @@ function reachableAt(host: string, port: number): Promise<boolean> {
     s.connect(port, host)
   })
 }
+
+/**
+ * One fixed order, whatever order Proxmox listed the nodes in: nodes with a dedicated GPU first, then by node name;
+ * inside a node, dedicated first, then by PCI address. The list used to follow Proxmox's node order, which changes
+ * between calls, so cards jumped about on every refresh.
+ */
+export function sortNodeStatus<T extends { node: string; gpus: Array<{ dedicated: boolean; pciId?: string }> }>(list: T[]): T[] {
+  const rank = (n: T) => (n.gpus.some(g => g.dedicated) ? 0 : 1)
+  const gpus = (a: T) => [...a.gpus].sort((x, y) => Number(y.dedicated) - Number(x.dedicated) || String(x.pciId ?? '').localeCompare(String(y.pciId ?? '')))
+  return list.map(n => ({ ...n, gpus: gpus(n) })).sort((a, b) => rank(a) - rank(b) || a.node.localeCompare(b.node))
+}
+const lastUp = new Map<string, number>()

@@ -164,3 +164,17 @@ test('withLiveAndGuests attaches history and processes to the right GPU, and tre
   assert.deepEqual(out[0].live?.history?.load, [4, 5])
   assert.deepEqual(out[0].live?.procs, [])
 })
+
+test('the GPU list order is fixed whatever order Proxmox lists the nodes in, and a GPU keeps its figures when sorted', async () => {
+  const { sortNodeStatus } = await import('../src/routes/gpu')
+  const mk = (node: string, dedicated: boolean, pciId = '0000:00:02.0') => ({ node, gpus: [{ dedicated, pciId, live: { busy: node.length } }] })
+  const nodes = [mk('n1', false, '0000:05:00.0'), mk('n7', true, '0000:42:00.0'), mk('n4', false), mk('n2', false), mk('n3', false)]
+  const want = ['n7', 'n1', 'n2', 'n3', 'n4']
+  let seed = 3
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  for (let i = 0; i < 10; i++) {
+    const out = sortNodeStatus([...nodes].sort(() => rnd() - 0.5))
+    assert.deepEqual(out.map(n => n.node), want)
+    assert.equal((out[1].gpus[0] as any).live.busy, 2, 'figures stay with their GPU')
+  }
+})

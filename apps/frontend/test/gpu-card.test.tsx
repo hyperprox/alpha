@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { GPUPanel, GpuRow, type GPUInfoFull } from '../components/dashboard/GpuCard'
 import {
-  guestsLine, primaryNvidia, sizeShort, hasFigures, whereLine, dialsFor, withNvidiaInfo, powerScale, clocksLine, pcieLine, procLine, uniqueGpus,
+  guestsLine, primaryNvidia, sizeShort, hasFigures, whereLine, orderGpus, dialsFor, withNvidiaInfo, powerScale, clocksLine, pcieLine, procLine, uniqueGpus,
   type NodeGPUStatus, type GpuLiveFigures,
 } from '../lib/gpu-card'
 
@@ -185,4 +185,43 @@ test('helpers', () => {
   const merged = withNvidiaInfo(null, NV)!
   assert.equal(merged.busy, 18); assert.equal(merged.powerLimitW, 180); assert.equal(merged.procs![0].guest, 'media')
   assert.equal(withNvidiaInfo(nvLive, null), nvLive)
+})
+
+test('ten polls with the nodes in a different order and figures coming and going: same card order, same dial slots', () => {
+  const order = (html: string) => [...html.matchAll(/data-gpu-row="([^"]+)"/g)].map(m => m[1])
+  const slots = (html: string, node: string) => [...rowOf(html, node).matchAll(/data-dial="(\w+)"/g)].map(m => m[1]).join(',')
+  let seed = 7
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const base = status()
+  const first = renderToStaticMarkup(<GPUPanel gpu={NV} gpuStatus={base}/>)
+  const wantOrder = order(first)
+  assert.deepEqual(wantOrder, ['node-c', 'node-a', 'node-b'], 'dedicated first, then by node name')
+  const wantSlots = Object.fromEntries(wantOrder.map(n => [n, slots(first, n)]))
+  for (let i = 0; i < 10; i++) {
+    const shuffled = [...base].sort(() => rnd() - 0.5)
+    const poll = shuffled.map(n => ({ ...n, gpus: n.gpus.map(g => {
+      const l: any = { ...g.live }
+      for (const k of ['tempC', 'powerW', 'freqMHz', 'encPct', 'fanPct', 'history', 'procs']) if (rnd() < 0.4) l[k] = null
+      return { ...g, live: l }
+    }) }))
+    const html = renderToStaticMarkup(<GPUPanel gpu={rnd() < 0.5 ? NV : null} gpuStatus={poll}/>)
+    assert.deepEqual(order(html), wantOrder, `poll ${i}: order`)
+    for (const n of wantOrder) assert.equal(slots(html, n), wantSlots[n], `poll ${i}: ${n} keeps its dial slots`)
+    // the detail lines keep their slots too: a missing figure says "not reported" in place
+    assert.equal(count(rowOf(html, 'node-c'), /data-line=/g), 4)
+  }
+  // the classification of a GPU is its own: the AMD APU is Built-in on every poll
+  assert.match(rowOf(first, 'node-b'), /Built-in/)
+})
+
+test('a node whose exporter answers slowly does not move its card: unreachable keeps its place in the order', () => {
+  const s = status(); s[1].reachable = false
+  const html = renderToStaticMarkup(<GPUPanel gpu={NV} gpuStatus={s}/>)
+  assert.deepEqual([...html.matchAll(/data-gpu-row="([^"]+)"/g)].map(m => m[1]), ['node-c', 'node-a', 'node-b'])
+})
+
+test('orderGpus: dedicated, then node, then PCI address', () => {
+  const r = (node: string, dedicated: boolean, pciId: string) => ({ node, g: { dedicated, pciId } })
+  assert.deepEqual(orderGpus([r('b', false, '0000:05:00.0'), r('a', false, '0000:06:00.0'), r('a', false, '0000:00:02.0'), r('z', true, '0000:01:00.0')]).map(x => `${x.node}${x.g.pciId}`),
+    ['z0000:01:00.0', 'a0000:00:02.0', 'a0000:06:00.0', 'b0000:05:00.0'])
 })
