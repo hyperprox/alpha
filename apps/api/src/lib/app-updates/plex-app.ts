@@ -166,7 +166,8 @@ echo "installed ${version}"
 /** How many GPUs nvidia-smi lists inside the guest (0 when the tool is absent or sees none). */
 export const SMI_SCRIPT = `echo "HP_GPUS=$(nvidia-smi -L 2>/dev/null | grep -c '^GPU ')"`
 
-const identityScript = `curl -s -m 8 http://127.0.0.1:32400/identity 2>/dev/null | sed -n 's/.*version="\\([^"]*\\)".*/\\1/p' | head -1`
+/** The version on the MediaContainer element only: the XML declaration above it also says version="1.0". */
+export const identityScript = `curl -s -m 8 http://127.0.0.1:32400/identity 2>/dev/null | sed 's/>/>\\n/g' | grep '<MediaContainer' | sed -n 's/.*[[:space:]]version="\\([^"]*\\)".*/\\1/p' | head -1`
 
 export const plexProvider: AppUpdateProvider = {
   id: 'plex',
@@ -297,7 +298,7 @@ echo "restored $V"`, { timeoutMs: 600_000 })
 
   rollback(install, snapshot) {
     const old = (install.facts as unknown as PlexFacts).full
-    const by = `Install the kept package again: dpkg -i ${KEEP}/${PKG}_${old}_amd64.deb inside the guest (HyperProx's Go back button does this). The library and its settings live outside the package.`
+    const by = `Use the Go back button on Plex's Updates card: HyperProx installs the kept package (${old}) again and checks it. The library and its settings live outside the package.`
     return snapshot ? `Roll the guest back to the snapshot ${snapshot}. Or, without a roll back: ${by}` : `No snapshot is possible here (bind-mounted storage). ${by}`
   },
 }

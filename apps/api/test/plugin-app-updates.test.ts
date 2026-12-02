@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process'
 import { annotateNotes, breakingLines, cachedFetch, clearChangelogCache, githubChanges, plainVersion, versionOfTag } from '../src/lib/app-updates/changelog'
 import { applyScript, detectScript, installsFrom, parseDetect, planUpgrade, tagForVersion, tagSource, type ComposeFacts } from '../src/lib/app-updates/compose-app'
 import { ARRSTACK_APP } from '../src/lib/app-updates/app-sources'
-import { parseDownloads, noteOf, plexProvider, plexVersion, upgradeScript as plexScript } from '../src/lib/app-updates/plex-app'
+import { identityScript, parseDownloads, noteOf, plexProvider, plexVersion, upgradeScript as plexScript } from '../src/lib/app-updates/plex-app'
 import { asusUpdates, homeAssistantUpdates, parseRosChangelog, qnapUpdates, rosCandidates, routerOsUpdate } from '../src/lib/app-updates/show-only'
 import { buildAllPlanView, buildCard, providerIdsOf } from '../src/lib/updates/plugin-card'
 import { appUpdateProviders } from '../src/lib/plugin-host'
@@ -468,4 +468,13 @@ test('plex: the kept package is reported as the one to go back to', async () => 
   assert.equal(none, null)
   const kept = await plexProvider.previous!(PLEX_INSTALL, ctxOf([() => 'HP_PREV=1.43.5.11079-b3b13e506 2026-12-02T20:00:00Z']))
   assert.deepEqual(kept, { version: '1.43.5.11079', at: '2026-12-02T20:00:00Z' })
+})
+
+test('plex: /identity is read from the MediaContainer, not the XML declaration', async () => {
+  const body = '<?xml version="1.0" encoding="UTF-8"?>\n<MediaContainer size="0" apiVersion="1.2.0" claimed="1" machineIdentifier="abc" version="1.43.5.11079-b3b13e506">\n</MediaContainer>\n'
+  const { execSync } = await import('node:child_process')
+  const cmd = identityScript.replace(/^curl[^|]*\|/, 'printf %s "$B" |')
+  const out = execSync(cmd, { env: { ...process.env, B: body }, shell: '/bin/bash' }).toString().trim()
+  assert.equal(out, '1.43.5.11079-b3b13e506')
+  assert.equal(plexVersion(out), '1.43.5.11079')
 })
