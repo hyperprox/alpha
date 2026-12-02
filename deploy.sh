@@ -59,18 +59,24 @@ busy_report() {
   fi
   printf '%s' "$out"
 }
-if [ "${HYPERPROX_IGNORE_BUSY:-}" != 1 ]; then
+# Asked three times, not once: before anything is built, after the build, and immediately before the restart. A
+# build takes minutes, and a job started meanwhile (an update, a plug-in install, an app update) would otherwise be
+# cut off by the restart at the end (2026-12-02: a Plex update started during a build was paused by it).
+wait_until_idle() {
+  [ "${HYPERPROX_IGNORE_BUSY:-}" = 1 ] && return 0
+  local wait_until busy
   wait_until=$(( $(date +%s) + ${HYPERPROX_DEPLOY_WAIT_MIN:-0} * 60 ))
   while :; do
     busy="$(busy_report)"
-    [ -z "$busy" ] && break
+    [ -z "$busy" ] && return 0
     if [ "$(date +%s)" -ge "$wait_until" ]; then
-      printf '✗ Not deploying: HyperProx is busy with work a restart would cut short:\n%s\nWait for it to finish (its page shows it), or run again with HYPERPROX_DEPLOY_WAIT_MIN=30 to wait. If it can no longer be reached, set HYPERPROX_IGNORE_BUSY=1.\n' "$busy" >&2
+      printf '✗ Not deploying: HyperProx is busy with work a restart would cut short:\n%s\nNothing live was restarted. Wait for it to finish (its page shows it), or run again with HYPERPROX_DEPLOY_WAIT_MIN=30 to wait. If it can no longer be reached, set HYPERPROX_IGNORE_BUSY=1.\n' "$busy" >&2
       exit 1
     fi
     printf '… waiting for work to finish:\n%s' "$busy"; sleep 15
   done
-fi
+}
+wait_until_idle
 
 # Since the vault gate, the API cannot run without the bundled vault: an install that predates it would
 # restart into a HyperProx that stays locked forever. Re-running the installer adds the vault and keeps
@@ -209,6 +215,8 @@ if [ -n "${HYPERPROX_DEPLOY_BUILD_ONLY:-}" ]; then
   exit 0
 fi
 
+wait_until_idle   # the build took minutes: ask again before anything live changes
+
 # The live tree's dependencies change only when the lockfile or the Prisma schema did (the API runs from the live
 # node_modules). Skipped otherwise, so a deploy does not rewrite what the running API has loaded.
 DEPS_STAMP="$RELEASES/.live-deps"
@@ -245,6 +253,7 @@ bash bin/hyperprox-bind
 
 # One switch, one restart, a health gate, and a rollback to the previous release if the new one does not answer.
 # (hyperprox-release moves releases/current and apps/api/dist; nothing else does.)
+wait_until_idle   # a job started during the migrations or the build is waited for, not cut off
 echo "→ Restarting services..."
 bash bin/hyperprox-release activate "$RELID"
 

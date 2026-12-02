@@ -27,3 +27,32 @@ test('deploy.sh builds and checks everything before it migrates the database, an
   assert.equal(lines.filter(l => !l.trim().startsWith('#') && /prisma migrate deploy/.test(l)).length, 1)
   assert.ok(lines.some(l => /^set -euo pipefail/.test(l)), 'any failing step stops the deploy')
 })
+
+// The busy check runs again after the build and immediately before the restart: a build takes minutes, and a job
+// that started meanwhile must be waited for, not cut off by the restart.
+test('deploy.sh asks whether HyperProx is busy before the build, after it, and immediately before the restart', () => {
+  const calls = lines.map((l, i) => (!l.trim().startsWith('#') && /^wait_until_idle\b/.test(l.trim()) ? i : -1)).filter(i => i >= 0)
+  assert.ok(calls.length >= 3, `wait_until_idle is called ${calls.length} times, expected 3`)
+  const restart = at(/hyperprox-release activate/)
+  const build = at(/npx next build/)
+  const liveDeps = at(/Updating the live dependencies/)
+  assert.ok(calls[0] < build, 'asked before the build')
+  assert.ok(calls.some(i => i > build && i < liveDeps), 'asked again after the build, before anything live changes')
+  const last = calls[calls.length - 1]
+  assert.ok(last < restart && restart - last <= 3, `asked again right before the restart (line ${last + 1} vs ${restart + 1})`)
+})
+
+test('the busy check refuses while a job is registered, with nothing restarted', () => {
+  const src = lines.join('\n')
+  const start = src.indexOf('busy_report() {')
+  const end = src.indexOf('\nwait_until_idle\n')
+  assert.ok(start > 0 && end > start)
+  const dir = fs.mkdtempSync(path.join(process.env.HPX_TEST_TMP_BASE ?? require('node:os').tmpdir(), 'busy-'))
+  const busy = path.join(dir, 'busy'); fs.mkdirSync(busy)
+  const run = () => require('node:child_process').spawnSync('bash', ['-c', `set -euo pipefail; cd "${dir}"; BUSY_DIR="${busy}"; ${src.slice(start, end)}\nwait_until_idle; echo idle`], { encoding: 'utf8', env: { ...process.env, HYPERPROX_DEPLOY_WAIT_MIN: '0' } })
+  assert.match(run().stdout, /idle/)
+  fs.writeFileSync(path.join(busy, 'plex-update.json'), '{"label":"app update (Plex)","detached":true}')
+  const r = run()
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /Not deploying: HyperProx is busy[\s\S]*app update \(Plex\)[\s\S]*Nothing live was restarted/)
+})
