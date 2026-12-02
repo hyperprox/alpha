@@ -23,13 +23,29 @@ const DEMO_GPU_GUESTS: Record<string, Array<{ vmid: number; name: string; type: 
   'pve-c': [{ vmid: 301, name: 'plex', type: 'lxc', status: 'running' }, { vmid: 303, name: 'unmanic', type: 'lxc', status: 'running' }],
 }
 
-function demoGpuLive(node: string, vendor: string) {
-  const blank = { engines: null, freqMHz: null, powerW: null, vramUsed: null, vramTotal: null, gttUsed: null, gttTotal: null, tempC: null, note: null }
-  if (vendor === 'intel') return { ...blank, kind: 'intel', busy: Math.round(wobble(34, 14, node + 'ib')), engines: { render: Math.round(wobble(12, 8, node + 'ir')), video: Math.round(wobble(34, 14, node + 'iv')), enhance: Math.round(wobble(4, 3, node + 'ie')) }, freqMHz: Math.round(wobble(900, 200, node + 'if')), powerW: +wobble(4.2, 1.2, node + 'ip').toFixed(1) }
-  if (vendor === 'amd') return { ...blank, kind: 'amd', busy: Math.round(wobble(9, 6, node + 'ab')), vramUsed: 402653184, vramTotal: 2147483648, gttUsed: 188743680, gttTotal: 7516192768, tempC: Math.round(wobble(52, 4, node + 'at')) }
-  return { ...blank, kind: 'nvidia', busy: Math.round(wobble(18, 8, 'gpu')), vramUsed: 3156213760, vramTotal: 12884901888, tempC: Math.round(wobble(48, 3, node + 'nt')) }
+function demoSeries(base: number, spread: number, seed: string): number[] {
+  return Array.from({ length: 30 }, (_, i) => Math.max(0, Math.round(wobble(base, spread, `${seed}${i}`) * 10) / 10))
 }
 
+function demoGpuLive(node: string, vendor: string) {
+  const blank = {
+    engines: null, freqMHz: null, powerW: null, vramUsed: null, vramTotal: null, gttUsed: null, gttTotal: null, tempC: null, note: null,
+    powerScope: null, powerLimitW: null, packageW: null, tempScope: null, memKind: 'shared', encPct: null, decPct: null, memClockMHz: null, fanPct: null,
+    pstate: null, throttle: null, pcie: null, encSessions: null, encFps: null, procs: null, history: null,
+  }
+  const proc = (pid: number, name: string, vmid: number, guest: string, mem: number | null, extra: object = {}) => ({ pid, name, vmid, guest, guestType: 'lxc', memBytes: mem, kind: null, sm: null, enc: null, dec: null, ...extra })
+  if (vendor === 'intel') return { ...blank, kind: 'intel', busy: Math.round(wobble(34, 14, node + 'ib')), engines: { render: Math.round(wobble(12, 8, node + 'ir')), video: Math.round(wobble(34, 14, node + 'iv')), enhance: Math.round(wobble(4, 3, node + 'ie')) }, freqMHz: Math.round(wobble(900, 200, node + 'if')), powerW: +wobble(4.2, 1.2, node + 'ip').toFixed(1),
+    powerScope: 'gpu', packageW: 9.6, tempC: 47, tempScope: 'package', procs: [proc(30211, 'ffmpeg', 203, 'immich', null)],
+    history: { load: demoSeries(34, 14, node + 'h1'), mem: [], temp: demoSeries(47, 3, node + 'h3'), power: demoSeries(4.2, 1.2, node + 'h4') } }
+  if (vendor === 'amd') return { ...blank, kind: 'amd', busy: Math.round(wobble(9, 6, node + 'ab')), vramUsed: 402653184, vramTotal: 2147483648, gttUsed: 188743680, gttTotal: 7516192768, tempC: Math.round(wobble(52, 4, node + 'at')),
+    memKind: 'vram', tempScope: 'gpu', powerW: 6.4, powerScope: 'package', packageW: 6.4, procs: [],
+    history: { load: demoSeries(9, 6, node + 'h1'), mem: demoSeries(19, 2, node + 'h2'), temp: demoSeries(52, 4, node + 'h3'), power: demoSeries(6.4, 2, node + 'h4') } }
+  return { ...blank, kind: 'nvidia', busy: Math.round(wobble(18, 8, 'gpu')), vramUsed: 3156213760, vramTotal: 12884901888, tempC: Math.round(wobble(48, 3, node + 'nt')),
+    memKind: 'vram', tempScope: 'gpu', powerW: 41.3, powerScope: 'gpu', powerLimitW: 170, encPct: 22, decPct: 9, freqMHz: 1807, memClockMHz: 7300, fanPct: 34,
+    pstate: 'working (P2)', throttle: null, pcie: { gen: 4, width: 16, maxGen: 4, maxWidth: 16 }, encSessions: 2, encFps: 48,
+    procs: [proc(41822, 'Plex Transcoder', 301, 'plex', 1930485760, { kind: 'graphics', enc: 22, dec: 9 }), proc(52210, 'ffmpeg', 303, 'unmanic', 1226833920, { kind: 'compute', enc: 0, dec: 0, sm: 7 })],
+    history: { load: demoSeries(18, 8, 'h1'), mem: demoSeries(24, 3, 'h2'), temp: demoSeries(48, 3, 'h3'), power: demoSeries(41, 10, 'h4') } }
+}
 export function gpuStatus() {
   return NODES.map(n => ({
     node: n.node, reachable: true, port: n.gpu?.vendor === 'nvidia' ? 9835 : n.gpu?.vendor === 'intel' ? 8081 : 9100, install: null,

@@ -21,6 +21,18 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-02 — The same GPU dials for every graphics chip
+### New
+- Every GPU on the dashboard (NVIDIA, Intel and AMD) is now the same dial card: Load, Memory, Temp, Power and Video, three across on a phone, with the last hour as a small trend line under each dial.
+- NVIDIA cards also show the video encoder and decoder load (what Plex hardware transcoding uses), fan speed, core and memory clocks, the performance state, PCIe link and encoder sessions with their frame rate.
+- When a card is being slowed down it says why in plain words, such as "slowed down: too hot" or "slowed down: power limit".
+- Every process using a GPU is listed with the container or VM it runs in and the video memory it holds, so a Plex transcode shows up next to the AI jobs. Built-in Intel and AMD graphics list theirs too.
+- Built-in graphics have no temperature or power sensor of their own on some chips. The Temp dial then shows the processor package temperature, and AMD chips that only report whole-chip power show it labelled "Package". A figure a chip does not give is an empty "not reported" dial with the reason, never a broken one.
+### Fixed
+- A GPU can no longer appear twice in the list, and every card now has a "Used by" line.
+- The dial's screen-reader label now reads the value shown (such as 41 W) instead of the percentage of the dial.
+    - Technical: new `lib/gpu-detail.ts` reads nvidia-smi (`--query-gpu`, `pmon -s um`) and DRM fdinfo through the existing node login, read-only, cached 10 seconds; `lib/gpu-live.ts` adds RAPL package power, coretemp/k10temp package temperature, per-card NVIDIA power and a one-hour `query_range` history; the card is `GpuRow` in `GpuCard.tsx` for every vendor.
+
 ## 2026-12-01 — Updates say what they left behind
 ### Fixed
 - Servers with a few packages held on purpose, such as a GPU server whose kernel is pinned, now get the packages that apt used to keep back for lack of a new dependency. It installs new dependencies but never removes anything, never touches a hold and never moves the kernel pin.

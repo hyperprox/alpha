@@ -102,7 +102,7 @@ export function Speedometer({
   return (
     <div className="flex flex-col items-center" style={{ minWidth: size, maxWidth: size * 1.3 }}>
       <svg width={size} height={size * 0.86} viewBox={`0 0 ${size} ${size * 0.86}`} role="img"
-        aria-label={`${label} ${Math.round(pct)}${unit}`}>
+        aria-label={`${label} ${Math.round(safe)}${unit}`}>
         {/* Zone track — dim, so the live arc reads as the foreground */}
         <path d={arcPath(cx, cy, r, START, START + SWEEP * 0.75)} fill="none" stroke="var(--border-strong)" strokeWidth={stroke} strokeLinecap="round" />
         <path d={arcPath(cx, cy, r, START + SWEEP * 0.75, START + SWEEP * 0.9)} fill="none" stroke={`${alpha(WARN, 15)}`} strokeWidth={stroke} />
