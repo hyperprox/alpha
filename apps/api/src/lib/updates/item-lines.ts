@@ -1,7 +1,7 @@
 // The lines of the "Updates finished" message that come from the items of a run (a guest, a node, one app), so an
 // app update reads the same as a package update: how many items, what was updated, and for each that failed what and why.
 
-import type { UpdatesItemOutcome } from '@hyperprox/types'
+import type { UpdatesItemOutcome } from './types'
 
 /** The first sentences of a reason, short enough for a chat message (at most `max` characters). */
 export function shortReason(reason: string | null | undefined, max = 300): string {
