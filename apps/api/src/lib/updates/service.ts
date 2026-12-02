@@ -25,6 +25,7 @@ import { HOME_ID, clusterRow } from '../clusters/registry'
 import { connectionKey } from '../pve-env'
 import type { GuardContext } from './targets'
 import type { AptCacheHook } from './apt-cache'
+import { FileInventorySnapshots, type InventorySnapshots } from './inventory-snapshot'
 
 export interface ClusterUpdates {
   ref:        UpdatesClusterRef
@@ -62,6 +63,8 @@ export interface UpdatesServicesDeps {
   guards?:     () => Promise<GuardContext>
   /** The package cache step before apt (lib/updates/apt-cache.ts), for every cluster; its setting is per cluster. */
   aptCache?:   AptCacheHook
+  /** Where the last inventory read is kept between restarts. Default: a file in data/ (none under a test executor). */
+  snapshots?:  InventorySnapshots | null
   /** Any cluster's runner finished a job (the daily check looks again). */
   onJobFinished?: () => void
 }
@@ -109,12 +112,20 @@ export class UpdatesServices {
     const loadPolicy = remote ? () => policyForCluster(d.loadPolicy(), ref) : d.loadPolicy
     const connection = remote ? () => (d.connection ?? connectionKey)(id) : undefined
     const store = new ScopedStore(d.store, { cluster: ref, connection, nameOf: x => clusterRow(x)?.name ?? null })
+    const snapshots = d.snapshots === undefined ? (d.exec ? null : new FileInventorySnapshots()) : d.snapshots
     let cached: UpdatesInventory | null = null
     let reading: Promise<UpdatesInventory> | null = null
+    // The copy in `cached` came from disk after a restart: one background read follows, whatever asks first.
+    let fromDisk = false
+    const keep = (inv: UpdatesInventory): UpdatesInventory => {
+      cached = { ...inv, cluster: { ...ref } }; fromDisk = false
+      snapshots?.save(ref.id, cached)
+      return cached
+    }
     const runner = new UpdatesRunner({
       store, exec, loadPolicy,
       emit: d.emit,
-      onInventory: r => { cached = { ...r.inventory, cluster: { ...ref } } },
+      onInventory: r => { keep(r.inventory) },
       log: d.log,
       hostname: remote ? undefined : d.hostname,
       timing: d.timing,
@@ -135,6 +146,20 @@ export class UpdatesServices {
       ref, remote, exec, store, runner, loadPolicy,
       cached: () => cached,
       async inventory(refresh: boolean, discover = false, join = false) {
+        if (!cached && snapshots) {
+          const s = snapshots.load(ref.id)
+          if (s) { cached = { ...s, cluster: { ...ref } }; fromDisk = true }
+        }
+        if (cached && fromDisk && !reading) {
+          // A read from before the restart is shown at once; a new one is made behind it (never while a job is active).
+          fromDisk = false
+          void store.activeJob().then(job => {
+            if (job || reading) return
+            reading = readInventory(exec, loadPolicy().policy, { rebootPending: runner.rebootPending, hostname: remote ? undefined : d.hostname, apps: remote ? undefined : d.apps, ...runner.inventoryOptions() })
+              .then(r => keep(r.inventory)).finally(() => { reading = null })
+            reading.catch(() => undefined)
+          }).catch(() => undefined)
+        }
         if (cached && !refresh && !discover && !(join && reading)) return cached
         // While a job is active the runner keeps the cache current; a page refresh must not send a second round
         // of reads into guests mid-upgrade.
@@ -145,7 +170,7 @@ export class UpdatesServices {
             apps: remote ? undefined : d.apps, ...runner.inventoryOptions(),
             ...(discover ? { discoverCompose: 'all' as const } : {}),
           })
-            .then(r => { cached = { ...r.inventory, cluster: { ...ref } }; return cached })
+            .then(r => keep(r.inventory))
             .finally(() => { reading = null })
         }
         return reading

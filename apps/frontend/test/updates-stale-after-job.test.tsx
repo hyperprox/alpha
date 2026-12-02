@@ -17,15 +17,17 @@ test('numbers read before the job finished are stale; later ones are not', () =>
 
 test('a stale check shows re-checking, never a count', () => {
   const s = statusLine({ row, checking: false, phase: null, job: null, loaded: true, staleAfterJob: true })
-  assert.equal(s.text, RECHECK_TEXT)
-  assert.ok(!/25 machines|machines? (have|has) updates/.test(s.text + s.sub))
+  // Shown, stamped as being from before the update, never as a current count; the page re-checks behind it.
+  assert.match(s.text, /25 machines had updates .* ago/)
+  assert.match(s.sub, /before the last update/)
+  assert.ok(!/machines? (have|has) updates/.test(s.text))
   const ok = statusLine({ row, checking: false, phase: null, job: null, loaded: true })
   assert.match(ok.text, /25 machines have updates/)
 })
 
 test('machines updated come from the report, not the empty steps of a listed job', () => {
   assert.deepEqual(outcomeCounts(job()), { ok: 3, failed: 0 })
-  assert.match(finishedLine(job())!, /3 machines updated, nothing needs attention/)
+  assert.match(finishedLine(job())!, /3 machines updated, no failures/)
   assert.doesNotMatch(finishedLine(job())!, /\b0 machines updated/)
 })
 

@@ -101,6 +101,7 @@ export type UpdatesGuest = {
   pending:          UpdatesPkgChange[]
   rebootRequired:   boolean
   keptBack?:        string[]          // held, or kept back by `apt-get upgrade`: never installed by a run
+  phased?:          string[]          // the part of keptBack the distribution is rolling out in stages: this machine's turn has not come
   haManaged:        boolean
   snapshotCapable:  boolean
   docker:           'none' | 'auto' | 'manual'

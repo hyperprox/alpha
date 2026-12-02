@@ -198,3 +198,17 @@ export function guestsByNode(guests: UpdatesGuest[]): Array<{ node: string; gues
   const nodes = [...new Set(guests.map(g => g.node))].sort((a, b) => a.localeCompare(b))
   return nodes.map(node => ({ node, guests: guests.filter(g => g.node === node).sort(guestOrder) }))
 }
+
+/**
+ * What the pickable list totals, in the units the check uses: apt packages, and (separately) app and image updates.
+ * A node or guest row's `pending` counts both kinds; its `packages` list is the apt part.
+ */
+export function pendingBreakdown(targets: { kind: string; pending: number; packages?: unknown[] }[]): { packages: number; others: number } {
+  let packages = 0, all = 0
+  for (const t of targets) {
+    if (t.kind !== 'node' && t.kind !== 'guest' && t.kind !== 'ceph') continue
+    all += t.pending
+    packages += t.kind === 'ceph' ? t.pending : Math.min(t.pending, t.packages?.length ?? t.pending)
+  }
+  return { packages, others: all - packages }
+}

@@ -42,7 +42,7 @@ test('the page draws the self-update, the apps count and the discovery button fr
 test('the HyperProx card is first on the page, outside Advanced, and offers Update, Roll back and the three channels', () => {
   const page = fs.readFileSync(path.join(__dirname, '../app/updates/page.tsx'), 'utf8')
   const card = page.indexOf('<SelfUpdatePanel />'), hero = page.indexOf('<UpdatesHero'), advanced = page.indexOf('<details')
-  assert.ok(card > 0 && card < hero, 'above the cluster card')
+  assert.ok(card > 0 && card > hero, 'after the cluster card: the machines are what the page is for (the page says so)')
   assert.ok(card < advanced, 'not tucked under Advanced')
   const panel = fs.readFileSync(path.join(__dirname, '../components/updates/SelfUpdatePanel.tsx'), 'utf8')
   assert.match(panel, />Update HyperProx</)

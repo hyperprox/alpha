@@ -23,6 +23,7 @@ import type { UpdatesStore } from './store'
 import { productionAppEnv, type AppEnv } from './apps'
 import { UpdatesServices, type ClusterUpdates } from './service'
 import { jobCluster } from './cluster-store'
+import type { InventorySnapshots } from './inventory-snapshot'
 import { UpdatesChecker, FileCheckState, type CheckStateStore } from './check'
 import { setCheckSummarySource } from './check-summary'
 import { setTargetsSource } from './targets-summary'
@@ -45,6 +46,8 @@ export interface UpdatesRuntimeDeps {
   remoteExec?: (clusterId: string) => UpdatesExecutor
   /** The policy file; its top level is home's, `clusters:` holds the remotes'. Default: the file on disk. */
   loadPolicy?: () => PolicyLoad
+  /** Where the last inventory read is kept between restarts (tests pass a memory one; none under a test executor). */
+  inventorySnapshots?: InventorySnapshots | null
   /** Where the daily check keeps its result. Default data/updates-check.json. */
   checkState?: CheckStateStore
   /** The daily check's pauses between machines. */
@@ -111,6 +114,7 @@ export class UpdatesRuntime {
       publish, emit: d.emit, onJobFinished: () => this.checker?.jobEnded(),
       log: d.log, connection: d.connection, guards: d.guards,
       aptCache: d.aptCache ?? (d.exec ? undefined : productionAptCacheHook()),
+      snapshots: d.inventorySnapshots,
     })
     this.runner = this.services.get(HOME_ID).runner
     this.checker = new UpdatesChecker({

@@ -91,7 +91,11 @@ export function statusLine(i: { row: UpdatesCheckCluster | null; checking: boole
   if (i.checking) return { text: 'Checking…', sub: last, tone: 'muted' }
   if (!i.loaded) return { text: 'Reading the last check…', sub: '', tone: 'muted' }
   // Read before the last update finished: never shown as a count, whatever the row says.
-  if (i.staleAfterJob && i.row) return { text: RECHECK_TEXT, sub: `The numbers from ${ago(Date.parse(i.row.at))} are from before the update, so they are not shown.`, tone: 'muted' }
+  // They are shown, stamped, while the new read runs behind them; Update now checks first.
+  if (i.staleAfterJob && i.row) {
+    const n = i.row.available
+    return { text: n ? `${plural(n, 'machine')} had updates ${ago(Date.parse(i.row.at))}` : `Nothing needed updating ${ago(Date.parse(i.row.at))}`, sub: 'That read is from before the last update. A new one is being made; Update now checks first.', tone: 'muted' }
+  }
   const f = freshness(i.row, now)
   if (!i.row || f === 'none') return { text: 'Not checked yet', sub: 'Press Update now and it will check first.', tone: 'muted' }
   if (f === 'partial') return { text: 'The last check could not read everything', sub: `${partialWhy(i.row)} ${last}`.trim(), tone: 'warn' }
@@ -126,7 +130,7 @@ export function finishedLine(job: UpdatesJob | null): string | null {
   const { ok, failed } = outcomeCounts(job)
   if (job.status === 'failed' || failed) return `The last update finished${when}: ${plural(ok, 'machine')} updated, ${failed || 1} need${failed === 1 || !failed ? 's' : ''} a look. Open Advanced for the details.`
   if (job.trigger === 'dry-run') return `The last dry run finished${when}. Nothing was changed.`
-  return `The last update finished${when}: ${plural(ok, 'machine')} updated, nothing needs attention.`
+  return `The last update finished${when}: ${plural(ok, 'machine')} updated, no failures.`
 }
 
 /** A refusal or failure from the API, in a sentence a person can act on. Never the raw message of the server. */
@@ -139,7 +143,8 @@ export function plainRefusal(r: { status: number; code?: string; error?: string 
     case 'invalid_request': if (r.error !== EMPTY_SELECTION_TEXT) return `Could not ${what}. Try Check now, then try again.`; break
     case 'token_refused': return 'Sign in to do this; an API token cannot.'
   }
-  if (r.status === 0) return r.error ?? 'Could not reach HyperProx. Check your connection, then try again.'
+  if (r.status === 0) return `Could not reach HyperProx while trying to ${what}. Check your connection, then try again.`
+  if (r.status >= 500) return `HyperProx had a problem while trying to ${what} (server error ${r.status}). Try again in a minute.`
   if (r.status === 403) return 'Updates is limited to admins.'
   if (r.status === 404) return `The Updates API is not available on this server yet (${what}).`
   if (r.status === 409) return 'An update is already running. Showing it.'
@@ -235,4 +240,15 @@ export async function updateNow(d: UpdateNowDeps): Promise<UpdateNowResult> {
   } finally {
     d.phase(null)
   }
+}
+
+/** How a finished run is labelled in the history: "done" with failed items is not plain "done". */
+export function runStatusLabel(job: Pick<UpdatesJob, 'status' | 'steps' | 'report'>): { label: string; tone: 'accent' | 'good' | 'warn' | 'crit' | 'muted' } {
+  if (job.status === 'done') {
+    const failed = outcomeCounts(job).failed || (/\b[1-9]\d* failed\b/i.test(job.report?.summary ?? '') ? 1 : 0)
+    if (failed) return { label: 'done with issues', tone: 'warn' }
+    return { label: 'done', tone: 'good' }
+  }
+  const tone = ({ planned: 'muted', 'awaiting-confirm': 'warn', running: 'accent', paused: 'warn', failed: 'crit', cancelled: 'muted' } as const)[job.status as 'planned'] ?? 'muted'
+  return { label: job.status, tone }
 }

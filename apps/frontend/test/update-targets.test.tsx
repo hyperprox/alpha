@@ -61,7 +61,7 @@ test('the tree draws every row with its count and box; a held kernel package sho
   const h = renderToStaticMarkup(<TargetTree targets={TARGETS} clusterName="Home cluster" chosen={new Set(['guest:101', 'guest:101:pkg:openssl', 'guest:101:compose:/opt/app'])} onChange={() => {}} onUpdate={() => {}} />)
   assert.match(h, /role="tree"/)
   assert.match(h, /Home cluster/)
-  assert.match(h, /2 nodes · 7 updates pending/)
+  assert.match(h, /2 nodes · 7 packages pending/)
   for (const id of ['node:node-a', 'node:gpu-node', 'guest:101', 'node:node-a:reboot']) assert.match(h, new RegExp(`data-target="${id}"`))
   assert.match(h, /aria-label="Choose guest 101 web"[^>]*checked=""/)
   assert.match(h, /aria-label="Choose node node-a"[^>]*aria-checked="mixed"/)

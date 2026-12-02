@@ -50,7 +50,7 @@ test('progress is a per-machine list with ticks', () => {
   assert.deepEqual(rows.map(r => `${r.name}:${r.state}`), ['a:done', 'b:working', 'c:waiting', 'd:failed'])
   const html = renderToStaticMarkup(<UpdatesHero {...heroProps({ job: job([step('a', 'ok'), step('b', 'pending')]) })} />)
   assert.match(html, /✓/); assert.match(html, /waiting/)
-  assert.match(finishedLine(job([step('a', 'ok')], 'done', { finishedAt: mins(2) })) ?? '', /1 machine updated, nothing needs attention/)
+  assert.match(finishedLine(job([step('a', 'ok')], 'done', { finishedAt: mins(2) })) ?? '', /1 machine updated, no failures/)
   assert.match(finishedLine(job([step('a', 'failed')], 'failed')) ?? '', /need/)
 })
 

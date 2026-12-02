@@ -75,6 +75,8 @@ export interface UpdatesRouteDeps {
   policyFile?: string
   /** Where the daily check keeps its result. Default data/updates-check.json. */
   checkState?: CheckStateStore
+  /** Where the last inventory read is kept (tests). */
+  inventorySnapshots?: import('../lib/updates/inventory-snapshot').InventorySnapshots | null
   /** The daily check's pauses between machines. */
   checkGapMs?: number
   /** Where the automatic-install switch is kept (tests). */
@@ -178,7 +180,7 @@ function approvalsFrom(raw: string | undefined): string[] | null {
 function runtimeFromDeps(deps: UpdatesRouteDeps, fastify: { prisma?: unknown; log: Parameters<typeof jobLog>[0] }): UpdatesRuntime {
   const rt = new UpdatesRuntime({
     store: deps.store ?? new PrismaStore(fastify.prisma as any), exec: deps.exec, remoteExec: deps.remoteExec,
-    loadPolicy: deps.loadPolicy, checkState: deps.checkState, checkGapMs: deps.checkGapMs, connection: deps.connection,
+    loadPolicy: deps.loadPolicy, checkState: deps.checkState, inventorySnapshots: deps.inventorySnapshots, checkGapMs: deps.checkGapMs, connection: deps.connection,
     hostname: deps.hostname, timing: deps.timing, apps: deps.apps, publish: deps.publish, emit: broadcast,
     guards: deps.guards, log: jobLog(fastify.log),
     autoInstall: deps.autoInstall, rebootState: deps.rebootState, isUnlocked: deps.isUnlocked, now: deps.now,

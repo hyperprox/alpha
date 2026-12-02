@@ -6,7 +6,7 @@
 
 import type { UpdatesCheckProgress, UpdatesJob } from '@hyperprox/types'
 import { CheckProgress } from './CheckProgress'
-import { Btn, Notice } from './ui'
+import { Btn, Notice, fmtTime } from './ui'
 import { finishedLine, progressOf, type ProgressRow, type StatusLine } from '@/lib/updates-simple'
 import type { HeroNumbers } from '@/lib/updates-overview'
 
@@ -23,6 +23,10 @@ export interface HeroProps {
   nextRun: string
   /** The machines have not been read yet (the numbers show a dash, not zero). */
   reading: boolean
+  /** When the numbers were read, and whether they predate the last update; a newer read may be running behind them. */
+  asOf?: string | null
+  stale?: boolean
+  refreshingNow?: boolean
   /** A check is running: the tiles show what it has found so far, and the live progress sits under them. */
   partial?: boolean
   progress?: UpdatesCheckProgress | null
@@ -70,6 +74,12 @@ export function UpdatesHero(p: HeroProps) {
         <Stat value={dash ?? n.securityMachines} label={p.partial ? 'with security fixes so far' : 'machines with security fixes'} sub={!p.reading && n.securityPackages ? `${n.securityPackages} security packages` : undefined} tone={p.reading ? undefined : n.securityMachines ? 'crit' : 'good'} />
         <Stat value={p.nextRun} label={p.nextRun === 'by hand' ? 'installs' : 'next automatic install'} text />
       </dl>
+
+      {!p.reading && p.asOf && !p.partial && (
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }} data-as-of>
+          As of {fmtTime(p.asOf)}{p.stale ? ', before the last update' : ''}{p.refreshingNow ? '. Refreshing in the background.' : '.'}
+        </p>
+      )}
 
       {p.progress && <CheckProgress progress={p.progress} onSkip={k => p.onSkip?.(k)} />}
 

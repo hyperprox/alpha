@@ -14,13 +14,22 @@ export function joinUrl(path: string): string {
 
 export const isReading = (r: ApiResult<any>): boolean => r.ok && (r.body as any)?.reading === true
 
-export async function apiRead<T = any>(path: string, method = 'GET', payload?: unknown, opts: { everyMs?: number; maxTries?: number; sleep?: (ms: number) => Promise<void>; onReading?: (body: any) => void } = {}): Promise<ApiResult<T>> {
+/** A dropped connection or a restarting server: worth asking again quietly before anyone is told. A 202 is neither. */
+export const isTransient = (r: ApiResult<any>): boolean => !r.ok && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504 || r.code === 'api_timeout')
+
+export async function apiRead<T = any>(path: string, method = 'GET', payload?: unknown, opts: { everyMs?: number; maxTries?: number; retries?: number; sleep?: (ms: number) => Promise<void>; onReading?: (body: any) => void } = {}): Promise<ApiResult<T>> {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)))
-  let r = await apiJson<T>(path, method, payload)
+  // One blip of the connection (a phone changing networks, the server restarting) is asked again, not shown.
+  const ask = async (p: string): Promise<ApiResult<T>> => {
+    let r = await apiJson<T>(p, method, payload)
+    for (let i = 0; i < (opts.retries ?? 2) && isTransient(r); i++) { await sleep(1500); r = await apiJson<T>(p, method, payload) }
+    return r
+  }
+  let r = await ask(path)
   for (let i = 0; i < (opts.maxTries ?? 300) && isReading(r); i++) {
     opts.onReading?.(r.body)
     await sleep(opts.everyMs ?? 2000)
-    r = await apiJson<T>(joinUrl(path), method, payload)
+    r = await ask(joinUrl(path))
   }
   return r
 }

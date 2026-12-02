@@ -4,7 +4,8 @@ import { Fragment, useMemo, useState } from 'react'
 import type { UpdatesTarget } from '@hyperprox/types'
 import { styles } from '@/components/visual/kit'
 import { forest, tickState, toggle, cascade, helperSelection, type Forest, type Helper, type Tick } from '@/lib/update-targets'
-import { Badge, Btn, Chevron } from './ui'
+import { Badge, Btn, Chevron, fmtTime } from './ui'
+import { pendingBreakdown } from '@/lib/updates-overview'
 import { PkgList } from './PkgList'
 
 const KIND_WORD: Record<string, string> = {
@@ -123,7 +124,7 @@ const HELPERS: [Helper, string][] = [
  * each guest under its node (its packages, compose projects and apps). Tick any mix, then "Update selected"; or
  * "Update this" on one row. A reboot is only ever chosen on its own row.
  */
-export function TargetTree({ targets, clusterName, chosen, onChange, onUpdate, disabled }: {
+export function TargetTree({ targets, clusterName, chosen, onChange, onUpdate, disabled, readAt }: {
   targets: UpdatesTarget[]
   clusterName: string
   chosen: Set<string>
@@ -131,10 +132,12 @@ export function TargetTree({ targets, clusterName, chosen, onChange, onUpdate, d
   /** Show the order for these ids, then run them. */
   onUpdate: (ids: string[]) => void
   disabled?: boolean
+  /** When the machines were read: the count is as of then. */
+  readAt?: string | null
 }) {
   const f = useMemo(() => forest(targets), [targets])
   const [open, setOpen] = useState<Record<string, boolean>>({})
-  const total = targets.filter(t => t.kind === 'node' || t.kind === 'guest' || t.kind === 'ceph').reduce((n, t) => n + t.pending, 0)
+  const { packages: pkgTotal, others: otherTotal } = pendingBreakdown(targets)
   const nodeRows = targets.filter(t => t.kind === 'node')
   return (
     <div className="space-y-3">
@@ -152,7 +155,7 @@ export function TargetTree({ targets, clusterName, chosen, onChange, onUpdate, d
         <ul role="tree" aria-label={`Update targets on ${clusterName}`} aria-multiselectable="true" className="text-sm">
           <li role="none" className="flex items-center gap-3 px-3 py-2" style={{ borderBottom: '1px solid var(--border)' }}>
             <span className="font-display font-semibold" style={{ color: 'var(--text-bright)' }}>{clusterName}</span>
-            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{nodeRows.length} node{nodeRows.length === 1 ? '' : 's'} · {total} update{total === 1 ? '' : 's'} pending</span>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{nodeRows.length} node{nodeRows.length === 1 ? '' : 's'} · {pkgTotal} package{pkgTotal === 1 ? '' : 's'}{otherTotal ? ` and ${otherTotal} app or image update${otherTotal === 1 ? '' : 's'}` : ''} pending{readAt ? ` · read ${fmtTime(readAt)}` : ''}</span>
           </li>
           <TargetRows f={f} rows={f.roots} depth={0} chosen={chosen} open={open} disabled={disabled}
                       onToggle={id => onChange(toggle(f, id, chosen))}

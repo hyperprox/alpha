@@ -6,7 +6,7 @@ import type {
   UpdatesCheckStatus, UpdatesRebootPreview, UpdatesTargetTree, UpdatesRebootStatus, UpdatesRebootSettings } from '@hyperprox/types'
 import { IN_PAGE } from '@/lib/confirm-bus'
 import { apiJson, atLeast, type ApiResult } from '@/lib/api'
-import { apiRead } from '@/lib/updates-read'
+import { apiRead, isReading, isTransient } from '@/lib/updates-read'
 import { wsBase } from '@/lib/ws'
 import { useSession } from '@/lib/session'
 import { Btn, ConfirmDialog, Empty, Notice, Panel, fmtTime } from '@/components/updates/ui'
@@ -34,7 +34,7 @@ import { nodeWaitText, rebootLikely } from '@/lib/auto-reboots'
 import { imageNewer } from '@/lib/updates-overview'
 import { heldBanner, heroNumbers, nextRunText, rebootBanner, scheduleLines } from '@/lib/updates-overview'
 import { summarize } from '@/lib/updates-progress'
-import { RECHECK_TEXT, CHECKING_NOW_TEXT, planFacts, EMPTY_SELECTION_TEXT, UP_TO_DATE_TEXT, autoInstallLine, confirmSentence, freshness, olderThanJob, plainRefusal, rowFor, statusLine, updateNow } from '@/lib/updates-simple'
+import { CHECKING_NOW_TEXT, planFacts, EMPTY_SELECTION_TEXT, UP_TO_DATE_TEXT, autoInstallLine, confirmSentence, freshness, olderThanJob, plainRefusal, rowFor, statusLine, updateNow } from '@/lib/updates-simple'
 
 const ACTIVE = ['running', 'paused', 'awaiting-confirm']
 const LOG_CAP = 500
@@ -117,11 +117,13 @@ export default function UpdatesPage() {
 
   const setErr = (k: keyof typeof errs, v: string | undefined) => setErrs(e => ({ ...e, [k]: v }))
 
+  const checkFails = useRef(0)
   const loadCheck = useCallback(async () => {
     const r = await apiJson<UpdatesCheckStatus>('/api/updates/check')
-    if (r.ok && r.body) { latestCheck.current = r.body; setCheck(r.body); setCheckErr(null) }
-    // A restart or a slow moment is not a failure: keep what the page shows and ask again on the next poll.
-    else if (latestCheck.current && (r.status === 0 || r.status === 502 || r.status === 503 || r.status === 504 || r.code === 'api_timeout')) setCheckErr(null)
+    if (r.ok && r.body) { checkFails.current = 0; latestCheck.current = r.body; setCheck(r.body); setCheckErr(null) }
+    // A restart or a slow moment is not a failure: keep what the page shows and ask again on the next poll. Only a
+    // connection that keeps failing (three asks in a row) is said out loud.
+    else if (isTransient(r) && ++checkFails.current < 3) setCheckErr(null)
     else setCheckErr(apiError(r, 'the daily check'))
   }, [])
 
@@ -145,7 +147,9 @@ export default function UpdatesPage() {
     if (scope === 'guests') q.set('scope', 'guests')
     const qs = q.toString()
     const r = await apiRead<UpdatesPlan>('/api/updates/plan' + (qs ? `?${qs}` : ''))
-    if (r.ok && r.body) { setPlan(r.body); setErr('plan', undefined) } else { setPlan(null); setErr('plan', apiError(r, 'plan')) }
+    // Still reading after a long wait is not a failure: what is shown stays, and the next read fills it in.
+    if (isReading(r)) return
+    if (r.ok && r.body) { setPlan(r.body); setErr('plan', undefined) } else { setErr('plan', apiError(r, 'plan')); if (!isTransient(r)) setPlan(null) }
   }, [scope])
 
   // Compose projects are read only where the policy turns docker on, unless a person asks to look in every guest.
@@ -157,13 +161,27 @@ export default function UpdatesPage() {
     setDiscovering(false)
   }
 
-  const loadInventory = useCallback(async (fresh: boolean) => {
+  // A read of the machines takes minutes. The page never waits for it: it shows the last read (stamped), and a read that
+  // is asked for runs behind it (one at a time, whoever asks), `bgRead` saying so.
+  const [bgRead, setBgRead] = useState(false)
+  const freshInv = useRef<Promise<void> | null>(null)
+  const readInventory = useCallback(async (fresh: boolean) => {
     const r = await apiRead<UpdatesInventory>('/api/updates/inventory' + (fresh ? '?refresh=1' : ''))
+    if (isReading(r)) return
     if (r.ok && r.body) { setInv(r.body); setErr('inv', undefined) } else setErr('inv', apiError(r, 'inventory'))
     // The tree is built from the inventory just read (the API's cache): no second round of reads.
     const t = await apiRead<UpdatesTargetTree>('/api/updates/targets')
+    if (isReading(t)) return
     if (t.ok && t.body) { setTree(t.body); setTreeErr(null) } else setTreeErr(apiError(t, 'the update targets'))
   }, [])
+  const loadInventory = useCallback((fresh: boolean): Promise<void> => {
+    if (!fresh) return readInventory(false)
+    if (freshInv.current) return freshInv.current
+    setBgRead(true)
+    const p = readInventory(true).finally(() => { freshInv.current = null; setBgRead(false) })
+    freshInv.current = p
+    return p
+  }, [readInventory])
 
   // Fetch one job in full. Still active: it becomes the live panel. Finished: the panel clears and the
   // run lands, open, in the history, with the inventory re-read because it has just changed.
@@ -596,15 +614,16 @@ export default function UpdatesPage() {
   }
   const numbers = live
     ? { behind: live.soFar.behind, securityMachines: live.soFar.security, securityPackages: null, total: live.total }
-    : heroNumbers(row && !afterJobStale && freshness(row) !== 'none' ? row : null, inv && !invStale ? inv : null)
+    : heroNumbers(row && freshness(row) !== 'none' ? row : null, inv)
   const holding = afterJobStale || invStale
-  // Waiting on a check that is running or owed: the button waits too. With none coming, pressing it checks first.
-  const waiting = holding && (!!check?.running || !!check?.recheck)
+  // Something to show: the last check, or the last read of the machines. Only with neither is the card empty.
+  const haveNumbers = !!inv || (!!row && freshness(row) !== 'none')
+  const asOf = inv?.refreshedAt ?? row?.at ?? null
   const base = statusLine({ row, checking: !!check?.running, phase, job: active, loaded: !!check || !!checkErr, staleAfterJob: afterJobStale || (holding && !!check?.recheck) })
   // A read that left guests out never says everything is current.
   const shown = inv?.notice && base.text === UP_TO_DATE_TEXT ? { text: 'Not every guest could be read', sub: base.sub, tone: 'warn' as const } : base
   const lastJob = inactiveJobs.find(j => j.trigger !== 'dry-run') ?? null
-  const buttonLabel = phase ?? (active?.status === 'running' ? 'Updating…' : check?.running ? 'Checking…' : waiting ? RECHECK_TEXT : numbers.behind > 0 ? `Update now · ${numbers.behind} machine${numbers.behind === 1 ? '' : 's'}` : 'Update now')
+  const buttonLabel = phase ?? (active?.status === 'running' ? 'Updating…' : check?.running ? 'Checking…' : numbers.behind > 0 ? `Update now · ${numbers.behind} machine${numbers.behind === 1 ? '' : 's'}` : 'Update now')
   const manualWait = !!check?.manualAfter && Date.parse(check.manualAfter) > Date.now()
   const canCheck = !busy && !check?.running && !check?.blocked && !manualWait && !jobActive
 
@@ -615,11 +634,11 @@ export default function UpdatesPage() {
       {/* The HyperProx application itself (its version, its releases, roll back): not on a remote's page, and not the container's packages (those are the guests below). */}
 
 
-      <UpdatesHero eyebrow="Updates" tag={tag} status={shown} numbers={numbers} reading={(!inv || holding) && !live} partial={!!live} progress={liveProgress} onSkip={key => void skipMachine(key)}
+      <UpdatesHero eyebrow="Updates" tag={tag} status={shown} numbers={numbers} reading={!haveNumbers && !live} asOf={asOf} stale={holding} refreshingNow={bgRead || !!check?.running} partial={!!live} progress={liveProgress} onSkip={key => void skipMachine(key)}
         nextRun={nextRunText(policy, remote)}
         heldBanner={inv ? heldBanner(inv.nodes) : null} rebootBanner={inv ? rebootBanner(inv.nodes, reboots, remote) : null}
         buttonLabel={buttonLabel}
-        canUpdate={!!policy?.loaded && !jobActive && !check?.running && !phase && !waiting}
+        canUpdate={!!policy?.loaded && !jobActive && !check?.running && !phase}
         onUpdateNow={() => void updateNowPressed()} message={notice}
         job={active} lastJob={lastJob} onJobAction={v => void jobAction(v)} busy={busy} />
       {policy && !policy.loaded && <Notice tone="warn">Updates are off until the policy file loads.</Notice>}
@@ -704,7 +723,7 @@ export default function UpdatesPage() {
         {treeErr ? <Notice tone="warn">{treeErr}</Notice>
           : !tree ? <Empty>Reading the machines…</Empty>
           : <TargetTree targets={tree.targets} clusterName={cluster.name} chosen={chosen} onChange={setChosen}
-                        onUpdate={ids => void askToRun(ids)} disabled={jobActive || busy || !policy?.loaded} />}
+                        onUpdate={ids => void askToRun(ids)} disabled={jobActive || busy || !policy?.loaded} readAt={tree.refreshedAt} />}
         {policy && !policy.loaded && <p className="mt-2 text-xs" style={{ color: 'var(--text-muted)' }}>Updates are disabled until the policy file loads.</p>}
       </Panel>
 
@@ -715,7 +734,7 @@ export default function UpdatesPage() {
               ? (order ? <ItemOrder plan={order} /> : <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Working out the order...</p>)
               : errs.plan ? <Notice tone="warn">{errs.plan}</Notice>
               : !plan ? <p className="text-sm" style={{ color: 'var(--text-muted)' }}>Building plan...</p>
-              : <><p className="mb-2 text-xs" style={{ color: 'var(--text-muted)' }}>What a run of everything would do. Tick rows above to run only those.</p><PlanList plan={plan} /></>}
+              : <><p className="mb-2 text-xs" style={{ color: 'var(--text-muted)' }}>What a run of everything would do, from the read of {inv ? fmtTime(inv.refreshedAt) : 'the machines'}. Tick rows above to run only those.</p><PlanList plan={plan} /></>}
           </div>
         </Panel>
       )}

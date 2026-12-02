@@ -147,7 +147,7 @@ export function buildPlan(inv: UpdatesInventory, policy: Policy, ctx: PlanContex
       continue
     }
     const pol = guestPolicy(policy, g.vmid)
-    if (g.keptBack?.length) warnings.push(`${g.vmid} (${g.name}): held or kept back, a run will not install: ${g.keptBack.join(', ')}`)
+    for (const w of keptBackWarnings(g)) warnings.push(w)
     // HyperProx's own container: only the apps that cannot take HyperProx down are planned (lib/updates/self-apps.ts).
     const isSelfGuest = g.vmid === ctx.selfVmid
     const appSteps = isSelfGuest ? planApps({ ...g, apps: (g.apps ?? []).filter(a => selfMayUpdate(a.provider)) }, approvals, usedApprovals, warnings) : planApps(g, approvals, usedApprovals, warnings)
@@ -289,4 +289,21 @@ export function buildPlan(inv: UpdatesInventory, policy: Policy, ctx: PlanContex
   const plan: UpdatesPlan = { steps, warnings, scope: guestsOnly ? 'guests' : 'all' }
   if (usedApprovals.size) plan.approved = [...usedApprovals].sort()
   return plan
+}
+
+/**
+ * Why a guest's listed updates will not be installed by a run, in plain words. The run and this plan use the same
+ * command (`apt-get upgrade --with-new-pkgs`); what it leaves out is either a staged rollout (Ubuntu "phasing": the
+ * update exists but this machine's turn has not come, and it arrives by itself) or a real hold / dependency conflict.
+ */
+export function keptBackWarnings(g: { vmid: number; name: string; keptBack?: string[]; phased?: string[] }): string[] {
+  const kept = g.keptBack ?? []
+  if (!kept.length) return []
+  const phased = kept.filter(p => g.phased?.includes(p))
+  const other = kept.filter(p => !phased.includes(p))
+  const out: string[] = []
+  const who = `${g.vmid} (${g.name})`
+  if (phased.length) out.push(`${who}: ${phased.join(', ')} ${phased.length === 1 ? 'is' : 'are'} being rolled out in stages by the distribution, and this machine's turn has not come yet. A run leaves ${phased.length === 1 ? 'it' : 'them'} for now; ${phased.length === 1 ? 'it arrives' : 'they arrive'} by itself within a few days.`)
+  if (other.length) out.push(`${who}: a run will not install ${other.join(', ')}. It is held (apt-mark hold), or apt would have to remove or replace other packages to install it.`)
+  return out
 }

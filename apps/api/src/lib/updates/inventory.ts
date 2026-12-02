@@ -288,6 +288,7 @@ async function readGuest(exec: UpdatesExecutor, policy: Policy, g: GuestListing,
     if (parsed.noApt) { out.unmanagedReason = 'no-apt'; await readApps(apps, exec, policy, g, out); return out }
     out.pending = parsed.pending
     if (parsed.keptBack.length) out.keptBack = parsed.keptBack
+    if (parsed.phased.length) out.phased = parsed.phased.filter(p => parsed.keptBack.includes(p))
     out.rebootRequired = parsed.rebootRequired
     out.managed = true
   } catch (e: any) {

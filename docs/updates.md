@@ -384,6 +384,11 @@ any machine when the page opens. Each cluster shows when it was checked, how man
 how many packages, how many security fixes, and anything that could not be read. Held packages are
 counted as *held or kept back, not offered*, never as updates to apply.
 
+Reading every machine takes minutes, so the page never waits for it: the last read of the machines is kept in
+`data/updates-inventory-<cluster>.json` and shown at once, stamped with when it was read, while a new read runs behind
+it. Some updates are rolled out in stages by the distribution (Ubuntu "phasing"): apt lists them but defers them on a
+machine until its turn. The plan says so and a run leaves them for later; a real hold is reported as a hold.
+
 **The message.** When a check finds something **new** since the last message (a package on a machine that
 was not reported before; a newer version of a package already reported is not new), one
 `updates.available` notification goes to the channels under **Settings →

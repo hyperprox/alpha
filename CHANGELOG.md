@@ -21,6 +21,18 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-02 — The Updates page opens on what it already knows
+### Fixed
+- The Updates page now opens at once on the last read of your machines, stamped "As of …", instead of showing dashes and a disabled button for minutes after HyperProx restarts. A new read runs behind it, and the button is never held back by it.
+    - Technical: the last inventory read is kept in `data/updates-inventory-<cluster>.json` and served first after a restart while a fresh read runs; only one forced read runs at a time.
+- The red "Could not reach HyperProx" message no longer appears when HyperProx is simply still working or a connection blips for a second. It shows only when the connection really stays down or the server reports an error, and it says what could not be loaded.
+- The pick-your-own list and the daily check now count the same thing: packages, with app and image updates named separately, and the time they were read.
+- The line about the last update no longer says "nothing needs attention" while updates or security fixes are waiting. History shows "done with issues" (amber) when something in a run failed.
+- A guest that lists openssl as "held or kept back" is now explained: Ubuntu rolls some updates out in stages and the guest's turn has not come yet, so it arrives by itself. A real hold is still named as one.
+    - Technical: the plan and the run use the same `apt-get upgrade --with-new-pkgs`; packages apt reports as "deferred due to phasing" are now read and told apart from holds and dependency conflicts.
+### Improved
+- On a phone, the plan preview wraps instead of cutting off its last column, and each History run is a card with the whole summary readable.
+
 ## 2026-12-02 — Update now no longer hangs, and the Updates numbers agree
 ### Fixed
 - Pressing Update now no longer sits on "Reading the machines…". It uses the check you just ran, so the plan appears within a few seconds. If HyperProx really does have to read the machines, the button shows how long it has been, and after a minute and a half it stops with a clear message, and nothing is changed.

@@ -49,6 +49,8 @@ export const GUEST_PENDING_SCRIPT = [
   'if sim=$(LC_ALL=C apt-get -s -o Debug::NoLocking=1 upgrade --with-new-pkgs 2>/dev/null); then',
   '  inst=" $(printf \'%s\\n\' "$sim" | awk \'/^Inst /{n=$2; sub(/:.*/, "", n); printf "%s ", n}\') "',
   'else inst=ALL; fi',
+  // Ubuntu rolls some updates out in stages: apt lists them as upgradable but defers them on this machine for now.
+  '[ "$inst" = ALL ] || printf \'%s\\n\' "$sim" | awk \'/deferred due to phasing/{on=1;next} on&&/^ /{for(i=1;i<=NF;i++)print "HP_PHASED " $i;next} {on=0}\'',
   'LC_ALL=C apt list --upgradable 2>/dev/null | grep -v "^Listing" | while IFS= read -r l; do',
   '  p=${l%%/*}',
   '  if [ "$inst" = ALL ]; then echo "$l"; else case "$inst" in *" $p "*) echo "$l" ;; *) echo "HP_KEPT $p" ;; esac; fi',
@@ -56,7 +58,7 @@ export const GUEST_PENDING_SCRIPT = [
   '[ -f /var/run/reboot-required ] && echo HP_REBOOT_REQUIRED || true',
 ].join('\n')
 
-export interface GuestPendingResult { noApt: boolean; pending: UpdatesPkgChange[]; keptBack: string[]; rebootRequired: boolean }
+export interface GuestPendingResult { noApt: boolean; pending: UpdatesPkgChange[]; keptBack: string[]; phased: string[]; rebootRequired: boolean }
 
 // `curl/stable-security 8.14.1-2+deb13u2 amd64 [upgradable from: 8.14.1-2+deb13u1]`
 const APT_LINE = /^([^\s/]+)\/(\S+)\s+(\S+)\s+\S+(?:\s+\[upgradable from:\s*([^\]]+)\])?/
@@ -65,10 +67,12 @@ const SECURITY_SUITE = /(^|[\s,:/(])[\w.-]*-security\b|Debian-Security|Ubuntu:[\
 
 export function parseGuestPending(output: string): GuestPendingResult {
   const lines = output.split('\n').map(l => l.trim()).filter(Boolean)
-  if (lines.includes('HP_NO_APT')) return { noApt: true, pending: [], keptBack: [], rebootRequired: false }
+  if (lines.includes('HP_NO_APT')) return { noApt: true, pending: [], keptBack: [], phased: [], rebootRequired: false }
   const pending: UpdatesPkgChange[] = []
   const keptBack: string[] = []
+  const phased: string[] = []
   for (const l of lines) {
+    if (l.startsWith('HP_PHASED ')) { phased.push(l.slice(10).trim()); continue }
     if (l.startsWith('HP_KEPT ')) { keptBack.push(l.slice(8).trim()); continue }
     const m = APT_LINE.exec(l)
     if (m) {
@@ -77,7 +81,7 @@ export function parseGuestPending(output: string): GuestPendingResult {
       pending.push(p)
     }
   }
-  return { noApt: false, pending, keptBack, rebootRequired: lines.includes('HP_REBOOT_REQUIRED') }
+  return { noApt: false, pending, keptBack, phased, rebootRequired: lines.includes('HP_REBOOT_REQUIRED') }
 }
 
 export const GUEST_REFRESH_SCRIPT = `${APT_ENV}\napt-get update -q`
