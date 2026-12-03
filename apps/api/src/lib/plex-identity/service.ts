@@ -161,8 +161,12 @@ export class IdentityService {
         'X-Plex-Client-Identifier': await this.d.clientId(), 'X-Plex-Product': 'HyperProx',
       })
     } catch (e: any) {
-      const refused = /HTTP 40[13]\b/.test(String(e?.message ?? ''))
-      return unknownCheck(refused ? 'Plex.tv did not accept the Plex token HyperProx has saved, so its record could not be read. Use Sign in with Plex on this page to save a fresh one.' : 'HyperProx could not reach plex.tv just now.', now)
+      const msg = String(e?.message ?? '')
+      const refused = /HTTP 40[13]\b/.test(msg)
+      // What went wrong, without anything that could carry a secret: the status, or a short plain reason.
+      const http = /HTTP (\d{3})\b/.exec(msg)?.[1]
+      const why = http ? `plex.tv answered HTTP ${http}` : msg.replace(/https?:\/\/\S+/g, '').replace(/[^\x20-\x7e]+/g, ' ').replace(/X-Plex-Token\S*/gi, '').trim().slice(0, 80) || 'no answer'
+      return unknownCheck(refused ? 'Plex.tv did not accept the Plex token HyperProx has saved, so its record could not be read. Use Sign in with Plex on this page to save a fresh one.' : `HyperProx could not read plex.tv just now (${why}).`, now)
     }
     const list = parseResources(text)
     if (!list.length) return unknownCheck('Plex.tv answered with no devices at all, which is not something HyperProx can judge.', now)

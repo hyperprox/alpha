@@ -133,7 +133,7 @@ test('the check reads plex.tv with the server\'s machine id and says what it fou
   w.records = [GOOD_RECORD]; assert.equal((await svc.check(true)).state, 'ok')
   w.tvStatus = 401; const c = await svc.check(true)
   assert.equal(c.state, 'unknown'); assert.match(c.headline, /did not accept the Plex token/)
-  w.tvStatus = 500; assert.match((await svc.check(true)).headline, /could not reach plex\.tv/)
+  w.tvStatus = 500; assert.match((await svc.check(true)).headline, /could not read plex\.tv just now \(plex\.tv answered HTTP 500\)/)
 })
 
 test('re-register now: restarts once, waits, checks again, audits before and after; healthy is refused and restarts nothing', async () => {
