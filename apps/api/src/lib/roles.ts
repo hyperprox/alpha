@@ -245,6 +245,10 @@ const PLEX_CLEAROUT_RECONFIRM = /^\/api\/plugins\/plex\/(clearout|library)\/remo
 // file is admin (the route checks).
 const JELLYFIN_ACT = /^\/api\/plugins\/jellyfin\/(library\/(preview|preview-copy|remove)|fix\/(rescan|restart))$/
 const JELLYFIN_RECONFIRM = /^\/api\/plugins\/jellyfin\/(library\/remove|fix\/(rescan|restart))$/
+// Plex.tv identity (routes/plex-identity.ts): reading is a viewer's; restarting Plex so it registers with plex.tv again, and
+// cancelling a wait, are operator. Repairing Home Assistant's Plex link deletes an integration in the house: admin, the default.
+// Both restarts are confirmed by the route itself (its sentence names who is watching), which keeps API tokens out too.
+const PLEX_IDENTITY_ACT = /^\/api\/plugins\/plex\/identity\/(reregister|cancel)$/
 const PLEX_SIGNIN = /^\/api\/plugins\/plex\/signin(\/|$)/
 const PLEX_SIGNIN_RECONFIRM = /^\/api\/plugins\/plex\/signin(\/[^/]+\/connect)?$/
 // Proxmox Backup Server (routes/pbs.ts). Every write is admin (the default for a POST/PUT/DELETE) and re-confirmed:
@@ -568,6 +572,7 @@ export function requiredRole(method: string, path: string): Role | null {
   if (m === 'POST' && QNAP_ACT.test(p)) return 'operator'
   if (m === 'POST' && DNS_ACT.test(p)) return 'operator'
   if (m === 'POST' && PLEX_CLEAROUT_ACT.test(p)) return 'operator'
+  if (m === 'POST' && PLEX_IDENTITY_ACT.test(p)) return 'operator'
   if (m === 'POST' && JELLYFIN_ACT.test(p)) return 'operator'
   for (const [tm, re] of TERMINAL_OPERATOR) if (m === tm && re.test(p)) return 'operator'
 

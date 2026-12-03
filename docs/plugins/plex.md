@@ -43,6 +43,29 @@
   already there. Covers are not attached: they would need a public picture address, and HyperProx's
   covers need a sign-in. If Tautulli already sends you these, you will get them twice.
 
+**Plex.tv identity** checks that plex.tv still lists your server as a server. plex.tv keeps one record per
+server, and anything else that signs in to plex.tv with the server's own identifier overwrites it. Home
+Assistant's built-in Plex integration did that once: plex.tv then listed the server as a Home Assistant
+remote, the Plex website stopped showing it and its home screen said "Your home screen is empty", while apps
+that remembered the server's address kept working, so nobody noticed for days.
+
+- HyperProx reads plex.tv's device list with the token saved in this plug-in and finds the entry with your
+  server's machine id (what the server itself reports). It is a problem when the entry is missing, does not
+  provide a server, is not Plex Media Server, comes from a client platform such as Home Assistant, or says the
+  server is offline while it is running. The Plex page says it in plain words, for example "Plex.tv thinks your
+  server is a Home Assistant remote, so the Plex website can't see it", and shows what plex.tv holds.
+- **Re-register with Plex.tv** restarts the Plex service so it writes its own record again, then checks the
+  record after about a minute (and twice more, 30 seconds apart, if it is still wrong). The dialog first says
+  who is watching right now and offers **Restart now** or **Restart when nobody is watching**. The second looks
+  every 30 seconds, restarts at the first moment nobody is watching, and gives up after 6 hours without
+  restarting anything; you can cancel it. Plex is never restarted without that choice. It needs the operator
+  role, an API token cannot do it, and the audit log records who asked, the restart and how it ended. It
+  restarts only when the record is wrong, and only when Plex runs as the `plexmediaserver` service in a
+  container HyperProx may enter; otherwise it says so and you restart Plex yourself and press **Check again**.
+- HyperProx looks every 5 minutes. After two bad looks in a row it sends one warning to the notification
+  channels that take the Media family (`plex.identity`), and one message when the record is right again. A
+  look that could not be made (plex.tv or Plex did not answer) is neither.
+
 **Plex Clear-out** shows what nobody watches. It reads your Plex server itself, because Plex's own play
 history covers every account. That history only goes back as far as Plex's records, so the page says "history since"
 that date. Plays count by title as well as by Plex's item number, so a film you downloaded again still

@@ -23,6 +23,7 @@ import { BusyNote, GhostButton, INPUT, LABEL, Modal, Notice, PrimaryButton } fro
 import { HudHeader, Icon, styles as vs } from '@/components/visual/kit'
 import { PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import pv from '@/components/plugins/visual/pages.module.css'
+import { PlexIdentityCard } from '@/components/plugins/plex/Identity'
 import { ClimateCard, LightSheet, Sheet, Tile, ctl, isOn, kindOf } from './HomeVisual'
 
 const API = '/api/plugins/home-assistant'
@@ -440,6 +441,8 @@ function HealthView({ inst, canIgnore, onChanged }: { inst: Instance; canIgnore:
   const keyOf = (t: any, r: any) => String(r.entityId ?? '')
   return (
     <div className="flex flex-col gap-4">
+      {/* Plex's identity on plex.tv: the check lives with the Plex plug-in; Home Assistant's Plex integration is one cause. House number one only. */}
+      {inst.id === 'default' && !inst.remote && <PlexIdentityCard home />}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={vs.btn} disabled={busy} onClick={() => void load()}>{busy ? 'Reading…' : 'Refresh'}</button>
         {at && <small style={{ color: 'var(--text-muted)' }}>read {at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</small>}

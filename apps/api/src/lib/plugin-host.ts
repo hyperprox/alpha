@@ -754,7 +754,7 @@ class Requester {
    * A GET to one of the endpoint's declared credentialOrigins with the stored credential; the answer as text (it
    * may be XML), at most `maxBytes`. Certificates are always checked and redirects never followed.
    */
-  async textAt(origin: string, path: string, timeoutMs = 15_000, maxBytes = 4 * 1024 * 1024): Promise<string> {
+  async textAt(origin: string, path: string, timeoutMs = 15_000, maxBytes = 4 * 1024 * 1024, extra: Record<string, string> = {}): Promise<string> {
     if (this.manifest.coreTransport) throw new Error(`${this.manifest.name} reaches nothing else.`)
     if (!(this.endpoint.credentialOrigins ?? []).includes(origin) || !/^https:\/\/[a-z0-9.-]+$/.test(origin)) {
       throw new Error(`${this.manifest.name} does not send its credential to ${origin}.`)
@@ -763,6 +763,11 @@ class Requester {
     const url = new URL(origin + path)
     if (url.origin !== origin) throw new Error('Not a path.')
     const headers: Record<string, string> = { Accept: 'application/json, application/xml;q=0.9' }
+    // Only Plex's own descriptive headers (the client identifier, product name), never anything that could carry or replace the credential.
+    for (const [k, v] of Object.entries(extra)) {
+      if (!/^X-Plex-(Client-Identifier|Product|Version|Platform|Device-Name)$/i.test(k) || !/^[\x20-\x7e]{1,100}$/.test(v)) throw new Error('Not a header HyperProx sends to plex.tv.')
+      headers[k] = v
+    }
     const auth = this.endpoint.auth
     if (auth.kind === 'header') {
       const v = this.settings[auth.fromSetting]
@@ -1006,7 +1011,7 @@ export interface CoreEndpointClient {
   /** A GET with another credential in place of the stored one (Plex: a shared account's own server token). Optional. */
   getAs?(path: string, credential: string, timeoutMs?: number): Promise<any>
   /** A GET to one of the endpoint's declared credentialOrigins (Plex: plex.tv), answered as text. Optional. */
-  textAt?(origin: string, path: string, timeoutMs?: number): Promise<string>
+  textAt?(origin: string, path: string, timeoutMs?: number, extraHeaders?: Record<string, string>): Promise<string>
 }
 
 /**
@@ -1040,7 +1045,7 @@ export async function pluginEndpointClient(plugin: Plugin, endpointKey = 'defaul
     patch:  (path, body, timeoutMs) => r.request('PATCH', path, body, timeoutMs),
     trigger: (path, timeoutMs) => r.trigger(path, timeoutMs),
     getAs:  (path, credential, timeoutMs) => r.requestAs(path, credential, timeoutMs),
-    textAt: (origin, path, timeoutMs) => r.textAt(origin, path, timeoutMs),
+    textAt: (origin, path, timeoutMs, extraHeaders) => r.textAt(origin, path, timeoutMs, undefined, extraHeaders),
     post:   (path, body, timeoutMs) => r.request('POST', path, body, timeoutMs),
     postForm: (path, form, timeoutMs) => r.requestForm(path, form, timeoutMs),
     deleteBody: (path, body, timeoutMs) => r.request('DELETE', path, body, timeoutMs),

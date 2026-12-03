@@ -21,6 +21,13 @@ Write it by hand. Never paste commit messages. Keep "Before you update" for thin
 know or do before they install. Newest entry at the top.
 -->
 
+## 2026-12-03 — Plex: HyperProx notices when plex.tv loses your server
+### New
+- The Plex page now checks that plex.tv still lists your server as a server. If another app overwrote its record (Home Assistant's Plex integration once did, which hid the server from the Plex website while apps that remembered its address kept working), the page says so in plain words, and you get a warning in your notification channels within minutes instead of days.
+- **Re-register with Plex.tv** restarts Plex so it writes its own record again, then checks it. Before anything restarts, it shows who is watching right now and lets you restart now or wait until nobody is watching.
+- On the Home Assistant page, **Repair Plex link** removes the Plex integration that caused it, runs the same restart and tells you the one step left: add Plex to Home Assistant again with its sign-in.
+    - Technical: `GET /api/plugins/plex/identity`, `POST /identity/reregister|cancel` (operator) and `/identity/ha-repair` (admin), each restart confirmed in the page and audited. Home Assistant entries are deleted only when Home Assistant lists them as domain `plex` at that moment. Alert type `plex.identity` (Media family).
+
 ## 2026-12-02 — The Updates page opens on what it already knows
 ### Fixed
 - The Updates page now opens at once on the last read of your machines, stamped "As of …", instead of showing dashes and a disabled button for minutes after HyperProx restarts. A new read runs behind it, and the button is never held back by it.

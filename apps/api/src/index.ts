@@ -43,6 +43,7 @@ import { qnapRoutes }           from './routes/qnap'
 import { dnsBlockerRoutes }     from './lib/dns-blocker/routes'
 import { asusRoutes }           from './routes/asus'
 import { plexClearoutRoutes }   from './routes/plex-clearout'
+import { plexIdentityRoutes }   from './routes/plex-identity'
 import { jellyfinRoutes }       from './routes/jellyfin'
 import { mikrotikRoutes }       from './routes/mikrotik'
 import { arrUpcomingRoutes }    from './routes/arr-upcoming'
@@ -250,6 +251,7 @@ async function main() {
   await server.register(dnsBlockerRoutes('adguard'), { prefix: '/api/plugins/adguard' })
   await server.register(asusRoutes,            { prefix: '/api/plugins/asus' })
   await server.register(plexClearoutRoutes,    { prefix: '/api/plugins/plex' })
+  await server.register(plexIdentityRoutes,    { prefix: '/api/plugins/plex' })
   await server.register(jellyfinRoutes,        { prefix: '/api/plugins/jellyfin' })
   await server.register(mikrotikRoutes,        { prefix: '/api/plugins/mikrotik' })
   await server.register(arrUpcomingRoutes,     { prefix: '/api/plugins/arrstack' })

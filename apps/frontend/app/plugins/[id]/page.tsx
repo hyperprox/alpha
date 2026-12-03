@@ -37,6 +37,7 @@ import { HudHeader, styles as vs, type StatChip } from '@/components/visual/kit'
 import { DetailsSection, PLUGIN_ICON, PluginSwitcher } from '@/components/plugins/visual/plugin-kit'
 import { PlexClearOut } from '@/components/plugins/plex/ClearOut'
 import { PlexLibrary } from '@/components/plugins/plex/Library'
+import { PlexIdentityCard } from '@/components/plugins/plex/Identity'
 import { JellyfinLibrary, JellyfinView, jellyfinChips } from '@/components/plugins/jellyfin/JellyfinView'
 import { ArrUpcoming } from '@/components/plugins/arr/Upcoming'
 import { ArrActions, ArrQueue, useArrQueue } from '@/components/plugins/arr/Queue'
@@ -503,6 +504,7 @@ function PluginDetailPage({ params }: { params: { id: string } }) {
 
         {detail?.ok && (
           <>
+            {isPlex && <PlexIdentityCard />}
             {isPlex && (
               <div role="tablist" aria-label="Plex views" className="flex flex-wrap gap-2">
                 {([['now', 'Now playing'], ['clearout', 'Clear-out'], ['library', 'Library']] as const).map(([k, label]) => (

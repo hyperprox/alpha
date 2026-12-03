@@ -39,7 +39,7 @@ More: [hyperprox.dev](https://hyperprox.dev) (tour, comparison, roadmap) · [Doc
 - **Storage and backups**: every storage on every node, Ceph health, and Proxmox Backup Server health.
 - **Terminal (the Deck)**: browser SSH with persistent tmux sessions, split panes and saved layouts, for your cluster and for every other server you connect, each under its own heading.
 - **Single sign-on**: sign in with Authentik, Authelia, Pocket ID, Keycloak or Google (OIDC), or a directory such as LLDAP or Active Directory (LDAP), with groups mapped to roles. It never unlocks the vault, and your vault account always works.
-- **Plug-ins**: Arr Stack, Plex, Home Assistant, MikroTik, QNAP, Nextcloud, Pi-hole, LLDAP, Authelia, Authentik and more, none of them with access to your credentials.
+- **Plug-ins**: Arr Stack, Plex, Home Assistant, MikroTik, QNAP, Nextcloud, Pi-hole, LLDAP, Authelia, Authentik and more, none of them with access to your credentials. The Plex plug-in warns you when plex.tv stops listing your server as a server, and has a button that fixes it.
 - **AI assistant**: ask about your cluster, or describe a deploy in plain language and confirm it.
 - **More than one cluster**: a command center for all of them.
 
