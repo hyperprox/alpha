@@ -157,7 +157,7 @@ export class IdentityService {
     if (!plex.textAt) return unknownCheck('This Plex connection cannot reach plex.tv.', now)
     let text: string
     try {
-      text = await plex.textAt('https://plex.tv', '/api/v2/resources?includeHttps=1', 20_000, {
+      text = await plex.textAt('https://plex.tv', '/api/v2/resources', 20_000, {
         'X-Plex-Client-Identifier': await this.d.clientId(), 'X-Plex-Product': 'HyperProx',
       })
     } catch (e: any) {
